@@ -1,0 +1,74 @@
+// IndexedDB: una base por perfil. Almacenes: kv (doc, pendientes) y fotos (Blob JPEG por id).
+export function nombreBase(perfil) {
+  return perfil === 'local' ? 'luka-local' : 'luka-g-' + String(perfil).replace(/^g:/, '').toLowerCase();
+}
+
+export function abrir(perfil) {
+  return new Promise((ok, mal) => {
+    const r = indexedDB.open(nombreBase(perfil), 1);
+    r.onupgradeneeded = () => {
+      r.result.createObjectStore('kv');
+      r.result.createObjectStore('fotos');
+    };
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => mal(r.error || new Error('No se pudo abrir el almacenamiento del aparato'));
+    r.onblocked = () => mal(new Error('El almacenamiento está bloqueado por otra pestaña'));
+  });
+}
+
+const pedir = (req) => new Promise((ok, mal) => { req.onsuccess = () => ok(req.result); req.onerror = () => mal(req.error); });
+
+export function leer(db, almacen, clave) {
+  return pedir(db.transaction(almacen, 'readonly').objectStore(almacen).get(clave));
+}
+
+export function claves(db, almacen) {
+  return pedir(db.transaction(almacen, 'readonly').objectStore(almacen).getAllKeys());
+}
+
+// pares: [[clave, valor], ...] en una sola transacción (todo o nada).
+export function escribir(db, almacen, pares) {
+  return new Promise((ok, mal) => {
+    const t = db.transaction(almacen, 'readwrite');
+    const s = t.objectStore(almacen);
+    for (const [k, v] of pares) s.put(v, k);
+    t.oncomplete = () => ok();
+    t.onerror = () => mal(t.error || new Error('No se pudo guardar en el aparato'));
+    t.onabort = () => mal(t.error || new Error('No se pudo guardar en el aparato (¿sin espacio?)'));
+  });
+}
+
+// Lee y escribe 'kv' en UNA transacción: fn(doc guardado, pendientes guardados) → [[clave, valor], ...] a escribir.
+// Así dos pestañas no se pisan: cada una une lo que encuentra guardado antes de escribir.
+export function actualizarKv(db, fn) {
+  return new Promise((ok, mal) => {
+    const t = db.transaction('kv', 'readwrite');
+    const s = t.objectStore('kv');
+    let guardado, pendientes, salida;
+    const rd = s.get('doc');
+    rd.onsuccess = () => { guardado = rd.result; };
+    const rp = s.get('pendientes');
+    rp.onsuccess = () => {
+      pendientes = rp.result;
+      try { salida = fn(guardado, pendientes || {}); } catch (e) { t.abort(); mal(e); return; }
+      for (const [k, v] of salida.pares) s.put(v, k);
+    };
+    t.oncomplete = () => ok(salida);
+    t.onerror = () => mal(t.error || new Error('No se pudo guardar en el aparato'));
+    t.onabort = () => mal(t.error || new Error('No se pudo guardar en el aparato (¿sin espacio?)'));
+  });
+}
+
+export function quitar(db, almacen, clave) {
+  return pedir(db.transaction(almacen, 'readwrite').objectStore(almacen).delete(clave));
+}
+
+export function borrarBase(db, perfil) {
+  db?.close();
+  return new Promise((ok, mal) => {
+    const r = indexedDB.deleteDatabase(nombreBase(perfil));
+    r.onsuccess = () => ok();
+    r.onerror = () => mal(r.error);
+    r.onblocked = () => ok();
+  });
+}

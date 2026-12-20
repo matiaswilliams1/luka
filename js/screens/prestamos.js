@@ -1,0 +1,237 @@
+// Pantallas de préstamos: lista con filtros y detalle (cronograma, historial, acciones).
+import * as store from '../data/store.js';
+import {
+  html, $, toast, confirmar, boton, cifra, etiqueta, fila, listaVacia,
+} from '../ui/ui.js';
+import { registrarPantalla, ir } from '../ui/router.js';
+import { formatoPesos, formatoPorcentaje } from '../core/dinero.js';
+import { formatoCorto, formatoFecha, hoy } from '../core/fechas.js';
+import { estadoPrestamo, calcularPorcentaje, pagoSugerido } from '../core/prestamos.js';
+import { tasaReal } from '../core/tasa.js';
+import { pintar, iniciales, pausa } from './cuentas.js';
+import { enlaceWhatsApp, textoRecordatorio } from './clientes.js';
+import { abrirFormPrestamo } from './prestamo-form.js';
+import { abrirPagar, noPago, abrirDescuento, abrirPerdida } from './prestamo-acciones.js';
+
+const ESTADOS = {
+  'al-dia': ['Al día', 'ok'],
+  atrasado: ['Atrasado', 'alerta'],
+  'en-mora': ['En mora', 'peligro'],
+  pagado: ['Pagado', 'ok'],
+  renovado: ['Renovado', 'neutro'],
+  perdida: ['Pérdida', 'peligro'],
+};
+const NOMBRE_FRECUENCIA = { diaria: 'Diario', semanal: 'Semanal', quincenal: 'Quincenal', mensual: 'Mensual' };
+const NOMBRE_FRECUENCIA_PLURAL = { diaria: 'Diarios', semanal: 'Semanales', quincenal: 'Quincenales', mensual: 'Mensuales' };
+
+/** Etiqueta de estado de un préstamo (HtmlSeguro). */
+export function etiquetaEstado(est, p) {
+  if (p?.porCompletar && est.estado !== 'perdida' && est.estado !== 'renovado') return etiqueta('Por completar', 'alerta');
+  const [texto, tono] = ESTADOS[est.estado] || ['—', 'neutro'];
+  return etiqueta(texto, tono);
+}
+
+registrarPantalla('prestamos', { titulo: 'Préstamos', pestaña: 'prestamos', render: renderLista });
+registrarPantalla('prestamo', { titulo: 'Préstamo', pestaña: 'prestamos', atras: 'prestamos', render: renderDetalle });
+
+// ---------- Lista ----------
+
+let filtroEstado = 'activos';
+let filtroFrec = 'todas';
+
+const FILTROS_ESTADO = [
+  ['activos', 'Activos', (x) => x.p.estado === 'activo' && !x.est.cerrado],
+  ['atrasados', 'Atrasados', (x) => x.p.estado === 'activo' && !x.est.cerrado && (x.est.estado === 'atrasado' || x.est.estado === 'en-mora')],
+  ['completar', 'Por completar', (x) => x.p.estado === 'activo' && !x.est.cerrado && x.p.porCompletar],
+  ['cerrados', 'Cerrados', (x) => x.est.cerrado && x.p.estado !== 'perdida'],
+  ['perdidas', 'Pérdidas', (x) => x.p.estado === 'perdida'],
+];
+
+function renderLista(cont) {
+  const d = store.datos();
+  const hoyF = hoy();
+  const clientes = new Map(d.clientes.map((c) => [c.id, c]));
+  const todos = d.prestamos.map((p) => ({ p, est: estadoPrestamo(p, d.pagos, hoyF), cli: clientes.get(p.clienteId) }));
+  const frecOk = (x) => filtroFrec === 'todas' || x.p.frecuencia === filtroFrec;
+  const filtro = FILTROS_ESTADO.find((f) => f[0] === filtroEstado) || FILTROS_ESTADO[0];
+  const lista = todos.filter((x) => filtro[2](x) && frecOk(x)).sort((a, b) =>
+    (b.est.diasAtraso - a.est.diasAtraso) || String(a.cli?.nombre || '').localeCompare(String(b.cli?.nombre || ''), 'es'));
+  const porCompletar = todos.filter(FILTROS_ESTADO[2][2]).length;
+
+  pintar(cont, html`
+    <div class="pila pila--grande">
+      ${porCompletar ? html`<div class="banner banner--alerta">Tienes ${porCompletar} préstamo${porCompletar === 1 ? '' : 's'} por completar. Toca uno para agregar los datos que faltan.</div>` : ''}
+      <div class="pila pila--chica">
+        <div class="chips">${FILTROS_ESTADO.map(([k, texto, fn]) => html`
+          <button type="button" class="chip ${k === filtroEstado ? 'chip--activo' : ''}" data-accion="estado" data-v="${k}">${texto} (${todos.filter((x) => fn(x) && frecOk(x)).length})</button>`)}</div>
+        <div class="chips">
+          <button type="button" class="chip ${filtroFrec === 'todas' ? 'chip--activo' : ''}" data-accion="frec" data-v="todas">Todos</button>
+          ${Object.entries(NOMBRE_FRECUENCIA_PLURAL).map(([k, texto]) => html`
+            <button type="button" class="chip ${k === filtroFrec ? 'chip--activo' : ''}" data-accion="frec" data-v="${k}">${texto}</button>`)}
+        </div>
+      </div>
+      ${lista.length ? html`<div class="lista">${lista.map(({ p, est, cli }) => fila({
+        titulo: cli?.nombre || 'Cliente',
+        subtitulo: subtituloFila(p, est, hoyF),
+        derecha: html`<div class="derecha">${cifra(est.saldo, { tam: 's' })}<div>${etiquetaEstado(est, p)}</div></div>`,
+        ruta: `prestamo?id=${p.id}`,
+        avatar: iniciales(cli?.nombre),
+      }))}</div>` : listaVacia({
+        icono: '💸',
+        titulo: todos.length ? 'No hay préstamos con este filtro' : 'Aún no tienes préstamos',
+        texto: todos.length ? '' : 'Crea el primero o pega tu nota para traerlos todos de una vez.',
+      })}
+      <div class="rejilla-2">
+        ${boton('Nuevo préstamo', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nuevo' } })}
+        ${boton('Pegar mi nota', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'importar' } })}
+      </div>
+    </div>`, {
+    estado: (el) => { filtroEstado = el.dataset.v; renderLista(cont); },
+    frec: (el) => { filtroFrec = el.dataset.v; renderLista(cont); },
+    nuevo: () => abrirFormPrestamo(),
+    importar: () => ir('importar'),
+  });
+}
+
+function subtituloFila(p, est, hoyF) {
+  const partes = [NOMBRE_FRECUENCIA[p.frecuencia] || ''];
+  if (est.cerrado) partes.push(est.estado === 'pagado' ? 'Pagado' : 'Cerrado');
+  else if (est.diasAtraso > 0) partes.push(`${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'} de atraso`);
+  else if (est.proximaCuota) partes.push(`Próxima: ${formatoCorto(est.proximaCuota.fecha)} · ${formatoPesos(est.proximaCuota.faltante)}`);
+  return partes.filter(Boolean).join(' · ');
+}
+
+// ---------- Detalle ----------
+
+const ESTADO_CUOTA = { pagada: ['Pagada', 'ok'], vencida: ['Vencida', 'peligro'], hoy: ['Hoy', 'luka'], pendiente: ['Pendiente', 'neutro'] };
+
+function renderDetalle(cont, { id } = {}) {
+  const p = store.obtener('prestamos', id);
+  if (!p) {
+    pintar(cont, listaVacia({ icono: '🔍', titulo: 'No encontramos este préstamo', accion: { texto: 'Ver préstamos', ruta: 'prestamos' } }));
+    return;
+  }
+  const d = store.datos();
+  const hoyF = hoy();
+  const cli = store.obtener('clientes', p.clienteId);
+  const pagos = d.pagos.filter((x) => x.prestamoId === id);
+  const est = estadoPrestamo(p, pagos, hoyF);
+  const tasa = tasaReal(p);
+  const cuentas = new Map(d.cuentas.map((c) => [c.id, c.nombre]));
+  const historial = pagos.slice().sort((a, b) => (b.fecha.localeCompare(a.fecha)) || String(b.createdAt).localeCompare(String(a.createdAt)));
+  const cerrado = est.cerrado;
+  const cuota = est.aCobrarHoy > 0 ? est.aCobrarHoy : pagoSugerido(p, est);
+  const wa = cli ? enlaceWhatsApp(cli.telefono, textoRecordatorio({ nombre: cli.nombre, cuota, saldo: est.saldo })) : null;
+  const viejo = p.renovadoDe ? store.obtener('prestamos', p.renovadoDe) : null;
+  const nuevo = p.renovadoEn ? store.obtener('prestamos', p.renovadoEn) : null;
+  const dato = (rotulo, valor) => html`<div class="p-dato"><div class="texto-3">${rotulo}</div><div class="negrita">${valor}</div></div>`;
+  const gananciaTexto = est.ganancia == null
+    ? 'Sin dato'
+    : `${formatoPesos(est.ganancia)}${calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver }) != null ? ' (' + String(calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver })).replace('.', ',') + ' %)' : ''}`;
+
+  pintar(cont, html`
+    <div class="pila pila--grande">
+      <div class="tarjeta pila">
+        <div class="hilera hilera--entre">
+          <a href="#/cliente?id=${p.clienteId}" class="negrita">${cli?.nombre || 'Cliente'}</a>
+          ${etiquetaEstado(est, p)}
+        </div>
+        <div>
+          <div class="texto-2">Saldo por cobrar</div>
+          ${cifra(est.saldo, { tam: 'xl' })}
+        </div>
+        <div class="texto-2">
+          ${NOMBRE_FRECUENCIA[p.frecuencia]} · ${est.cuotasPagadas} de ${est.cuotas.length} cuotas pagadas
+          ${est.moraCausada > 0 ? html` · Mora causada ${formatoPesos(est.moraCausada)}` : ''}
+          ${est.descontado > 0 ? html` · Descuento ${formatoPesos(est.descontado)}` : ''}
+        </div>
+      </div>
+
+      ${p.porCompletar ? html`
+        <div class="banner banner--alerta pila pila--chica">
+          <div>Préstamo por completar: faltan datos como lo entregado y el historial.${p.importado?.textoOriginal ? html` En tu nota decía: «${p.importado.textoOriginal}»` : ''}</div>
+          ${boton('Completar datos', { chico: true, attrs: { 'data-accion': 'editar' } })}
+        </div>` : ''}
+
+      ${!cerrado ? html`<div class="hilera hilera--envolver">
+        ${boton('Registrar pago', { attrs: { 'data-accion': 'pagar' } })}
+        ${boton('No pagó', { variante: 'secundario', attrs: { 'data-accion': 'nopago' } })}
+        ${wa ? html`<a class="btn btn--secundario" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+      </div>` : ''}
+
+      <div class="tarjeta p-resumen">
+        ${dato('Entregado', p.porCompletar && !p.entregado ? 'Sin dato' : formatoPesos(p.entregado || 0))}
+        ${dato('Total a devolver', formatoPesos(p.totalDevolver))}
+        ${dato('Ganancia', gananciaTexto)}
+        ${dato('Valor de la cuota', formatoPesos(p.valorCuota))}
+        ${dato('Inicio', formatoFecha(p.fechaInicio))}
+        ${dato('Cierre estimado', est.fechaCierre ? formatoFecha(est.fechaCierre) : '—')}
+        ${dato('Tasa real mensual', tasa ? formatoPorcentaje(tasa.mensual) : 'No disponible')}
+        ${dato('Tasa efectiva anual', tasa ? formatoPorcentaje(tasa.anual) : 'No disponible')}
+        ${p.arrastre > 0 ? dato('Saldo traído', formatoPesos(p.arrastre)) : ''}
+        ${est.vencido > 0 ? dato('Vencido', formatoPesos(est.vencido)) : ''}
+      </div>
+
+      ${p.estado === 'perdida' ? html`<div class="banner banner--alerta">Marcado como pérdida el ${formatoFecha(p.fechaEstado)}${p.motivoPerdida ? html`. Motivo: ${p.motivoPerdida}` : ''}.</div>` : ''}
+      ${nuevo ? html`<div class="banner banner--info">Renovado el ${formatoFecha(p.fechaEstado)}. <a href="#/prestamo?id=${nuevo.id}">Ver el préstamo nuevo</a></div>` : ''}
+      ${viejo ? html`<div class="banner banner--info">Viene de una renovación. <a href="#/prestamo?id=${viejo.id}">Ver el préstamo anterior</a></div>` : ''}
+
+      <div class="pila pila--chica">
+        <div class="seccion-titulo">Historial</div>
+        ${historial.length ? html`<div class="lista">${historial.map((x) => fila({
+          titulo: x.tipo === 'pago' ? 'Pago' : x.tipo === 'nopago' ? 'No pagó' : 'Descuento',
+          subtitulo: [formatoFecha(x.fecha), x.cuentaId ? cuentas.get(x.cuentaId) : '', x.motivo, x.nota].filter(Boolean).join(' · '),
+          derecha: x.tipo === 'nopago' ? '' : cifra(x.valor, { tam: 's' }),
+          attrs: { 'data-accion': 'hist', 'data-pid': x.id, 'data-tipo': x.tipo },
+        }))}</div>` : html`<p class="texto-2">Todavía no hay pagos.</p>`}
+      </div>
+
+      <details class="detalles">
+        <summary>Cronograma (${est.cuotas.length} cuotas)</summary>
+        <div class="p-cronograma">
+          ${est.cuotas.map((q) => html`
+            <div class="p-cuota">
+              <span class="texto-3">#${q.n}</span>
+              <span>${formatoCorto(q.fecha)}</span>
+              <span class="derecha">${formatoPesos(q.monto)}</span>
+              <span class="derecha">${q.estado === 'pagada' ? etiqueta('Pagada', 'ok') : etiqueta(ESTADO_CUOTA[q.estado][0] + (q.faltante < q.monto && q.faltante > 0 ? ' · falta ' + formatoPesos(q.faltante) : ''), ESTADO_CUOTA[q.estado][1])}</span>
+            </div>`)}
+        </div>
+      </details>
+
+      <div class="hilera hilera--envolver">
+        ${boton('Editar', { variante: 'secundario', icono: 'editar', chico: true, attrs: { 'data-accion': 'editar' } })}
+        ${!cerrado ? boton('Renovar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'renovar' } }) : ''}
+        ${!cerrado ? boton('Descuento', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'descuento' } }) : ''}
+        ${!cerrado ? boton('Marcar como pérdida', { variante: 'peligro', chico: true, attrs: { 'data-accion': 'perdida' } }) : ''}
+        ${boton('Borrar', { variante: 'texto', chico: true, icono: 'borrar', attrs: { 'data-accion': 'borrar' } })}
+      </div>
+    </div>`, {
+    pagar: () => abrirPagar(id),
+    nopago: () => noPago(id),
+    editar: () => abrirFormPrestamo({ id }),
+    renovar: () => abrirFormPrestamo({ renovarDe: id }),
+    descuento: () => abrirDescuento(id),
+    perdida: () => abrirPerdida(id),
+    hist: async (el) => {
+      const { pid, tipo } = el.dataset;
+      if (tipo === 'pago') { abrirPagar(id, { pagoId: pid }); return; }
+      if (tipo === 'descuento') { abrirDescuento(id, { pagoId: pid }); return; }
+      if (await confirmar({ titulo: 'Quitar marca', mensaje: '¿Quitar esta marca de «No pagó»?', aceptar: 'Quitar', peligro: true })) {
+        await store.borrar('pagos', pid);
+      }
+    },
+    borrar: async () => {
+      if (p.renovadoEn && store.obtener('prestamos', p.renovadoEn)) {
+        toast('Este préstamo fue renovado. Borra primero el préstamo nuevo.', { tipo: 'error' });
+        return;
+      }
+      if (!(await confirmar({ titulo: 'Borrar préstamo', mensaje: 'Se borran el préstamo y todos sus pagos. El dinero de esos pagos se quita de las cuentas donde entró. ¿Continuar?', aceptar: 'Borrar', peligro: true }))) return;
+      for (const x of pagos) await store.borrar('pagos', x.id);
+      if (viejo) await store.actualizar('prestamos', viejo.id, { estado: 'activo', fechaEstado: null, renovadoEn: null });
+      await store.borrar('prestamos', id);
+      await pausa();
+      ir('prestamos');
+    },
+  });
+}

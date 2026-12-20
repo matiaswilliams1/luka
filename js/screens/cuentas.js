@@ -1,0 +1,226 @@
+// Pantallas de cuentas (lista, detalle, formulario) y ayudantes compartidos por las pantallas de la pieza 5.
+import * as store from '../data/store.js';
+import {
+  html, montar, delegar, $, toast, abrirHoja, confirmar, leerFormulario, mostrarErrores,
+  boton, cifra, fila, listaVacia, campoTexto, campoDinero, selector, etiqueta,
+} from '../ui/ui.js';
+import { registrarPantalla, ir } from '../ui/router.js';
+import { saldosCuentas, movimientosDeCuenta } from '../core/capital.js';
+import { formatoPesos } from '../core/dinero.js';
+import { formatoCorto, hoy } from '../core/fechas.js';
+import { abrirMovimiento } from './registrar.js';
+import { abrirPagar } from './prestamo-acciones.js';
+
+export const TIPOS_CUENTA = [
+  { valor: 'efectivo', texto: 'Efectivo', emoji: '💵' },
+  { valor: 'nequi', texto: 'Nequi', emoji: '📱' },
+  { valor: 'nubank', texto: 'Nubank', emoji: '💜' },
+  { valor: 'banco', texto: 'Banco', emoji: '🏦' },
+  { valor: 'inversion', texto: 'Inversión', emoji: '📈' },
+  { valor: 'otra', texto: 'Otra', emoji: '👛' },
+];
+export const emojiCuenta = (tipo) => (TIPOS_CUENTA.find((t) => t.valor === tipo) || TIPOS_CUENTA[5]).emoji;
+
+// ---------- Ayudantes compartidos ----------
+
+export function iniciales(nombre) {
+  const p = String(nombre || '?').trim().split(/\s+/).filter(Boolean);
+  return ((p[0]?.[0] || '?') + (p[1]?.[0] || '')).toUpperCase();
+}
+
+/** Espera a que termine de cerrarse una hoja o diálogo (el cierre usa el historial del navegador) antes de navegar. */
+export const pausa = (ms = 120) => new Promise((r) => setTimeout(r, ms));
+
+const escuchas = new WeakMap();
+
+/** Pinta una pantalla en el contenedor del router y conecta los botones con data-accion (sin acumular escuchas). */
+export function pintar(cont, contenido, manejadores = {}) {
+  escuchas.get(cont)?.();
+  montar(cont, contenido);
+  escuchas.set(cont, delegar(cont, 'click', '[data-accion]', (ev, el) => {
+    const fn = manejadores[el.dataset.accion];
+    if (fn) { ev.preventDefault(); fn(el, ev); }
+  }));
+  return cont;
+}
+
+/** Abre una hoja y devuelve una promesa con lo que se pase a cerrar(valor) (null si se cancela). */
+export function hojaForm({ titulo, contenido, ancho = 'normal' }, alAbrir) {
+  return new Promise((resolve, reject) => {
+    let resultado = null;
+    try {
+      const h = abrirHoja({
+        titulo, contenido, ancho,
+        alAbrir: (el, cerrar) => alAbrir(el, (valor = null) => { resultado = valor; cerrar(); }),
+      });
+      h.cerrada.then(() => resolve(resultado));
+    } catch (e) { reject(e); }
+  });
+}
+
+/** Conecta el envío de un formulario: evita doble envío y no pierde la hoja si algo falla. */
+export function alEnviar(form, fn) {
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const b = $('[type="submit"]', form);
+    if (b?.disabled) return;
+    if (b) b.disabled = true;
+    try { await fn(leerFormulario(form)); }
+    catch (e) { toast('No se pudo guardar. Intenta de nuevo', { tipo: 'error' }); }
+    finally { if (b) b.disabled = false; }
+  });
+}
+
+/** Muestra errores bajo los campos que existen; los demás van en un aviso. */
+export function mostrarErroresSeguro(form, errores) {
+  const conCampo = {}; const sueltos = [];
+  for (const [k, msg] of Object.entries(errores || {})) {
+    if (form.elements.namedItem(k)) conCampo[k] = msg; else sueltos.push(msg);
+  }
+  mostrarErrores(form, conCampo);
+  if (sueltos.length) toast(sueltos[0], { tipo: 'error' });
+}
+
+export function opcionesCuentas(d = store.datos()) {
+  return d.cuentas.filter((c) => !c.archivada).map((c) => ({ valor: c.id, texto: c.nombre }));
+}
+
+/** Si no hay cuentas, invita a crear una. Devuelve true si ya hay al menos una. */
+export async function asegurarCuenta() {
+  if (store.datos().cuentas.some((c) => !c.archivada)) return true;
+  toast('Primero crea una cuenta para guardar tu plata.', { tipo: 'info' });
+  return !!(await abrirFormCuenta());
+}
+
+// ---------- Lista de cuentas ----------
+
+registrarPantalla('cuentas', { titulo: 'Cuentas', pestaña: 'cuentas', render: renderCuentas });
+registrarPantalla('cuenta', { titulo: 'Cuenta', pestaña: 'cuentas', atras: 'cuentas', render: renderCuenta });
+
+function filaCuenta({ cuenta, saldo }) {
+  return fila({
+    titulo: cuenta.nombre,
+    subtitulo: (TIPOS_CUENTA.find((t) => t.valor === cuenta.tipo) || {}).texto || 'Cuenta',
+    derecha: cifra(saldo, { tam: 's' }),
+    ruta: `cuenta?id=${cuenta.id}`,
+    avatar: emojiCuenta(cuenta.tipo),
+  });
+}
+
+function renderCuentas(cont) {
+  const filas = saldosCuentas(store.datos());
+  const activas = filas.filter((x) => !x.cuenta.archivada);
+  const archivadas = filas.filter((x) => x.cuenta.archivada);
+  const total = filas.reduce((s, x) => s + x.saldo, 0); // igual que capitalTotal: incluye archivadas
+  pintar(cont, html`
+    <div class="pila pila--grande">
+      <div class="tarjeta">
+        <div class="texto-2">Total en cuentas</div>
+        ${cifra(total, { tam: 'xl' })}
+      </div>
+      ${activas.length
+        ? html`<div class="lista">${activas.map(filaCuenta)}</div>`
+        : listaVacia({ icono: '👛', titulo: 'Aún no tienes cuentas', texto: 'Crea tu efectivo, Nequi, banco… y empieza con el saldo que tienes hoy.' })}
+      ${boton('Nueva cuenta', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nueva' } })}
+      ${archivadas.length ? html`
+        <div class="pila pila--chica">
+          <div class="seccion-titulo">Archivadas</div>
+          <div class="lista">${archivadas.map(filaCuenta)}</div>
+        </div>` : ''}
+    </div>`, { nueva: () => abrirFormCuenta() });
+}
+
+// ---------- Detalle de cuenta ----------
+
+function renderCuenta(cont, { id } = {}) {
+  const c = store.obtener('cuentas', id);
+  if (!c) {
+    pintar(cont, listaVacia({ icono: '🔍', titulo: 'No encontramos esta cuenta', accion: { texto: 'Ver cuentas', ruta: 'cuentas' } }));
+    return;
+  }
+  const d = store.datos();
+  const saldo = (saldosCuentas(d).find((x) => x.cuenta.id === id) || { saldo: 0 }).saldo;
+  const movs = movimientosDeCuenta(d, id);
+  const sinMovimientos = !movs.some((m) => m.ref.col !== 'cuentas');
+  pintar(cont, html`
+    <div class="pila pila--grande">
+      <div class="tarjeta">
+        <div class="hilera hilera--entre">
+          <span class="texto-2">${(TIPOS_CUENTA.find((t) => t.valor === c.tipo) || {}).texto || 'Cuenta'}</span>
+          ${c.archivada ? etiqueta('Archivada', 'neutro') : ''}
+        </div>
+        <h2>${c.nombre}</h2>
+        ${cifra(saldo, { tam: 'xl' })}
+      </div>
+      <div class="hilera hilera--envolver">
+        ${boton('Transferir', { variante: 'primario', attrs: { 'data-accion': 'transferir' } })}
+        ${boton('Editar', { variante: 'secundario', icono: 'editar', attrs: { 'data-accion': 'editar' } })}
+        ${boton(c.archivada ? 'Desarchivar' : 'Archivar', { variante: 'secundario', attrs: { 'data-accion': 'archivar' } })}
+        ${sinMovimientos ? boton('Borrar', { variante: 'peligro', icono: 'borrar', attrs: { 'data-accion': 'borrar' } }) : ''}
+      </div>
+      <div class="pila pila--chica">
+        <div class="seccion-titulo">Movimientos</div>
+        ${movs.length
+          ? html`<div class="lista">${movs.slice(0, 150).map((m) => fila({
+            titulo: m.titulo,
+            subtitulo: formatoCorto(m.fecha) + (m.detalle ? ' · ' + m.detalle : ''),
+            derecha: cifra(m.valor, { tam: 's', signo: true }),
+            attrs: { 'data-accion': 'mov', 'data-col': m.ref.col, 'data-ref': m.ref.id },
+          }))}</div>`
+          : listaVacia({ icono: '🧾', titulo: 'Sin movimientos todavía' })}
+      </div>
+    </div>`, {
+    transferir: () => abrirMovimiento({ tipo: 'transferencia' }),
+    editar: () => abrirFormCuenta({ id }),
+    archivar: async () => {
+      await store.actualizar('cuentas', id, { archivada: !c.archivada });
+      toast(c.archivada ? 'Cuenta activa de nuevo' : 'Cuenta archivada', { tipo: 'ok' });
+    },
+    borrar: async () => {
+      if (await confirmar({ titulo: 'Borrar cuenta', mensaje: `¿Borrar la cuenta «${c.nombre}»? No tiene movimientos.`, aceptar: 'Borrar', peligro: true })) {
+        await store.borrar('cuentas', id);
+        await pausa();
+        ir('cuentas');
+      }
+    },
+    mov: (el) => {
+      const { col, ref } = el.dataset;
+      if (col === 'movimientos') {
+        const m = store.obtener('movimientos', ref);
+        if (m) abrirMovimiento({ tipo: m.tipo, id: ref });
+      } else if (col === 'pagos') {
+        const p = store.obtener('pagos', ref);
+        if (p) abrirPagar(p.prestamoId, { pagoId: ref });
+      } else if (col === 'prestamos') ir('prestamo', { id: ref });
+      else abrirFormCuenta({ id });
+    },
+  });
+}
+
+// ---------- Formulario de cuenta ----------
+
+export function abrirFormCuenta({ id = null } = {}) {
+  const c = id ? store.obtener('cuentas', id) : null;
+  return hojaForm({
+    titulo: c ? 'Editar cuenta' : 'Nueva cuenta',
+    contenido: html`
+      <form class="pila" novalidate>
+        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: c?.nombre || '', requerido: true, placeholder: 'Ej. Nequi' })}
+        ${selector({ nombre: 'tipo', etiqueta: 'Tipo', valor: c?.tipo || 'efectivo', opciones: TIPOS_CUENTA.map((t) => ({ valor: t.valor, texto: `${t.emoji} ${t.texto}` })) })}
+        ${campoDinero({ nombre: 'saldoInicial', etiqueta: 'Saldo inicial', valor: c ? c.saldoInicial : null, ayuda: 'Lo que tienes hoy en esta cuenta.' })}
+        ${boton('Guardar', { tipo: 'submit', bloque: true })}
+      </form>`,
+  }, (el, cerrar) => {
+    const form = $('form', el);
+    alEnviar(form, async (v) => {
+      const nombre = String(v.nombre || '').trim();
+      if (!nombre) { mostrarErrores(form, { nombre: 'Escribe un nombre' }); return; }
+      const campos = { nombre, tipo: v.tipo || 'efectivo', saldoInicial: Number.isInteger(v.saldoInicial) ? v.saldoInicial : 0 };
+      const r = c
+        ? await store.actualizar('cuentas', c.id, campos)
+        : await store.crear('cuentas', { ...campos, archivada: false });
+      toast(c ? 'Cuenta actualizada' : 'Cuenta creada', { tipo: 'ok' });
+      cerrar(r.id);
+    });
+  });
+}

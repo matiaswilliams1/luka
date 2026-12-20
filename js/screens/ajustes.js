@@ -1,0 +1,250 @@
+// Luka$ — ajustes (pieza 4): modo, recordatorio, mora y cobros por defecto, categorías, negocios y copias.
+import { registrarPantalla, ir } from '../ui/router.js';
+import {
+  html, montar, delegar, boton, fila, selector, campoTexto, abrirHoja, confirmar, toast,
+  leerFormulario, mostrarErrores, $,
+} from '../ui/ui.js';
+import * as store from '../data/store.js';
+import * as auth from '../data/auth.js';
+import { hoy } from '../core/fechas.js';
+import { generarICS } from '../core/ics.js';
+
+const VERSION_APP = '1.0.0';
+const NEGOCIOS_FIJOS = new Set(['neg-personal', 'neg-prestamos']); // vienen con Luka: se pueden renombrar, no borrar
+
+function descargar(nombre, contenido, mime) {
+  const url = URL.createObjectURL(new Blob([contenido], { type: mime }));
+  const a = document.createElement('a');
+  a.href = url; a.download = nombre;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+const porFecha = (a, b) => String(a.createdAt).localeCompare(String(b.createdAt));
+
+// Hoja para crear/editar una categoría o un negocio.
+function hojaRegistro({ col, tipo, registro, alTerminar }) {
+  const esCat = col === 'categorias';
+  const edita = !!registro;
+  const puedeBorrar = edita && !(col === 'negocios' && NEGOCIOS_FIJOS.has(registro.id));
+  const titulo = esCat ? (edita ? 'Editar categoría' : `Nueva categoría de ${tipo === 'gasto' ? 'gastos' : 'ingresos'}`) : (edita ? 'Editar negocio' : 'Nuevo negocio');
+  const { el, cerrar } = abrirHoja({
+    titulo,
+    contenido: html`
+      <form class="pila" novalidate>
+        ${esCat ? campoTexto({ nombre: 'emoji', etiqueta: 'Emoji', valor: registro?.emoji || '', placeholder: '🍽️', ayuda: 'Escribe o pega un emoji', attrs: { maxlength: '8', autocomplete: 'off' } }) : ''}
+        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: registro?.nombre || '', requerido: true, attrs: { maxlength: '40', autocomplete: 'off' } })}
+        <div class="hoja__pie">
+          ${puedeBorrar ? boton('Borrar', { variante: 'peligro', attrs: { 'data-accion': 'borrar' } }) : ''}
+          ${boton('Guardar', { tipo: 'submit' })}
+        </div>
+      </form>`,
+  });
+  const form = $('form', el);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const v = leerFormulario(form);
+    if (!v.nombre) { mostrarErrores(form, { nombre: 'Escribe un nombre' }); return; }
+    try {
+      if (esCat) {
+        const campos = { nombre: v.nombre, emoji: v.emoji || '📦' };
+        if (edita) await store.actualizar(col, registro.id, campos); else await store.crear(col, { ...campos, tipo });
+      } else if (edita) await store.actualizar(col, registro.id, { nombre: v.nombre });
+      else await store.crear(col, { nombre: v.nombre });
+      cerrar(); alTerminar();
+    } catch (e) {
+      console.error('Guardar en ajustes:', e?.message);
+      toast('No se pudo guardar. Intenta de nuevo', { tipo: 'error' });
+    }
+  });
+  const btnBorrar = $('[data-accion="borrar"]', el);
+  btnBorrar?.addEventListener('click', async () => {
+    const ok = await confirmar({
+      titulo: esCat ? '¿Borrar categoría?' : '¿Borrar negocio?',
+      mensaje: esCat ? 'Los movimientos que la usan quedarán sin categoría.' : 'Los movimientos que lo usan conservan su registro.',
+      aceptar: 'Borrar', peligro: true,
+    });
+    if (!ok) return;
+    try { await store.borrar(col, registro.id); cerrar(); alTerminar(); toast('Borrado'); }
+    catch (e) { console.error('Borrar en ajustes:', e?.message); toast('No se pudo borrar', { tipo: 'error' }); }
+  });
+}
+
+registrarPantalla('ajustes', {
+  titulo: 'Ajustes',
+  pestaña: 'ajustes',
+  vivo: false, // tiene campos de texto: se repinta a mano
+  render(cont) {
+    function vista() {
+      const d = store.datos();
+      const aj = store.ajustes();
+      const modo = localStorage.getItem('luka.modo');
+      const sesion = auth.sesionGuardada();
+      const mora = aj.moraDefecto || { porcentaje: 5, base: 'saldo', periodicidad: 'mensual' };
+      const lista = (col, tipo) => d[col].filter((r) => !tipo || r.tipo === tipo).sort(porFecha);
+      const filaCat = (c) => fila({ avatar: c.emoji || '📦', titulo: c.nombre, derecha: html`<span class="texto-3">Editar</span>`, attrs: { 'data-accion': 'editar', 'data-col': 'categorias', 'data-id': c.id, 'data-tipo': c.tipo } });
+      const filaNeg = (n) => fila({ avatar: '🏷️', titulo: n.nombre, derecha: html`<span class="texto-3">Editar</span>`, attrs: { 'data-accion': 'editar', 'data-col': 'negocios', 'data-id': n.id } });
+
+      return html`
+        <div class="pila pila--grande">
+          <section class="pila pila--chica">
+            <h2 class="seccion-titulo">Mi cuenta</h2>
+            <div class="tarjeta pila">
+              ${modo === 'google'
+                ? html`<div><div class="negrita">Cuenta de Google</div><div class="texto-2">${sesion?.email || ''}</div><div class="campo__ayuda">Tus datos se guardan en tu Google Drive.</div></div>
+                       ${boton('Cerrar sesión', { variante: 'secundario', attrs: { 'data-accion': 'cerrar-sesion' } })}`
+                : html`<div><div class="negrita">Modo de prueba</div><div class="texto-2">Solo en este aparato</div><div class="campo__ayuda">Nada se sube a internet. Instala la app en tu pantalla de inicio y descarga una copia de vez en cuando, así no se pierde nada. Para pasar tus datos a una cuenta, descarga una copia y cárgala allá (la copia no incluye las fotos).</div></div>
+                       ${boton('Salir del modo de prueba', { variante: 'secundario', attrs: { 'data-accion': 'salir-prueba' } })}`}
+            </div>
+          </section>
+
+          <section class="pila pila--chica">
+            <h2 class="seccion-titulo">Recordatorio diario</h2>
+            <div class="tarjeta pila">
+              ${campoTexto({ nombre: 'hora', etiqueta: 'Hora del recordatorio', tipo: 'time', valor: aj.horaRecordatorio || '', ayuda: 'Si abres Luka$ después de esta hora sin registros del día, te lo recordamos.', attrs: { 'data-ajuste': 'hora' } })}
+              ${boton('Agregar a mi calendario', { variante: 'secundario', attrs: { 'data-accion': 'ics' } })}
+              <p class="campo__ayuda">Se descarga un archivo que tu celular agrega al calendario como evento diario («Luka: ¿ya registraste lo de hoy?»).</p>
+            </div>
+          </section>
+
+          <section class="pila pila--chica">
+            <h2 class="seccion-titulo">Mora por defecto</h2>
+            <div class="tarjeta pila">
+              ${campoTexto({ nombre: 'mora-porcentaje', etiqueta: 'Porcentaje de mora', tipo: 'number', valor: mora.porcentaje, ayuda: 'Escribe 0 si no quieres cobrar mora. Cada préstamo puede cambiarla.', attrs: { min: '0', max: '100', step: '0.5', inputmode: 'decimal', 'data-ajuste': 'mora' } })}
+              ${selector({ nombre: 'mora-base', etiqueta: 'Se calcula sobre', valor: mora.base, opciones: [{ valor: 'saldo', texto: 'El saldo pendiente' }, { valor: 'total', texto: 'El total del préstamo' }] })}
+              ${selector({ nombre: 'mora-periodicidad', etiqueta: 'Se cobra', valor: mora.periodicidad, opciones: [{ valor: 'unica', texto: 'Una sola vez' }, { valor: 'semanal', texto: 'Cada semana' }, { valor: 'mensual', texto: 'Cada mes' }] })}
+            </div>
+          </section>
+
+          <section class="pila pila--chica">
+            <h2 class="seccion-titulo">Cobros por defecto</h2>
+            <div class="tarjeta pila">
+              ${selector({ nombre: 'saltarDefecto', etiqueta: 'Préstamos diarios: días de cobro', valor: aj.saltarDefecto, opciones: [{ valor: 'ninguno', texto: 'Todos los días' }, { valor: 'domingos', texto: 'Saltar domingos' }, { valor: 'festivos', texto: 'Saltar festivos de Colombia' }, { valor: 'ambos', texto: 'Saltar domingos y festivos' }] })}
+              ${selector({ nombre: 'parcialDefecto', etiqueta: 'Si pagan solo una parte de la cuota', valor: aj.parcialDefecto, opciones: [{ valor: 'pendiente', texto: 'Lo que falta queda pendiente' }, { valor: 'proxima', texto: 'Se suma a la próxima cuota' }] })}
+              ${selector({ nombre: 'excesoDefecto', etiqueta: 'Si pagan de más', valor: aj.excesoDefecto, opciones: [{ valor: 'adelanta', texto: 'Cubre las cuotas siguientes' }, { valor: 'saldo', texto: 'Solo baja el saldo' }] })}
+            </div>
+          </section>
+
+          <section class="pila pila--chica">
+            <h2 class="seccion-titulo">Categorías de gastos</h2>
+            <div class="lista">${lista('categorias', 'gasto').map(filaCat)}</div>
+            ${boton('Agregar categoría de gasto', { variante: 'secundario', attrs: { 'data-accion': 'nueva', 'data-col': 'categorias', 'data-tipo': 'gasto' } })}
+          </section>
+
+          <section class="pila pila--chica">
+            <h2 class="seccion-titulo">Categorías de ingresos</h2>
+            <div class="lista">${lista('categorias', 'ingreso').map(filaCat)}</div>
+            ${boton('Agregar categoría de ingreso', { variante: 'secundario', attrs: { 'data-accion': 'nueva', 'data-col': 'categorias', 'data-tipo': 'ingreso' } })}
+          </section>
+
+          <section class="pila pila--chica">
+            <h2 class="seccion-titulo">Negocios</h2>
+            <div class="lista">${lista('negocios').map(filaNeg)}</div>
+            ${boton('Agregar negocio', { variante: 'secundario', attrs: { 'data-accion': 'nueva', 'data-col': 'negocios' } })}
+          </section>
+
+          <section class="pila pila--chica">
+            <h2 class="seccion-titulo">Mis datos</h2>
+            <div class="tarjeta pila">
+              ${boton('Pegar mi nota', { variante: 'secundario', attrs: { 'data-accion': 'importar' } })}
+              ${boton('Descargar copia de seguridad', { variante: 'secundario', attrs: { 'data-accion': 'exportar' } })}
+              ${boton('Cargar copia', { variante: 'secundario', attrs: { 'data-accion': 'cargar' } })}
+              <input type="file" accept=".json,application/json" class="oculto" data-ajuste="archivo" aria-label="Archivo de copia de seguridad">
+              <p class="campo__ayuda">Al cargar una copia, sus datos se unen con los que ya tienes. No se reemplaza ni se borra nada. La copia no incluye las fotos.</p>
+              ${boton('Borrar datos de este aparato', { variante: 'peligro', attrs: { 'data-accion': 'borrar-datos' } })}
+            </div>
+          </section>
+
+          <p class="texto-3 pequeno centro">Luka$ · versión ${VERSION_APP}</p>
+        </div>`;
+    }
+
+    const pintar = () => { const y = window.scrollY; montar(cont, vista()); window.scrollTo(0, y); };
+    pintar();
+
+    const quitarClics = delegar(cont, 'click', '[data-accion]', async (ev, el) => {
+      const a = el.dataset.accion;
+      try {
+        if (a === 'importar') ir('importar');
+        else if (a === 'ics') {
+          const hora = store.ajustes().horaRecordatorio;
+          if (!hora) { toast('Primero elige la hora del recordatorio', { tipo: 'error' }); return; }
+          descargar('luka-recordatorio.ics', generarICS(hora, hoy()), 'text/calendar;charset=utf-8');
+          toast('Abre el archivo para agregarlo a tu calendario', { tipo: 'ok' });
+        } else if (a === 'exportar') {
+          descargar(`luka-copia-${hoy()}.json`, JSON.stringify(store.exportarCopia(), null, 2), 'application/json');
+          toast('Copia descargada', { tipo: 'ok' });
+        } else if (a === 'cargar') $('input[data-ajuste="archivo"]', cont).click();
+        else if (a === 'nueva') hojaRegistro({ col: el.dataset.col, tipo: el.dataset.tipo, alTerminar: pintar });
+        else if (a === 'editar') {
+          const registro = store.obtener(el.dataset.col, el.dataset.id);
+          if (registro) hojaRegistro({ col: el.dataset.col, tipo: el.dataset.tipo, registro, alTerminar: pintar });
+        } else if (a === 'cerrar-sesion') {
+          const n = store.pendientes();
+          const ok = await confirmar({
+            titulo: '¿Cerrar sesión?',
+            mensaje: n > 0 ? `Tienes ${n} ${n === 1 ? 'cambio que aún no se sube' : 'cambios que aún no se suben'} a Drive. Se quedan en este aparato y se subirán cuando vuelvas a entrar.` : 'Tus datos siguen guardados en tu Google Drive.',
+            aceptar: 'Cerrar sesión',
+          });
+          if (!ok) return;
+          await auth.cerrarSesion();
+          history.replaceState(null, '', `${location.pathname}${location.search}#/entrada`);
+          location.reload();
+        } else if (a === 'salir-prueba') {
+          const ok = await confirmar({ titulo: '¿Salir del modo de prueba?', mensaje: 'Tus datos de prueba se quedan en este aparato. Puedes volver al modo de prueba cuando quieras.', aceptar: 'Salir' });
+          if (!ok) return;
+          localStorage.removeItem('luka.modo');
+          history.replaceState(null, '', `${location.pathname}${location.search}#/entrada`);
+          location.reload();
+        } else if (a === 'borrar-datos') {
+          const n = store.pendientes();
+          const modo = localStorage.getItem('luka.modo');
+          const aviso = modo === 'google'
+            ? (n > 0 ? `Atención: ${n} ${n === 1 ? 'cambio aún no se ha subido' : 'cambios aún no se han subido'} a Drive y se perdería. ` : '') + 'Lo que ya está en tu Drive no se toca.'
+            : 'En modo de prueba estos son tus únicos datos: se perderán para siempre. Descarga una copia antes (la copia no incluye las fotos).';
+          const ok = await confirmar({ titulo: '¿Borrar los datos de este aparato?', mensaje: aviso, aceptar: 'Borrar datos', peligro: true });
+          if (!ok) return;
+          await store.borrarDatosDeEsteAparato();
+          location.reload();
+        }
+      } catch (e) {
+        console.error('Ajustes:', e?.message);
+        toast('Algo salió mal. Intenta de nuevo', { tipo: 'error' });
+      }
+    });
+
+    const quitarCambios = delegar(cont, 'change', '[data-ajuste], select[name]', async (ev, el) => {
+      try {
+        const n = el.name;
+        if (el.dataset.ajuste === 'archivo') {
+          const archivo = el.files?.[0];
+          el.value = '';
+          if (!archivo) return;
+          let doc;
+          try { doc = JSON.parse(await archivo.text()); } catch { toast('Ese archivo no es una copia de Luka$', { tipo: 'error' }); return; }
+          const r = await store.importarCopia(doc);
+          toast(r.nuevos ? `Copia cargada: ${r.nuevos} registros nuevos` : 'Copia cargada: no había nada nuevo', { tipo: 'ok' });
+          pintar();
+        } else {
+        if (n === 'hora') {
+          await store.guardarAjustes({ horaRecordatorio: el.value || null });
+          toast(el.value ? 'Hora guardada' : 'Recordatorio apagado', { tipo: 'ok' });
+        } else if (n.startsWith('mora-')) {
+          const porcentaje = Number($('[name="mora-porcentaje"]', cont).value);
+          if (!Number.isFinite(porcentaje) || porcentaje < 0 || porcentaje > 100) { toast('La mora va de 0 a 100', { tipo: 'error' }); pintar(); return; }
+          await store.guardarAjustes({ moraDefecto: { porcentaje, base: $('[name="mora-base"]', cont).value, periodicidad: $('[name="mora-periodicidad"]', cont).value } });
+          toast('Guardado', { tipo: 'ok' });
+        } else if (['saltarDefecto', 'parcialDefecto', 'excesoDefecto'].includes(n)) {
+          await store.guardarAjustes({ [n]: el.value });
+          toast('Guardado', { tipo: 'ok' });
+        }
+        }
+      } catch (e) {
+        console.error('Ajustes:', e?.message);
+        toast(e?.message?.includes('luka') || e?.message?.includes('versión') ? e.message : 'No se pudo guardar. Intenta de nuevo', { tipo: 'error' });
+      }
+    });
+
+    return () => { quitarClics(); quitarCambios(); };
+  },
+});

@@ -1,0 +1,170 @@
+// Importar la nota: pegar, revisar en tabla editable y guardar solo al confirmar.
+import * as store from '../data/store.js';
+import { html, $, montar, toast, celebrar, boton, campoArea, crudo } from '../ui/ui.js';
+import { registrarPantalla, ir } from '../ui/router.js';
+import { formatoPesos, formatoMiles, leerPesos } from '../core/dinero.js';
+import { hoy } from '../core/fechas.js';
+import { analizarNota, prestamoDesdeFila, cuentaDesdeFila, normalizarNombre } from '../core/nota.js';
+import { pintar, TIPOS_CUENTA } from './cuentas.js';
+
+registrarPantalla('importar', { titulo: 'Pegar mi nota', pestaña: 'ajustes', atras: 'ajustes', vivo: false, render: paso1 });
+
+function paso1(cont, _params, textoPrevio = '') {
+  pintar(cont, html`
+    <div class="pila pila--grande">
+      <div>
+        <h2>Pegar mi nota</h2>
+        <p class="texto-2">Copia el texto de tu nota con las cuentas y los préstamos. Antes de guardar nada vas a poder revisarlo y corregirlo.</p>
+      </div>
+      ${campoArea({ nombre: 'nota', etiqueta: 'Tu nota', valor: textoPrevio, filas: 14, placeholder: 'EFECTIVO: $500.000\nDiarios\nPréstamo Ana: $300.000 📅 $20k' })}
+      ${boton('Leer nota', { bloque: true, attrs: { 'data-accion': 'leer' } })}
+    </div>`, {
+    leer: () => {
+      const texto = $('textarea', cont)?.value || '';
+      if (!texto.trim()) { toast('Pega primero el texto de tu nota.', { tipo: 'info' }); return; }
+      let res;
+      try { res = analizarNota(texto, { hoy: hoy() }); } catch (e) { toast('No pude leer la nota. Revisa el texto.', { tipo: 'error' }); return; }
+      if (!res.cuentas.length && !res.prestamos.length) {
+        toast('No encontré cuentas ni préstamos en ese texto.', { tipo: 'error' });
+        return;
+      }
+      paso2(cont, res, texto);
+    },
+  });
+}
+
+const FRECUENCIAS = [
+  { valor: '', texto: 'Sin definir' }, { valor: 'diaria', texto: 'Diaria' }, { valor: 'semanal', texto: 'Semanal' },
+  { valor: 'quincenal', texto: 'Quincenal' }, { valor: 'mensual', texto: 'Mensual' },
+];
+
+const opciones = (lista, sel) => lista.map((o) => html`<option value="${o.valor}" ${o.valor === sel ? crudo('selected') : ''}>${o.texto}</option>`);
+
+function leerFila(tr) {
+  const g = (c) => tr.querySelector(`[data-c="${c}"]`);
+  return {
+    incluir: g('incluir').checked,
+    nombre: g('nombre').value.trim(),
+    tipo: g('tipo')?.value,
+    saldo: leerPesos(g('saldo').value) ?? 0,
+    frecuencia: g('frecuencia')?.value || null,
+    cuota: g('cuota') ? (leerPesos(g('cuota').value) || null) : null,
+    fechaProxima: g('fecha')?.value || null,
+  };
+}
+
+function paso2(cont, res, texto) {
+  const d = store.datos();
+  const existentes = new Set(d.cuentas.map((c) => normalizarNombre(c.nombre)));
+  const ver = res.verificacion;
+
+  const raiz = pintar(cont, html`
+    <div class="pila pila--grande">
+      <div>
+        <h2>Revisa lo que encontré</h2>
+        <p class="texto-2">Corrige lo que haga falta. Solo se guarda lo marcado y cuando toques «Guardar todo».</p>
+      </div>
+      <div data-verificacion class="pila pila--chica"></div>
+
+      <div class="pila pila--chica">
+        <div class="seccion-titulo">Cuentas (${res.cuentas.length})</div>
+        ${res.cuentas.length ? html`<div class="p-tabla-scroll"><table class="tabla tabla--editable">
+          <thead><tr><th>✓</th><th>Nombre</th><th>Tipo</th><th>Saldo</th></tr></thead>
+          <tbody>${res.cuentas.map((c, i) => {
+            const dup = existentes.has(normalizarNombre(c.nombre));
+            return html`<tr data-fila="cuenta" data-i="${i}">
+              <td><input type="checkbox" data-c="incluir" aria-label="Incluir" ${dup ? '' : crudo('checked')}></td>
+              <td><input class="campo__control" data-c="nombre" value="${c.nombre}" aria-label="Nombre de la cuenta">${dup ? html`<div class="texto-3">Ya tienes una cuenta así</div>` : ''}</td>
+              <td><select class="campo__control" data-c="tipo" aria-label="Tipo">${opciones(TIPOS_CUENTA, c.tipo)}</select></td>
+              <td><input class="campo__control" data-c="saldo" data-dinero inputmode="numeric" value="${formatoMiles(c.saldo)}" aria-label="Saldo"></td>
+            </tr>`;
+          })}</tbody></table></div>` : html`<p class="texto-2">No encontré cuentas.</p>`}
+      </div>
+
+      <div class="pila pila--chica">
+        <div class="seccion-titulo">Préstamos (${res.prestamos.length})</div>
+        ${res.prestamos.length ? html`<div class="p-tabla-scroll"><table class="tabla tabla--editable">
+          <thead><tr><th>✓</th><th>Cliente</th><th>Saldo</th><th>Frecuencia</th><th>Cuota</th><th>Próxima fecha</th><th>Observaciones</th></tr></thead>
+          <tbody>${res.prestamos.map((f, i) => html`<tr data-fila="prestamo" data-i="${i}">
+            <td><input type="checkbox" data-c="incluir" aria-label="Incluir" ${f.incluir ? crudo('checked') : ''}></td>
+            <td><input class="campo__control" data-c="nombre" value="${f.nombreCliente}" aria-label="Cliente"></td>
+            <td><input class="campo__control" data-c="saldo" data-dinero inputmode="numeric" value="${formatoMiles(f.saldo)}" aria-label="Saldo"></td>
+            <td><select class="campo__control" data-c="frecuencia" aria-label="Frecuencia">${opciones(FRECUENCIAS, f.frecuencia || '')}</select></td>
+            <td><input class="campo__control" data-c="cuota" data-dinero inputmode="numeric" value="${f.cuota ? formatoMiles(f.cuota) : ''}" aria-label="Cuota"></td>
+            <td><input type="date" class="campo__control" data-c="fecha" value="${f.fechaProxima || ''}" aria-label="Próxima fecha"></td>
+            <td class="texto-3">${[...f.avisos, f.pagadoHoy ? 'Pagó hoy' : ''].filter(Boolean).join(' · ')}</td>
+          </tr>`)}</tbody></table></div>` : html`<p class="texto-2">No encontré préstamos.</p>`}
+      </div>
+
+      ${res.ignoradas.length ? html`<details class="detalles"><summary>Líneas que ignoré (${res.ignoradas.length})</summary>
+        <div class="pila pila--chica">${res.ignoradas.map((x) => html`<div class="texto-3">Línea ${x.linea}: ${x.texto}</div>`)}</div></details>` : ''}
+
+      <div class="rejilla-2">
+        ${boton('Guardar todo', { bloque: true, attrs: { 'data-accion': 'guardar' } })}
+        ${boton('Volver a pegar', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'volver' } })}
+      </div>
+    </div>`, {
+    volver: () => paso1(cont, null, texto),
+    guardar: (btn) => guardar(raiz, res, btn),
+  });
+
+  // Los campos de dinero de la tabla se formatean al escribir (montar no los toca: pintar ya montó).
+  const filas = (tipo) => [...raiz.querySelectorAll(`tr[data-fila="${tipo}"]`)];
+  const verificar = () => {
+    const sumaP = filas('prestamo').reduce((s, tr) => s + leerFila(tr).saldo, 0);
+    const sumaC = filas('cuenta').reduce((s, tr) => s + leerFila(tr).saldo, 0);
+    const avisos = [];
+    if (ver.clientesNota != null) {
+      avisos.push(sumaP === ver.clientesNota
+        ? html`<div class="banner banner--info">La suma de préstamos (${formatoPesos(sumaP)}) coincide con la línea CLIENTES de la nota.</div>`
+        : html`<div class="banner banner--alerta">La suma de préstamos da ${formatoPesos(sumaP)} y la nota dice ${formatoPesos(ver.clientesNota)}.</div>`);
+    }
+    if (ver.totalNota != null) {
+      avisos.push(sumaP + sumaC === ver.totalNota
+        ? html`<div class="banner banner--info">El total (${formatoPesos(sumaP + sumaC)}) coincide con el TOTAL de la nota.</div>`
+        : html`<div class="banner banner--alerta">Cuentas más préstamos dan ${formatoPesos(sumaP + sumaC)} y la nota dice ${formatoPesos(ver.totalNota)}.</div>`);
+    }
+    montar($('[data-verificacion]', raiz), html`${avisos}`);
+  };
+  raiz.firstElementChild.addEventListener('input', verificar);
+  verificar();
+}
+
+async function guardar(raiz, res, btn) {
+  if (btn.disabled) return;
+  const filasC = [...raiz.querySelectorAll('tr[data-fila="cuenta"]')].map((tr) => ({ ...res.cuentas[+tr.dataset.i], ...leerFila(tr) })).filter((x) => x.incluir);
+  const filasP = [...raiz.querySelectorAll('tr[data-fila="prestamo"]')].map((tr) => ({ base: res.prestamos[+tr.dataset.i], ...leerFila(tr) })).filter((x) => x.incluir);
+  if (!filasC.length && !filasP.length) { toast('No hay nada marcado para guardar.', { tipo: 'info' }); return; }
+  if (filasC.some((x) => !x.nombre) || filasP.some((x) => !x.nombre)) { toast('Hay filas marcadas sin nombre. Escríbelo o desmárcalas.', { tipo: 'error' }); return; }
+
+  btn.disabled = true;
+  const d = store.datos();
+  const ajustes = store.ajustes();
+  const hoyF = hoy();
+  const mapa = new Map(d.clientes.map((c) => [normalizarNombre(c.nombre), c.id]));
+  let nCuentas = 0; let nClientes = 0; let nPrestamos = 0;
+  try {
+    for (const c of filasC) {
+      await store.crear('cuentas', cuentaDesdeFila({ ...c, saldo: c.saldo }));
+      nCuentas++;
+    }
+    for (const f of filasP) {
+      const clave = normalizarNombre(f.nombre);
+      let clienteId = mapa.get(clave);
+      if (!clienteId) {
+        const c = await store.crear('clientes', { nombre: f.nombre, telefono: '', cedula: '', direccion: '', fiador: null, notas: '', calificacion: null });
+        clienteId = c.id; mapa.set(clave, clienteId); nClientes++;
+      }
+      const fila = { ...f.base, nombreCliente: f.nombre, saldo: f.saldo, frecuencia: f.frecuencia, cuota: f.cuota, fechaProxima: f.fechaProxima };
+      await store.crear('prestamos', prestamoDesdeFila(fila, { hoy: hoyF, clienteId, ajustes }));
+      nPrestamos++;
+    }
+  } catch (e) {
+    btn.disabled = false;
+    toast(`Se guardó solo una parte (${nCuentas} cuentas, ${nPrestamos} préstamos). Revisa antes de repetir para no duplicar.`, { tipo: 'error', duracion: 7000 });
+    return;
+  }
+  celebrar('¡Nota importada!');
+  toast(`Listo: ${nCuentas} cuentas, ${nClientes} clientes nuevos y ${nPrestamos} préstamos.`, { tipo: 'ok', duracion: 5000 });
+  ir('inicio');
+}
