@@ -7,17 +7,17 @@ import { hoy } from '../core/fechas.js';
 import { analizarNota, prestamoDesdeFila, cuentaDesdeFila, normalizarNombre } from '../core/nota.js';
 import { pintar, TIPOS_CUENTA } from './cuentas.js';
 
-registrarPantalla('importar', { titulo: 'Pegar mi nota', pestaña: 'ajustes', atras: 'ajustes', vivo: false, render: paso1 });
+registrarPantalla('importar', { titulo: 'Pegar mi lista de préstamos', pestaña: 'ajustes', atras: 'ajustes', vivo: false, render: paso1 });
 
 function paso1(cont, _params, textoPrevio = '') {
   pintar(cont, html`
     <div class="pila pila--grande">
       <div>
-        <h2>Pegar mi nota</h2>
+        <h2>Pegar mi lista de préstamos</h2>
         <p class="texto-2">Copia el texto de tu nota con las cuentas y los préstamos. Antes de guardar nada vas a poder revisarlo y corregirlo.</p>
       </div>
-      ${campoArea({ nombre: 'nota', etiqueta: 'Tu nota', valor: textoPrevio, filas: 14, placeholder: 'EFECTIVO: $500.000\nDiarios\nPréstamo Ana: $300.000 📅 $20k' })}
-      ${boton('Leer nota', { bloque: true, attrs: { 'data-accion': 'leer' } })}
+      ${campoArea({ nombre: 'nota', etiqueta: 'Tu lista', valor: textoPrevio, filas: 14, placeholder: 'EFECTIVO: $500.000\nDiarios\nPréstamo Ana: $300.000 📅 $20k' })}
+      ${boton('Leer lista', { bloque: true, attrs: { 'data-accion': 'leer' } })}
     </div>`, {
     leer: () => {
       const texto = $('textarea', cont)?.value || '';

@@ -1,0 +1,58 @@
+/* Deudas y tarjetas (pieza D). Prefijo dt-. Usa las variables de luka.css. */
+.dt-pequeno { font-size: var(--t-xs); }
+.dt-titulo { margin: 0; font-size: var(--t-l); font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.dt-der { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; font-variant-numeric: tabular-nums; font-weight: 700; }
+
+/* Tarjeta de crédito dibujada */
+.dt-tarjeta {
+  position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: var(--e-5);
+  min-height: 176px; padding: var(--e-5); border-radius: var(--r-l); color: #fff; overflow: hidden;
+  background: linear-gradient(135deg, var(--luka-900) 0%, var(--luka-700) 70%, var(--luka) 100%);
+  box-shadow: var(--sombra-2);
+}
+.dt-tarjeta::after {
+  content: ""; position: absolute; right: -40px; top: -40px; width: 160px; height: 160px; border-radius: 50%;
+  background: rgba(61, 220, 151, .18); pointer-events: none;
+}
+.dt-tarjeta--archivada { filter: grayscale(.8); opacity: .8; }
+.dt-tarjeta__arriba, .dt-tarjeta__abajo { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); }
+.dt-tarjeta__banco { font-size: var(--t-s); font-weight: 600; opacity: .9; }
+.dt-tarjeta__numero { font-size: var(--t-l); letter-spacing: .12em; font-variant-numeric: tabular-nums; font-weight: 600; }
+.dt-tarjeta__nombre { font-weight: 700; overflow-wrap: anywhere; }
+.dt-tarjeta__corte { font-size: var(--t-xs); opacity: .85; text-align: right; }
+
+/* Barra de cupo / avance */
+.dt-cupo { height: 10px; border-radius: var(--r-full); background: var(--borde); overflow: hidden; }
+.dt-cupo__uso { display: block; height: 100%; border-radius: var(--r-full); background: var(--acento); transition: width 400ms var(--curva); }
+.dt-cupo__uso--alto { background: var(--peligro); }
+.dt-cupo__uso--bien { background: var(--luka); }
+
+/* Estrategia: avalancha / bola de nieve */
+.dt-chips { display: flex; gap: var(--e-2); flex-wrap: wrap; }
+.dt-chip {
+  min-height: 44px; padding: 0 var(--e-4); border: 1px solid var(--borde); border-radius: var(--r-full);
+  background: var(--superficie); color: var(--texto); font: inherit; font-weight: 600; cursor: pointer;
+  transition: transform var(--dur) var(--curva), background var(--dur) var(--curva);
+}
+.dt-chip:active { transform: scale(.96); }
+.dt-chip--activo { background: var(--luka); border-color: var(--luka); color: #fff; }
+
+/* Cronograma de la deuda */
+.dt-cronograma { display: flex; flex-direction: column; background: var(--superficie); border-radius: var(--r-l); box-shadow: var(--sombra-1); padding: 0 var(--e-4); }
+.dt-cuota {
+  display: grid; grid-template-columns: 2em 1fr auto auto; gap: var(--e-3); align-items: center;
+  padding: var(--e-3) 0; border-bottom: 1px solid var(--borde); font-size: var(--t-s);
+}
+.dt-cuota:last-child { border-bottom: 0; }
+.dt-cuota--pagada { color: var(--texto-2); }
+.dt-cuota__n { font-weight: 700; color: var(--texto-2); }
+.dt-cuota__monto { font-variant-numeric: tabular-nums; font-weight: 700; text-align: right; }
+
+@media (max-width: 479px) {
+  .dt-cuota { grid-template-columns: 1.6em 1fr auto; }
+  .dt-cuota > .etiqueta { grid-column: 2 / -1; justify-self: start; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dt-cupo__uso, .dt-chip { transition: none; }
+}

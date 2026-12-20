@@ -209,7 +209,7 @@ export async function abrirPerdida(prestamoId) {
     titulo: 'Marcar como pérdida',
     contenido: html`
       <form class="pila" novalidate>
-        <p class="texto-2">Quedan ${formatoPesos(saldo)} por cobrar. Al marcarlo como pérdida sale de tu cartera y de tu capital, y queda guardado en los reportes. La mora deja de correr.</p>
+        <p class="texto-2">Quedan ${formatoPesos(saldo)} por cobrar. Al marcarlo como pérdida sale de tu cartera y de tu patrimonio, y queda guardado en los reportes. La mora deja de correr.</p>
         ${campoArea({ nombre: 'motivo', etiqueta: 'Motivo (opcional)', filas: 2, placeholder: 'Ej. no responde hace meses' })}
         ${boton('Marcar como pérdida', { tipo: 'submit', variante: 'peligro', bloque: true })}
       </form>`,

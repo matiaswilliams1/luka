@@ -11,7 +11,7 @@ export function abrir(perfil) {
       r.result.createObjectStore('fotos');
     };
     r.onsuccess = () => ok(r.result);
-    r.onerror = () => mal(r.error || new Error('No se pudo abrir el almacenamiento del aparato'));
+    r.onerror = () => mal(r.error || new Error('No se pudo abrir el almacenamiento del celular o computador'));
     r.onblocked = () => mal(new Error('El almacenamiento está bloqueado por otra pestaña'));
   });
 }
@@ -33,8 +33,8 @@ export function escribir(db, almacen, pares) {
     const s = t.objectStore(almacen);
     for (const [k, v] of pares) s.put(v, k);
     t.oncomplete = () => ok();
-    t.onerror = () => mal(t.error || new Error('No se pudo guardar en el aparato'));
-    t.onabort = () => mal(t.error || new Error('No se pudo guardar en el aparato (¿sin espacio?)'));
+    t.onerror = () => mal(t.error || new Error('No se pudo guardar en este celular o computador'));
+    t.onabort = () => mal(t.error || new Error('No se pudo guardar en este celular o computador (¿sin espacio?)'));
   });
 }
 
@@ -54,8 +54,8 @@ export function actualizarKv(db, fn) {
       for (const [k, v] of salida.pares) s.put(v, k);
     };
     t.oncomplete = () => ok(salida);
-    t.onerror = () => mal(t.error || new Error('No se pudo guardar en el aparato'));
-    t.onabort = () => mal(t.error || new Error('No se pudo guardar en el aparato (¿sin espacio?)'));
+    t.onerror = () => mal(t.error || new Error('No se pudo guardar en este celular o computador'));
+    t.onabort = () => mal(t.error || new Error('No se pudo guardar en este celular o computador (¿sin espacio?)'));
   });
 }
 

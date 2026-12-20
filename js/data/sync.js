@@ -5,7 +5,7 @@ import * as store from './store.js';
 import * as auth from './auth.js';
 import * as drive from './drive.js';
 
-let est = { tipo: 'local', pendientes: 0, ultima: null, mensaje: 'Solo en este aparato' };
+let est = { tipo: 'local', pendientes: 0, ultima: null, mensaje: 'Solo en este celular o computador' };
 const oyentes = new Set();
 let corriendo = null;
 let repetir = null;
@@ -15,7 +15,7 @@ const textoPend = (n) => `${n} ${n === 1 ? 'cambio' : 'cambios'} por subir`;
 
 function mensaje(tipo, n) {
   return {
-    local: 'Solo en este aparato',
+    local: 'Solo en este celular o computador',
     sincronizado: 'Sincronizado',
     pendiente: textoPend(n),
     subiendo: 'Subiendo…',
@@ -61,7 +61,7 @@ async function flujo(token) {
         candidato = unirDocumentos(store.documento(), migrar(await drive.descargarDatos(token, archivo.id)));
       } catch (e) {
         if (!(e instanceof SyntaxError) && e.message !== 'Documento inválido') throw e;
-        // El archivo de Drive está roto: se aparta (no se borra) y se crea uno nuevo con lo del aparato.
+        // El archivo de Drive está roto: se aparta (no se borra) y se crea uno nuevo con lo del celular o computador.
         await drive.renombrarArchivo(token, archivo.id, `luka-data-danado-${new Date().toISOString().slice(0, 10)}.json`);
         archivo = await drive.crearDatos(token, carpetaId, { ...store.documento(), actualizado: new Date().toISOString() });
         await store.limpiarPendientes(snap);
@@ -84,7 +84,7 @@ async function flujo(token) {
     const { id } = await drive.subirFoto(token, fotosId, f.id + '.jpg', blob);
     await store.actualizar('fotos', f.id, { driveId: id });
   }
-  // Fotos borradas: se quitan también de Drive y del aparato (son cédulas y pagarés de terceros).
+  // Fotos borradas: se quitan también de Drive y del celular o computador (son cédulas y pagarés de terceros).
   for (const f of store.fotosPorQuitar()) {
     if (f.driveId && !f.driveBorrado) await drive.borrarArchivo(token, f.driveId);
     await store.quitarFoto(f.id);

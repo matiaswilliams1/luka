@@ -49,7 +49,7 @@ export async function asegurarCarpetas(token) {
   const c = leerCache();
   const F = "mimeType='application/vnd.google-apps.folder' and trashed=false";
   const masAntigua = (await buscar(token, `name='${NOMBRE_CARPETA}' and ${F}`))[0]?.id;
-  // Si otro aparato creó una carpeta Luka antes, todos se pasan a la más antigua: la unión de datos no pierde nada.
+  // Si otro celular o computador creó una carpeta Luka antes, todos se pasan a la más antigua: la unión de datos no pierde nada.
   if (c.carpetaId && c.fotosId && (!masAntigua || masAntigua === c.carpetaId) && (await existe(token, c.carpetaId)) && (await existe(token, c.fotosId))) {
     return { carpetaId: c.carpetaId, fotosId: c.fotosId };
   }

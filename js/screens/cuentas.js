@@ -10,6 +10,7 @@ import { formatoPesos } from '../core/dinero.js';
 import { formatoCorto, hoy } from '../core/fechas.js';
 import { abrirMovimiento } from './registrar.js';
 import { abrirPagar } from './prestamo-acciones.js';
+import { abrirRef } from '../modulos/registro.js';
 
 export const TIPOS_CUENTA = [
   { valor: 'efectivo', texto: 'Efectivo', emoji: '💵' },
@@ -192,7 +193,8 @@ function renderCuenta(cont, { id } = {}) {
         const p = store.obtener('pagos', ref);
         if (p) abrirPagar(p.prestamoId, { pagoId: ref });
       } else if (col === 'prestamos') ir('prestamo', { id: ref });
-      else abrirFormCuenta({ id });
+      else if (col === 'cuentas') abrirFormCuenta({ id });
+      else abrirRef({ col, id: ref }).catch((e) => console.error('Abrir registro:', e?.message)); // colecciones nuevas: las abre su módulo
     },
   });
 }

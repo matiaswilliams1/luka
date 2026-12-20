@@ -1,0 +1,60 @@
+/* Luka$ — didáctica y reportes (pieza E). Prefijos di- y gr-. Usa las variables de luka.css. */
+
+/* Botón «?» : círculo de 22 px con área táctil de 44 px */
+.di-ayuda {
+  position: relative; display: inline-grid; place-items: center; vertical-align: middle;
+  width: 22px; height: 22px; margin: 0 2px; padding: 0; border: 0; border-radius: var(--r-full);
+  background: var(--luka-50); color: var(--luka-700); font-size: 13px; font-weight: 800; line-height: 1;
+  transition: transform var(--dur) var(--curva), background var(--dur) var(--curva);
+}
+.di-ayuda::after { content: ""; position: absolute; inset: -11px; }
+.di-ayuda:hover { background: var(--luka-100); }
+.di-ayuda:active { transform: scale(.92); }
+.tarjeta--luka .di-ayuda { background: rgba(255,255,255,.22); color: #fff; }
+.di-explicacion { font-size: var(--t-m); line-height: 1.55; color: var(--texto); padding-bottom: var(--e-3); }
+
+/* Consejos y alertas */
+.di-consejo {
+  display: flex; align-items: center; gap: var(--e-3); padding: var(--e-3) var(--e-4);
+  border-radius: var(--r-m); background: var(--luka-50); color: var(--texto); border: 1px solid var(--luka-100);
+  text-decoration: none; transition: transform var(--dur) var(--curva), box-shadow var(--dur) var(--curva);
+}
+a.di-consejo:active { transform: scale(.985); }
+a.di-consejo:hover { box-shadow: var(--sombra-1); }
+.di-consejo__emoji { font-size: 24px; line-height: 1; flex: none; }
+.di-consejo__texto { flex: 1; min-width: 0; font-size: var(--t-s); font-weight: 600; line-height: 1.4; }
+.di-consejo__ir { color: var(--texto-3); font-size: 22px; flex: none; }
+.di-consejo--ok { background: var(--ok-50); border-color: var(--luka-100); }
+.di-consejo--alerta { background: var(--alerta-50); border-color: #F3DBA6; }
+.di-consejo--peligro { background: var(--peligro-50); border-color: #F5C2C2; }
+
+/* Pantalla Reportes */
+.di-reportes .chips { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+.di-reportes .chip { white-space: nowrap; }
+.di-negocio { display: block; }
+.di-totales .rejilla-2 { margin-top: var(--e-2); }
+.di-neto { display: flex; align-items: baseline; justify-content: space-between; gap: var(--e-3); margin-top: var(--e-3); padding-top: var(--e-3); border-top: 1px solid var(--borde); }
+.di-nota { font-size: var(--t-xs); margin-top: var(--e-2); }
+
+/* Gráficas SVG */
+.gr { width: 100%; height: auto; max-width: 560px; margin: 0 auto; overflow: visible; }
+.gr-texto { font-family: var(--fuente); font-size: 12px; fill: var(--texto); }
+.gr-texto--valor { font-weight: 700; font-variant-numeric: tabular-nums; }
+.gr-texto--eje { font-size: 10.5px; fill: var(--texto-2); font-variant-numeric: tabular-nums; }
+.gr-pista { fill: var(--luka-50); }
+.gr-barra { fill: var(--luka); transition: width var(--dur) var(--curva); }
+.gr-barra--neg { fill: var(--peligro); }
+.gr-eje { stroke: var(--borde); stroke-width: 1.5; }
+.gr-eje--cero { stroke-dasharray: 4 4; }
+.gr-area { fill: var(--luka); opacity: .12; }
+.gr-linea { fill: none; stroke: var(--luka); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.gr-punto { fill: var(--superficie); stroke: var(--luka); stroke-width: 2.5; }
+.gr-vacio { text-align: center; color: var(--texto-3); padding: var(--e-5) var(--e-3); font-size: var(--t-s); }
+.gr-leyenda { display: flex; justify-content: center; gap: var(--e-4); margin-top: var(--e-2); font-size: var(--t-xs); color: var(--texto-2); }
+.gr-leyenda span { display: inline-flex; align-items: center; gap: 6px; }
+.gr-chip { width: 12px; height: 12px; border-radius: 4px; background: var(--luka); display: inline-block; }
+.gr-chip--neg { background: var(--peligro); }
+
+@media (prefers-reduced-motion: reduce) {
+  .di-ayuda, .di-consejo, .gr-barra { transition: none; }
+}

@@ -73,7 +73,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
           ${campoFecha({ nombre: 'fechaInicio', etiqueta: 'Fecha de inicio', valor: v.fechaInicio, requerido: true })}
           ${campoFecha({ nombre: 'fechaPrimeraCuota', etiqueta: 'Primera cuota', valor: v.fechaPrimeraCuota, requerido: true })}
         </div>
-        ${existente?.importado ? '' : selector({ nombre: 'cuentaId', etiqueta: 'Cuenta de donde salió la plata', valor: cuentaIni, opciones: [{ valor: '', texto: 'Elige una cuenta' }, ...cuentas] })}
+        ${existente?.importado || existente?.origen === 'venta' ? '' : selector({ nombre: 'cuentaId', etiqueta: 'Cuenta de donde salió la plata', valor: cuentaIni, opciones: [{ valor: '', texto: 'Elige una cuenta' }, ...cuentas] })}
         <div class="tarjeta tarjeta--plana p-resumen-vivo" data-resumen aria-live="polite"></div>
         <details class="detalles">
           <summary>Opciones avanzadas</summary>
@@ -113,7 +113,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         frecuencia: f.frecuencia || 'diaria',
         fechaInicio: f.fechaInicio || '',
         fechaPrimeraCuota: f.fechaPrimeraCuota || '',
-        cuentaId: existente?.importado ? null : (f.cuentaId || null),
+        cuentaId: existente?.importado || existente?.origen === 'venta' ? null : (f.cuentaId || null),
         saltar: f.saltar || 'ninguno',
         mora: { porcentaje: num(F('moraPorcentaje').value) || 0, base: f.moraBase || 'saldo', periodicidad: f.moraPeriodicidad || 'mensual' },
         parcial: f.parcial || 'pendiente',

@@ -2,6 +2,7 @@
 import { GOOGLE_CLIENT_ID } from '../../config.js';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
+export const SCOPE_CALENDARIO = 'https://www.googleapis.com/auth/calendar.app.created';
 let cliente = null;
 let actual = null; // { valor, expira }
 
@@ -29,6 +30,7 @@ async function pedirToken(prompt) {
     cliente = google.accounts.oauth2.initTokenClient({
       client_id: GOOGLE_CLIENT_ID,
       scope: SCOPE,
+      include_granted_scopes: true, // las renovaciones conservan Calendar si ya se concedió
       ...(sesionGuardada()?.email ? { login_hint: sesionGuardada().email } : {}),
       callback: (r) => {
         clearTimeout(limite);
@@ -45,7 +47,7 @@ async function pedirToken(prompt) {
 // sessionStorage: el token sobrevive a la recarga tras entrar (si no, se perdía y pedía «Toca para conectar»)
 // y se borra al cerrar la pestaña o la app. Vence en 1 hora de todos modos.
 function guardarToken(r) {
-  actual = { valor: r.access_token, expira: Date.now() + (Number(r.expires_in) || 3600) * 1000 };
+  actual = { valor: r.access_token, expira: Date.now() + (Number(r.expires_in) || 3600) * 1000, scope: String(r.scope || '') };
   try { sessionStorage.setItem('luka.token', JSON.stringify(actual)); } catch { /* sin almacenamiento: queda solo en memoria */ }
   return actual.valor;
 }
@@ -53,6 +55,45 @@ function guardarToken(r) {
 export function token() {
   if (!actual) { try { actual = JSON.parse(sessionStorage.getItem('luka.token')); } catch { actual = null; } }
   return actual && actual.expira - Date.now() > 60000 ? actual.valor : null;
+}
+
+export function tieneCalendario() {
+  return token() !== null && String(actual?.scope || '').split(' ').includes(SCOPE_CALENDARIO);
+}
+
+// Autorización incremental de Calendar. SOLO desde un toque del usuario.
+export async function pedirPermisoCalendario() {
+  await cargarGIS();
+  const r = await new Promise((ok, mal) => {
+    const limite = setTimeout(() => mal(Object.assign(new Error('Google no respondió'), { tipo: 'timeout' })), 180000);
+    const c = google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: SCOPE_CALENDARIO,
+      include_granted_scopes: true,
+      ...(sesionGuardada()?.email ? { login_hint: sesionGuardada().email } : {}),
+      callback: (resp) => {
+        clearTimeout(limite);
+        if (resp.error) return mal(Object.assign(new Error(resp.error_description || resp.error), { tipo: resp.error }));
+        if (!google.accounts.oauth2.hasGrantedAllScopes(resp, SCOPE_CALENDARIO)) return mal(Object.assign(new Error('Falta el permiso de Google Calendar'), { tipo: 'sin_permiso_calendario' }));
+        ok(resp);
+      },
+      error_callback: (e) => { clearTimeout(limite); mal(Object.assign(new Error('No se completó el permiso de Calendar'), { tipo: e?.type || 'error' })); },
+    });
+    c.requestAccessToken({ prompt: '' });
+  });
+  const esperado = sesionGuardada()?.email;
+  if (esperado) {
+    let correo = '';
+    try {
+      const u = await fetch('https://www.googleapis.com/drive/v3/about?fields=user', { headers: { Authorization: 'Bearer ' + r.access_token } });
+      correo = u.ok ? String((await u.json()).user?.emailAddress || '').toLowerCase() : '';
+    } catch { throw Object.assign(new Error('Sin conexión con Google'), { status: 0 }); }
+    if (correo !== esperado) {
+      try { google.accounts.oauth2.revoke(r.access_token, () => {}); } catch { /* sin red: igual se descarta */ }
+      throw Object.assign(new Error('Elegiste otra cuenta de Google'), { tipo: 'otra_cuenta' });
+    }
+  }
+  return guardarToken(r);
 }
 
 // Llamar SOLO desde un toque del usuario: la ventana de Google la bloquean los navegadores si no.

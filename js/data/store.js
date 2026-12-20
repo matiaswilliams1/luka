@@ -6,12 +6,17 @@ import * as db from './db.js';
 import * as auth from './auth.js';
 import * as drive from './drive.js';
 
-const CON_ACTIVIDAD = ['cuentas', 'clientes', 'prestamos', 'pagos', 'movimientos'];
+// logros e historial NO cuentan como actividad (los crea la app sola).
+const CON_ACTIVIDAD = [
+  'cuentas', 'clientes', 'prestamos', 'pagos', 'movimientos',
+  'recurrentes', 'productos', 'movInventario', 'servicios', 'serviciosPrestados', 'comisiones',
+  'deudas', 'pagosDeuda', 'tarjetas', 'comprasTarjeta', 'pagosTarjeta', 'ajustesExtracto', 'metas', 'aportesMeta',
+];
 let perfilActual = null;
 let bd = null;
 let doc = null;
 let pend = new Map(); // "col:id" -> updatedAt
-let blobsLocales = new Set(); // ids de fotos con archivo en este aparato
+let blobsLocales = new Set(); // ids de fotos con archivo en este celular o computador
 let cache = null;
 const oyentes = new Set();
 const urls = new Map();
@@ -120,6 +125,20 @@ export async function crear(col, campos) {
   return r;
 }
 
+// Para ids fijos (logros, historial, ajustes de extracto, negocios de la guía): crea o, si ya existe (aunque esté borrado), actualiza y revive.
+export async function fijar(col, id, campos) {
+  validar(col);
+  const t = ahora();
+  let r = doc.colecciones[col].find((x) => x.id === id);
+  const existia = !!r;
+  if (r) Object.assign(r, campos, { id, createdAt: r.createdAt, updatedAt: t, deleted: false });
+  else { r = { ...campos, id, createdAt: t, updatedAt: t, deleted: false }; doc.colecciones[col].push(r); }
+  pend.set(`${col}:${id}`, t);
+  if (CON_ACTIVIDAD.includes(col)) anotarActividad(hoy());
+  await confirmarCambio({ col, tipo: existia ? 'actualizar' : 'crear' });
+  return r;
+}
+
 export async function actualizar(col, id, cambios) {
   validar(col);
   const r = doc.colecciones[col].find((x) => x.id === id);
@@ -163,10 +182,10 @@ function fotosSinSubir() {
   return doc ? doc.colecciones.fotos.filter((f) => !f.deleted && !f.driveId && blobsLocales.has(f.id)) : [];
 }
 
-export async function guardarFoto(blob, { clienteId, tipo }) {
+export async function guardarFoto(blob, { clienteId = null, productoId = null, tipo }) {
   const id = nuevoId();
   await guardarBlobFoto(id, blob);
-  return crear('fotos', { id, clienteId, tipo, driveId: null });
+  return crear('fotos', { id, clienteId, productoId, tipo, driveId: null });
 }
 
 export async function urlFoto(fotoId) {
@@ -197,7 +216,7 @@ export async function guardarBlobFoto(id, blob) {
 
 export const fotosPorSubir = async () => fotosSinSubir();
 
-// Fotos borradas cuyo archivo (en Drive o en este aparato) aún no se ha quitado.
+// Fotos borradas cuyo archivo (en Drive o en este celular o computador) aún no se ha quitado.
 export const fotosPorQuitar = () => (doc ? doc.colecciones.fotos.filter((f) => f.deleted && ((f.driveId && !f.driveBorrado) || blobsLocales.has(f.id))) : []);
 
 export async function quitarFoto(id) {

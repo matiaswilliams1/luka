@@ -1,7 +1,20 @@
 // Esquema de datos de Luka (módulo puro: no toca el navegador).
-export const VERSION_ESQUEMA = 1;
-export const COLECCIONES = ['cuentas', 'clientes', 'prestamos', 'pagos', 'movimientos', 'categorias', 'negocios', 'fotos', 'actividad'];
+export const VERSION_ESQUEMA = 2;
+export const COLECCIONES = [
+  // v1
+  'cuentas', 'clientes', 'prestamos', 'pagos', 'movimientos', 'categorias', 'negocios', 'fotos', 'actividad',
+  // v2 y v3
+  'recurrentes', 'productos', 'movInventario', 'servicios', 'serviciosPrestados', 'comisiones',
+  'deudas', 'pagosDeuda', 'tarjetas', 'comprasTarjeta', 'pagosTarjeta', 'ajustesExtracto',
+  'metas', 'aportesMeta', 'logros', 'historial',
+];
 export const FECHA_FABRICA = '2000-01-01T00:00:00.000Z';
+export const MODULOS_ACTIVABLES = ['prestamos', 'compraventa', 'servicios', 'comisiones', 'deudas', 'tarjetas', 'metas'];
+// Negocios que crea la guía con id fijo (así dos aparatos no duplican).
+export const NEGOCIOS_GUIA = {
+  prestamos: ['neg-prestamos', 'Préstamos'], compraventa: ['neg-compraventa', 'Compraventa'],
+  servicios: ['neg-servicios', 'Servicios'], comisiones: ['neg-comisiones', 'Comisiones'],
+};
 
 export function ajustesPorDefecto() {
   return {
@@ -21,17 +34,18 @@ export function categoriasPorDefecto() {
     ['cat-comida', '🍽️', 'Comida'], ['cat-transporte', '🚌', 'Transporte'], ['cat-arriendo', '🏠', 'Arriendo'],
     ['cat-servicios', '💡', 'Servicios'], ['cat-celular', '📱', 'Celular'], ['cat-suscripciones', '📺', 'Suscripciones'],
     ['cat-salud', '🩺', 'Salud'], ['cat-seguridad-social', '🛡️', 'Seguridad social'], ['cat-diversion', '🎉', 'Diversión'],
-    ['cat-otros-gasto', '📦', 'Otros'],
+    ['cat-otros-gasto', '📦', 'Otros'], ['cat-intereses-pagados', '🏦', 'Intereses y cuota de manejo'],
   ].map(([id, emoji, nombre]) => sembrado({ id, nombre, emoji, tipo: 'gasto' }));
   const i = [
     ['cat-honorarios', '💼', 'Honorarios'], ['cat-ventas', '🛒', 'Ventas'], ['cat-intereses', '📈', 'Intereses'],
-    ['cat-otros-ingreso', '✨', 'Otros'],
+    ['cat-otros-ingreso', '✨', 'Otros'], ['cat-comisiones', '🤑', 'Comisiones'],
   ].map(([id, emoji, nombre]) => sembrado({ id, nombre, emoji, tipo: 'ingreso' }));
   return [...g, ...i];
 }
 
+// Desde la v2 la app arranca sin «de préstamos»: solo Personal. Los documentos viejos conservan neg-prestamos.
 export function negociosPorDefecto() {
-  return [sembrado({ id: 'neg-personal', nombre: 'Personal' }), sembrado({ id: 'neg-prestamos', nombre: 'Préstamos' })];
+  return [sembrado({ id: 'neg-personal', nombre: 'Personal' })];
 }
 
 export function documentoVacio() {
@@ -41,19 +55,25 @@ export function documentoVacio() {
   return { app: 'luka', version: VERSION_ESQUEMA, actualizado: FECHA_FABRICA, ajustes: ajustesPorDefecto(), colecciones };
 }
 
+const limpiar = (lista) => lista
+  .filter((r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id)
+  .map((r) => ({ createdAt: FECHA_FABRICA, updatedAt: FECHA_FABRICA, ...r, deleted: r.deleted === true }));
+
 // Completa lo que falte sin mutar la entrada. Lanza Error si el documento es de una versión más nueva.
+// Conserva colecciones desconocidas (de una versión futura) para no borrarlas al unir.
 export function migrar(doc) {
   if (!doc || typeof doc !== 'object') throw new Error('Documento inválido');
   const version = Number(doc.version ?? 1);
   if (version > VERSION_ESQUEMA) throw new Error('Los datos son de una versión más nueva: actualiza la app');
   const origen = doc.colecciones && typeof doc.colecciones === 'object' ? doc.colecciones : {};
   const colecciones = {};
-  for (const c of COLECCIONES) {
-    const lista = Array.isArray(origen[c]) ? origen[c] : [];
-    colecciones[c] = lista
-      .filter((r) => r && typeof r === 'object' && typeof r.id === 'string' && r.id)
-      .map((r) => ({ createdAt: FECHA_FABRICA, updatedAt: FECHA_FABRICA, ...r, deleted: r.deleted === true }));
+  for (const c of COLECCIONES) colecciones[c] = limpiar(Array.isArray(origen[c]) ? origen[c] : []);
+  for (const [c, lista] of Object.entries(origen)) {
+    if (!COLECCIONES.includes(c) && Array.isArray(lista)) colecciones[c] = limpiar(lista);
   }
+  // Categorías sembradas que el documento aún no conoce (ni siquiera borradas): se agregan una sola vez.
+  const conocidas = new Set(colecciones.categorias.map((r) => r.id));
+  for (const c of categoriasPorDefecto()) if (!conocidas.has(c.id)) colecciones.categorias.push(c);
   return {
     app: 'luka',
     version: VERSION_ESQUEMA,
@@ -61,6 +81,24 @@ export function migrar(doc) {
     ajustes: { ...ajustesPorDefecto(), ...(doc.ajustes || {}) },
     colecciones,
   };
+}
+
+const vivos = (l) => (Array.isArray(l) ? l : []).filter((r) => r && !r.deleted);
+
+// Módulos activables que cuentan: los que el usuario guardó o, si aún no guardó nada, los que se deducen de sus datos.
+export function modulosEfectivos(ajustes, colecciones) {
+  const m = ajustes && ajustes.modulos;
+  if (m && typeof m === 'object') return new Set(MODULOS_ACTIVABLES.filter((k) => m[k] === true));
+  const s = new Set();
+  if (vivos(colecciones?.prestamos).length) s.add('prestamos');
+  return s;
+}
+
+// 'hecha' = ya se resolvió; 'ofrecer' = usuario con datos de la v1 (banner descartable); 'mostrar' = usuario nuevo.
+export function estadoGuia(ajustes, colecciones) {
+  if (ajustes && (ajustes.guia === 'hecha' || ajustes.guia === 'descartada')) return 'hecha';
+  const hayDatos = ['cuentas', 'prestamos', 'movimientos'].some((c) => vivos(colecciones?.[c]).length > 0);
+  return hayDatos ? 'ofrecer' : 'mostrar';
 }
 
 export function nuevoId() {

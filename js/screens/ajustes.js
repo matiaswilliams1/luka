@@ -8,9 +8,11 @@ import * as store from '../data/store.js';
 import * as auth from '../data/auth.js';
 import { hoy } from '../core/fechas.js';
 import { generarICS } from '../core/ics.js';
+import { modulosEfectivos } from '../data/esquema.js';
+import { activos as modulosActivos } from '../modulos/registro.js';
 
-const VERSION_APP = '1.0.0';
-const NEGOCIOS_FIJOS = new Set(['neg-personal', 'neg-prestamos']); // vienen con Luka: se pueden renombrar, no borrar
+const VERSION_APP = '3.0.0';
+const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
 function descargar(nombre, contenido, mime) {
   const url = URL.createObjectURL(new Blob([contenido], { type: mime }));
@@ -74,13 +76,20 @@ registrarPantalla('ajustes', {
   titulo: 'Ajustes',
   pestaña: 'ajustes',
   vivo: false, // tiene campos de texto: se repinta a mano
-  render(cont) {
+  async render(cont) {
+    // La sección de Google Calendar es de otra pieza: si no carga, Ajustes sigue igual.
+    const modCal = await import('./calendario-ajustes.js').catch(() => null);
+    let cal = null;
+    let quitarCal = null;
     function vista() {
       const d = store.datos();
       const aj = store.ajustes();
       const modo = localStorage.getItem('luka.modo');
       const sesion = auth.sesionGuardada();
       const mora = aj.moraDefecto || { porcentaje: 5, base: 'saldo', periodicidad: 'mensual' };
+      const conPrestamos = modulosActivos(d).has('prestamos');
+      const nModulos = modulosEfectivos(aj, d).size;
+      try { cal = modCal?.seccionCalendario() || null; } catch (e) { console.error('Calendario en ajustes:', e?.message); cal = null; }
       const lista = (col, tipo) => d[col].filter((r) => !tipo || r.tipo === tipo).sort(porFecha);
       const filaCat = (c) => fila({ avatar: c.emoji || '📦', titulo: c.nombre, derecha: html`<span class="texto-3">Editar</span>`, attrs: { 'data-accion': 'editar', 'data-col': 'categorias', 'data-id': c.id, 'data-tipo': c.tipo } });
       const filaNeg = (n) => fila({ avatar: '🏷️', titulo: n.nombre, derecha: html`<span class="texto-3">Editar</span>`, attrs: { 'data-accion': 'editar', 'data-col': 'negocios', 'data-id': n.id } });
@@ -93,8 +102,16 @@ registrarPantalla('ajustes', {
               ${modo === 'google'
                 ? html`<div><div class="negrita">Cuenta de Google</div><div class="texto-2">${sesion?.email || ''}</div><div class="campo__ayuda">Tus datos se guardan en tu Google Drive.</div></div>
                        ${boton('Cerrar sesión', { variante: 'secundario', attrs: { 'data-accion': 'cerrar-sesion' } })}`
-                : html`<div><div class="negrita">Modo de prueba</div><div class="texto-2">Solo en este aparato</div><div class="campo__ayuda">Nada se sube a internet. Instala la app en tu pantalla de inicio y descarga una copia de vez en cuando, así no se pierde nada. Para pasar tus datos a una cuenta, descarga una copia y cárgala allá (la copia no incluye las fotos).</div></div>
+                : html`<div><div class="negrita">Modo de prueba</div><div class="texto-2">Solo en este celular o computador</div><div class="campo__ayuda">Nada se sube a internet. Instala la app en tu pantalla de inicio y descarga una copia de vez en cuando, así no se pierde nada. Para pasar tus datos a una cuenta, descarga una copia y cárgala allá (la copia no incluye las fotos).</div></div>
                        ${boton('Salir del modo de prueba', { variante: 'secundario', attrs: { 'data-accion': 'salir-prueba' } })}`}
+            </div>
+          </section>
+
+          <section class="pila pila--chica">
+            <h2 class="seccion-titulo">Mis módulos</h2>
+            <div class="lista">
+              ${fila({ avatar: '🧩', titulo: 'Mis módulos', subtitulo: 'Elige qué secciones ves: préstamos, compraventa, servicios, deudas…', derecha: html`<span class="texto-3">${nModulos} ${nModulos === 1 ? 'activo' : 'activos'}</span>`, ruta: 'modulos' })}
+              ${fila({ avatar: '🧭', titulo: 'Guía de inicio', subtitulo: 'Vuelve a hacer la guía paso a paso', derecha: html`<span class="texto-3">Repetir</span>`, ruta: 'guia' })}
             </div>
           </section>
 
@@ -107,23 +124,25 @@ registrarPantalla('ajustes', {
             </div>
           </section>
 
-          <section class="pila pila--chica">
+          ${cal ? cal.html : ''}
+
+          ${conPrestamos ? html`<section class="pila pila--chica">
             <h2 class="seccion-titulo">Mora por defecto</h2>
             <div class="tarjeta pila">
               ${campoTexto({ nombre: 'mora-porcentaje', etiqueta: 'Porcentaje de mora', tipo: 'number', valor: mora.porcentaje, ayuda: 'Escribe 0 si no quieres cobrar mora. Cada préstamo puede cambiarla.', attrs: { min: '0', max: '100', step: '0.5', inputmode: 'decimal', 'data-ajuste': 'mora' } })}
               ${selector({ nombre: 'mora-base', etiqueta: 'Se calcula sobre', valor: mora.base, opciones: [{ valor: 'saldo', texto: 'El saldo pendiente' }, { valor: 'total', texto: 'El total del préstamo' }] })}
               ${selector({ nombre: 'mora-periodicidad', etiqueta: 'Se cobra', valor: mora.periodicidad, opciones: [{ valor: 'unica', texto: 'Una sola vez' }, { valor: 'semanal', texto: 'Cada semana' }, { valor: 'mensual', texto: 'Cada mes' }] })}
             </div>
-          </section>
+          </section>`  : ''}
 
-          <section class="pila pila--chica">
+          ${conPrestamos ? html`<section class="pila pila--chica">
             <h2 class="seccion-titulo">Cobros por defecto</h2>
             <div class="tarjeta pila">
               ${selector({ nombre: 'saltarDefecto', etiqueta: 'Préstamos diarios: días de cobro', valor: aj.saltarDefecto, opciones: [{ valor: 'ninguno', texto: 'Todos los días' }, { valor: 'domingos', texto: 'Saltar domingos' }, { valor: 'festivos', texto: 'Saltar festivos de Colombia' }, { valor: 'ambos', texto: 'Saltar domingos y festivos' }] })}
               ${selector({ nombre: 'parcialDefecto', etiqueta: 'Si pagan solo una parte de la cuota', valor: aj.parcialDefecto, opciones: [{ valor: 'pendiente', texto: 'Lo que falta queda pendiente' }, { valor: 'proxima', texto: 'Se suma a la próxima cuota' }] })}
               ${selector({ nombre: 'excesoDefecto', etiqueta: 'Si pagan de más', valor: aj.excesoDefecto, opciones: [{ valor: 'adelanta', texto: 'Cubre las cuotas siguientes' }, { valor: 'saldo', texto: 'Solo baja el saldo' }] })}
             </div>
-          </section>
+          </section>`  : ''}
 
           <section class="pila pila--chica">
             <h2 class="seccion-titulo">Categorías de gastos</h2>
@@ -146,12 +165,12 @@ registrarPantalla('ajustes', {
           <section class="pila pila--chica">
             <h2 class="seccion-titulo">Mis datos</h2>
             <div class="tarjeta pila">
-              ${boton('Pegar mi nota', { variante: 'secundario', attrs: { 'data-accion': 'importar' } })}
+              ${boton('Pegar mi lista de préstamos', { variante: 'secundario', attrs: { 'data-accion': 'importar' } })}
               ${boton('Descargar copia de seguridad', { variante: 'secundario', attrs: { 'data-accion': 'exportar' } })}
               ${boton('Cargar copia', { variante: 'secundario', attrs: { 'data-accion': 'cargar' } })}
               <input type="file" accept=".json,application/json" class="oculto" data-ajuste="archivo" aria-label="Archivo de copia de seguridad">
               <p class="campo__ayuda">Al cargar una copia, sus datos se unen con los que ya tienes. No se reemplaza ni se borra nada. La copia no incluye las fotos.</p>
-              ${boton('Borrar datos de este aparato', { variante: 'peligro', attrs: { 'data-accion': 'borrar-datos' } })}
+              ${boton('Borrar datos de este celular o computador', { variante: 'peligro', attrs: { 'data-accion': 'borrar-datos' } })}
             </div>
           </section>
 
@@ -159,7 +178,13 @@ registrarPantalla('ajustes', {
         </div>`;
     }
 
-    const pintar = () => { const y = window.scrollY; montar(cont, vista()); window.scrollTo(0, y); };
+    const pintar = () => {
+      const y = window.scrollY;
+      quitarCal?.(); quitarCal = null;
+      montar(cont, vista());
+      try { quitarCal = cal?.alMontar(cont, pintar) || null; } catch (e) { console.error('Calendario en ajustes:', e?.message); }
+      window.scrollTo(0, y);
+    };
     pintar();
 
     const quitarClics = delegar(cont, 'click', '[data-accion]', async (ev, el) => {
@@ -183,7 +208,7 @@ registrarPantalla('ajustes', {
           const n = store.pendientes();
           const ok = await confirmar({
             titulo: '¿Cerrar sesión?',
-            mensaje: n > 0 ? `Tienes ${n} ${n === 1 ? 'cambio que aún no se sube' : 'cambios que aún no se suben'} a Drive. Se quedan en este aparato y se subirán cuando vuelvas a entrar.` : 'Tus datos siguen guardados en tu Google Drive.',
+            mensaje: n > 0 ? `Tienes ${n} ${n === 1 ? 'cambio que aún no se sube' : 'cambios que aún no se suben'} a Drive. Se quedan en este celular o computador y se subirán cuando vuelvas a entrar.` : 'Tus datos siguen guardados en tu Google Drive.',
             aceptar: 'Cerrar sesión',
           });
           if (!ok) return;
@@ -191,7 +216,7 @@ registrarPantalla('ajustes', {
           history.replaceState(null, '', `${location.pathname}${location.search}#/entrada`);
           location.reload();
         } else if (a === 'salir-prueba') {
-          const ok = await confirmar({ titulo: '¿Salir del modo de prueba?', mensaje: 'Tus datos de prueba se quedan en este aparato. Puedes volver al modo de prueba cuando quieras.', aceptar: 'Salir' });
+          const ok = await confirmar({ titulo: '¿Salir del modo de prueba?', mensaje: 'Tus datos de prueba se quedan en este celular o computador. Puedes volver al modo de prueba cuando quieras.', aceptar: 'Salir' });
           if (!ok) return;
           localStorage.removeItem('luka.modo');
           history.replaceState(null, '', `${location.pathname}${location.search}#/entrada`);
@@ -202,7 +227,7 @@ registrarPantalla('ajustes', {
           const aviso = modo === 'google'
             ? (n > 0 ? `Atención: ${n} ${n === 1 ? 'cambio aún no se ha subido' : 'cambios aún no se han subido'} a Drive y se perdería. ` : '') + 'Lo que ya está en tu Drive no se toca.'
             : 'En modo de prueba estos son tus únicos datos: se perderán para siempre. Descarga una copia antes (la copia no incluye las fotos).';
-          const ok = await confirmar({ titulo: '¿Borrar los datos de este aparato?', mensaje: aviso, aceptar: 'Borrar datos', peligro: true });
+          const ok = await confirmar({ titulo: '¿Borrar los datos de este celular o computador?', mensaje: aviso, aceptar: 'Borrar datos', peligro: true });
           if (!ok) return;
           await store.borrarDatosDeEsteAparato();
           location.reload();
@@ -245,6 +270,6 @@ registrarPantalla('ajustes', {
       }
     });
 
-    return () => { quitarClics(); quitarCambios(); };
+    return () => { quitarClics(); quitarCambios(); quitarCal?.(); };
   },
 });

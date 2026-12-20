@@ -10,34 +10,39 @@ import { estadoPrestamo } from '../core/prestamos.js';
 import { normalizarNombre } from '../core/nota.js';
 import { hojaForm, alEnviar, opcionesCuentas, asegurarCuenta, iniciales } from './cuentas.js';
 import { abrirFormCliente } from './clientes.js';
-import { abrirFormPrestamo } from './prestamo-form.js';
 import { abrirPagar } from './prestamo-acciones.js';
+import { entradasRegistrar, usaClientes } from '../modulos/registro.js';
 
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const ACCIONES = [
-  { clave: 'gasto', emoji: '💸', texto: 'Gasto', abrir: () => abrirMovimiento({ tipo: 'gasto' }) },
-  { clave: 'ingreso', emoji: '💰', texto: 'Ingreso', abrir: () => abrirMovimiento({ tipo: 'ingreso' }) },
-  { clave: 'cobro', emoji: '🧾', texto: 'Cobro de cuota', abrir: () => abrirCobro() },
-  { clave: 'prestamo', emoji: '🤝', texto: 'Nuevo préstamo', abrir: () => abrirFormPrestamo() },
-  { clave: 'cliente', emoji: '🙋', texto: 'Nuevo cliente', abrir: () => abrirFormCliente() },
-  { clave: 'transferencia', emoji: '🔁', texto: 'Transferencia', abrir: () => abrirMovimiento({ tipo: 'transferencia' }) },
-];
+// La hoja se arma con lo que declaran los módulos activos (más «Clientes» si algún módulo cobra a clientes).
+function grupos() {
+  const d = store.datos();
+  const gs = entradasRegistrar(d).map(({ modulo, entradas }) => ({ id: modulo.id, titulo: modulo.nombre, entradas }));
+  if (usaClientes(d)) gs.push({ id: 'clientes', titulo: 'Clientes', entradas: [{ clave: 'cliente', emoji: '🙋', texto: 'Nuevo cliente', abrir: () => abrirFormCliente() }] });
+  return gs;
+}
 
 export function abrirRegistrar() {
+  const gs = grupos();
   const h = abrirHoja({
     titulo: 'Registrar',
-    contenido: html`<div class="p-registrar">${ACCIONES.map((a) => html`
-      <button type="button" class="p-registrar-btn" data-accion="${a.clave}">
-        <span class="p-registrar-emoji" aria-hidden="true">${a.emoji}</span>
-        <span>${a.texto}</span>
-      </button>`)}</div>`,
+    contenido: html`<div class="pila">${gs.map((g) => html`
+      <section class="pila pila--chica">
+        ${gs.length > 1 ? html`<h3 class="seccion-titulo">${g.titulo}</h3>` : ''}
+        <div class="p-registrar">${g.entradas.map((a) => html`
+          <button type="button" class="p-registrar-btn" data-accion="${g.id}:${a.clave}">
+            <span class="p-registrar-emoji" aria-hidden="true">${a.emoji}</span>
+            <span>${a.texto}</span>
+          </button>`)}</div>
+      </section>`)}</div>`,
     alAbrir: (el, cerrar) => {
       delegar(el, 'click', '[data-accion]', (ev, b) => {
-        const a = ACCIONES.find((x) => x.clave === b.dataset.accion);
+        const [gid, clave] = b.dataset.accion.split(':');
+        const a = gs.find((g) => g.id === gid)?.entradas.find((x) => x.clave === clave);
         cerrar();
         // Se espera a que la hoja termine de cerrarse antes de abrir la siguiente.
-        h.cerrada.then(() => pausa(60)).then(() => a?.abrir());
+        h.cerrada.then(() => pausa(60)).then(() => a?.abrir()).catch((e) => console.error('Registrar:', e?.message));
       });
     },
   });
@@ -124,7 +129,7 @@ export async function abrirMovimiento({ tipo, id = null } = {}) {
 
 // ---------- Cobro de cuota: elegir préstamo ----------
 
-async function abrirCobro() {
+export async function abrirCobro() {
   const d = store.datos();
   const hoyF = hoy();
   const clientes = new Map(d.clientes.map((c) => [c.id, c]));

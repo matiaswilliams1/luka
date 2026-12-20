@@ -1,62 +1,100 @@
-// Saldos de cuentas, cartera y capital total. Módulo puro.
+// Saldos de cuentas, cartera, patrimonio neto y flujos de caja. Módulo puro.
+// No importa motores de otras piezas: lee los campos del esquema.
 import { estadoPrestamo } from './prestamos.js';
 
 const vivos = (l) => (l || []).filter((x) => !x.deleted);
+const por = (lista, id) => vivos(lista).find((x) => x.id === id);
 
-export function saldoCuenta(datos, cuentaId) {
-  const cuenta = vivos(datos.cuentas).find((c) => c.id === cuentaId);
-  let s = cuenta ? cuenta.saldoInicial || 0 : 0;
+// Todo lo que mueve una cuenta (sin el saldo inicial). Cada entrada: { cuentaId, fecha, valor con signo, titulo, detalle, ref, c, transferencia }.
+function entradas(datos) {
+  const cuentas = vivos(datos.cuentas), clientes = vivos(datos.clientes), cats = vivos(datos.categorias);
+  const nombreCuenta = (id) => (cuentas.find((c) => c.id === id) || {}).nombre || 'otra cuenta';
+  const nombreCliente = (id) => (clientes.find((c) => c.id === id) || {}).nombre || 'cliente';
+  const nombreProducto = (id) => (por(datos.productos, id) || {}).nombre || 'producto';
+  const out = [];
+  const poner = (cuentaId, fecha, valor, titulo, detalle, col, id, c, transferencia = false) => {
+    if (cuentaId) out.push({ cuentaId, fecha, valor, titulo, detalle: detalle || '', ref: { col, id }, c: c || '', transferencia });
+  };
+
   for (const m of vivos(datos.movimientos)) {
-    if (m.tipo === 'ingreso' && m.cuentaId === cuentaId) s += m.valor;
-    else if (m.tipo === 'gasto' && m.cuentaId === cuentaId) s -= m.valor;
+    const cat = cats.find((c) => c.id === m.categoriaId);
+    const etiqueta = cat ? ` · ${cat.emoji} ${cat.nombre}` : '';
+    if (m.tipo === 'gasto') poner(m.cuentaId, m.fecha, -m.valor, `Gasto${etiqueta}`, m.nota, 'movimientos', m.id, m.createdAt);
+    else if (m.tipo === 'ingreso') poner(m.cuentaId, m.fecha, m.valor, `Ingreso${etiqueta}`, m.nota, 'movimientos', m.id, m.createdAt);
     else if (m.tipo === 'transferencia') {
-      if (m.cuentaId === cuentaId) s -= m.valor;
-      if (m.cuentaDestinoId === cuentaId) s += m.valor;
+      poner(m.cuentaId, m.fecha, -m.valor, `Transferencia a ${nombreCuenta(m.cuentaDestinoId)}`, m.nota, 'movimientos', m.id, m.createdAt, true);
+      poner(m.cuentaDestinoId, m.fecha, m.valor, `Transferencia de ${nombreCuenta(m.cuentaId)}`, m.nota, 'movimientos', m.id, m.createdAt, true);
     }
   }
   // Los importados de la nota no mueven plata: sus saldos de cuenta ya venían descontados.
-  for (const p of vivos(datos.prestamos)) if (p.cuentaId === cuentaId && !p.importado) s -= p.entregado || 0;
-  for (const g of vivos(datos.pagos)) if (g.tipo === 'pago' && g.cuentaId === cuentaId) s += g.valor;
+  for (const p of vivos(datos.prestamos)) {
+    if (p.entregado > 0 && !p.importado && p.origen !== 'venta') poner(p.cuentaId, p.fechaInicio, -p.entregado, `Préstamo a ${nombreCliente(p.clienteId)}`, p.nota, 'prestamos', p.id, p.createdAt);
+  }
+  for (const g of vivos(datos.pagos)) {
+    if (g.tipo !== 'pago') continue;
+    const p = por(datos.prestamos, g.prestamoId);
+    poner(g.cuentaId, g.fecha, g.valor, `Cobro de ${nombreCliente(p && p.clienteId)}`, g.nota, 'pagos', g.id, g.createdAt);
+  }
+
+  // v2: inventario, servicios, comisiones, deudas y tarjetas.
+  for (const m of vivos(datos.movInventario)) {
+    if (m.tipo === 'compra') poner(m.cuentaId, m.fecha, -m.valor, `Compra · ${nombreProducto(m.productoId)}`, m.nota, 'movInventario', m.id, m.createdAt);
+    else if (m.tipo === 'venta') poner(m.cuentaId, m.fecha, m.valor, `Venta · ${nombreProducto(m.productoId)}`, m.nota, 'movInventario', m.id, m.createdAt);
+  }
+  for (const s of vivos(datos.serviciosPrestados)) {
+    if (s.estado !== 'cobrado') continue;
+    const nombre = s.descripcion || (por(datos.servicios, s.servicioId) || {}).nombre || 'servicio';
+    poner(s.cuentaId, s.fechaCobro || s.fecha, s.valor, `Servicio · ${nombre}`, s.nota, 'serviciosPrestados', s.id, s.createdAt);
+  }
+  for (const k of vivos(datos.comisiones)) {
+    if (k.estado === 'cobrada') poner(k.cuentaId, k.fechaCobro || k.fecha, k.valor, `Comisión · ${k.descripcion || 'comisión'}`, k.nota, 'comisiones', k.id, k.createdAt);
+  }
+  for (const d of vivos(datos.deudas)) {
+    if (d.recibido > 0) poner(d.cuentaId, d.fechaInicio, d.recibido, `Préstamo de ${d.acreedor}`, d.notas, 'deudas', d.id, d.createdAt);
+  }
+  for (const g of vivos(datos.pagosDeuda)) {
+    const d = por(datos.deudas, g.deudaId);
+    poner(g.cuentaId, g.fecha, -g.valor, `${g.tipo === 'abono' ? 'Abono' : 'Pago'} a ${d ? d.acreedor : 'deuda'}`, g.nota, 'pagosDeuda', g.id, g.createdAt);
+  }
+  for (const g of vivos(datos.pagosTarjeta)) {
+    const t = por(datos.tarjetas, g.tarjetaId);
+    poner(g.cuentaId, g.fecha, -g.valor, `Pago tarjeta ${t ? t.nombre : ''}`.trim(), g.nota, 'pagosTarjeta', g.id, g.createdAt);
+  }
+  return out;
+}
+
+export function saldoCuenta(datos, cuentaId) {
+  const cuenta = por(datos.cuentas, cuentaId);
+  let s = cuenta ? cuenta.saldoInicial || 0 : 0;
+  for (const e of entradas(datos)) if (e.cuentaId === cuentaId) s += e.valor;
   return s;
 }
 
 export function saldosCuentas(datos) {
-  return vivos(datos.cuentas).map((cuenta) => ({ cuenta, saldo: saldoCuenta(datos, cuenta.id) }));
+  const todas = entradas(datos);
+  return vivos(datos.cuentas).map((cuenta) => ({
+    cuenta,
+    saldo: (cuenta.saldoInicial || 0) + todas.reduce((s, e) => (e.cuentaId === cuenta.id ? s + e.valor : s), 0),
+  }));
 }
 
 export function movimientosDeCuenta(datos, cuentaId) {
-  const cuentas = vivos(datos.cuentas), clientes = vivos(datos.clientes), cats = vivos(datos.categorias);
-  const nombreCuenta = (id) => (cuentas.find((c) => c.id === id) || {}).nombre || 'otra cuenta';
-  const nombreCliente = (id) => (clientes.find((c) => c.id === id) || {}).nombre || 'cliente';
-  const out = [];
-  for (const m of vivos(datos.movimientos)) {
-    const ref = { col: 'movimientos', id: m.id };
-    const cat = cats.find((c) => c.id === m.categoriaId);
-    const etiqueta = cat ? ` · ${cat.emoji} ${cat.nombre}` : '';
-    if (m.tipo === 'gasto' && m.cuentaId === cuentaId) out.push({ fecha: m.fecha, valor: -m.valor, titulo: `Gasto${etiqueta}`, detalle: m.nota || '', ref, _c: m.createdAt });
-    else if (m.tipo === 'ingreso' && m.cuentaId === cuentaId) out.push({ fecha: m.fecha, valor: m.valor, titulo: `Ingreso${etiqueta}`, detalle: m.nota || '', ref, _c: m.createdAt });
-    else if (m.tipo === 'transferencia') {
-      if (m.cuentaId === cuentaId) out.push({ fecha: m.fecha, valor: -m.valor, titulo: `Transferencia a ${nombreCuenta(m.cuentaDestinoId)}`, detalle: m.nota || '', ref, _c: m.createdAt });
-      if (m.cuentaDestinoId === cuentaId) out.push({ fecha: m.fecha, valor: m.valor, titulo: `Transferencia de ${nombreCuenta(m.cuentaId)}`, detalle: m.nota || '', ref, _c: m.createdAt });
-    }
-  }
-  for (const p of vivos(datos.prestamos)) {
-    if (p.cuentaId === cuentaId && p.entregado > 0 && !p.importado) {
-      out.push({ fecha: p.fechaInicio, valor: -p.entregado, titulo: `Préstamo a ${nombreCliente(p.clienteId)}`, detalle: p.nota || '', ref: { col: 'prestamos', id: p.id }, _c: p.createdAt });
-    }
-  }
-  for (const g of vivos(datos.pagos)) {
-    if (g.tipo === 'pago' && g.cuentaId === cuentaId) {
-      const p = vivos(datos.prestamos).find((x) => x.id === g.prestamoId);
-      out.push({ fecha: g.fecha, valor: g.valor, titulo: `Cobro de ${nombreCliente(p && p.clienteId)}`, detalle: g.nota || '', ref: { col: 'pagos', id: g.id }, _c: g.createdAt });
-    }
-  }
-  out.sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : String(b._c || '').localeCompare(String(a._c || ''))));
-  const cuenta = cuentas.find((c) => c.id === cuentaId);
+  const out = entradas(datos).filter((e) => e.cuentaId === cuentaId);
+  out.sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : String(b.c).localeCompare(String(a.c))));
+  const res = out.map(({ fecha, valor, titulo, detalle, ref }) => ({ fecha, valor, titulo, detalle, ref }));
+  const cuenta = por(datos.cuentas, cuentaId);
   if (cuenta && cuenta.saldoInicial) {
-    out.push({ fecha: (cuenta.createdAt || '').slice(0, 10), valor: cuenta.saldoInicial, titulo: 'Saldo inicial', detalle: '', ref: { col: 'cuentas', id: cuenta.id } });
+    res.push({ fecha: (cuenta.createdAt || '').slice(0, 10), valor: cuenta.saldoInicial, titulo: 'Saldo inicial', detalle: '', ref: { col: 'cuentas', id: cuenta.id } });
   }
-  return out.map(({ _c, ...r }) => r);
+  return res;
+}
+
+// Entradas y salidas reales de plata entre dos fechas (sin pasar plata entre cuentas propias ni saldos iniciales).
+export function flujosCaja(datos, desde, hasta) {
+  return entradas(datos)
+    .filter((e) => !e.transferencia && e.fecha >= desde && e.fecha <= hasta)
+    .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : String(a.c).localeCompare(String(b.c))))
+    .map(({ fecha, valor, cuentaId, titulo, ref }) => ({ fecha, valor, cuentaId, titulo, ref }));
 }
 
 export function carteraPorCobrar(datos, hoy) {
@@ -80,4 +118,51 @@ export function capitalTotal(datos, hoy) {
     inversiones: detalle.filter((c) => c.tipo === 'inversion').reduce((s, c) => s + c.saldo, 0),
     cartera: { total: cartera.total, mora: cartera.mora },
   };
+}
+
+// Patrimonio neto = lo que tienes (cuentas + lo que te deben + inventario…) − lo que debes.
+// `aportes` viene de registro.aportesPatrimonio (todos los módulos, estén activos o no).
+export function patrimonioNeto(datos, hoy, aportes = { tienes: [], debes: [] }) {
+  const detalle = saldosCuentas(datos).map(({ cuenta, saldo }) => ({ id: cuenta.id, nombre: cuenta.nombre, tipo: cuenta.tipo, saldo }));
+  const totalCuentas = detalle.reduce((s, c) => s + c.saldo, 0);
+  const sinCeros = (l) => (l || []).filter((x) => x && x.valor !== 0);
+  const tienes = [{ id: 'cuentas', emoji: '👛', texto: 'Plata en tus cuentas', valor: totalCuentas, ayuda: 'cuentas', detalle }, ...sinCeros(aportes.tienes)];
+  const debes = sinCeros(aportes.debes);
+  const sumar = (l) => l.reduce((s, x) => s + x.valor, 0);
+  const t = sumar(tienes), d = sumar(debes);
+  return { neto: t - d, tienes: { total: t, lineas: tienes }, debes: { total: d, lineas: debes } };
+}
+
+// Intereses ganados con préstamos: cada pago trae una parte de ganancia proporcional al total.
+export function interesesCobrados(datos, desde, hasta) {
+  const clientes = vivos(datos.clientes);
+  const out = [];
+  for (const g of vivos(datos.pagos)) {
+    if (g.tipo !== 'pago' || g.fecha < desde || g.fecha > hasta) continue;
+    const p = por(datos.prestamos, g.prestamoId);
+    if (!p || !(p.totalDevolver > 0)) continue;
+    if (p.porCompletar && !(p.entregado > 0)) continue; // no se sabe cuánto ganó
+    const interes = Math.round(g.valor * (p.totalDevolver - (p.entregado || 0) - (p.arrastre || 0)) / p.totalDevolver);
+    if (interes <= 0) continue;
+    const cli = clientes.find((c) => c.id === p.clienteId);
+    out.push({
+      fecha: g.fecha, tipo: 'ingreso', valor: interes, categoriaId: 'cat-intereses', negocioId: p.negocioId || 'neg-prestamos',
+      origen: 'pagos', ref: { col: 'pagos', id: g.id }, texto: `Intereses de ${cli ? cli.nombre : 'un cliente'}`,
+    });
+  }
+  return out;
+}
+
+export function transaccionesMovimientos(datos, desde, hasta) {
+  const cats = vivos(datos.categorias);
+  const out = [];
+  for (const m of vivos(datos.movimientos)) {
+    if ((m.tipo !== 'gasto' && m.tipo !== 'ingreso') || m.fecha < desde || m.fecha > hasta || !(m.valor > 0)) continue;
+    const cat = cats.find((c) => c.id === m.categoriaId);
+    out.push({
+      fecha: m.fecha, tipo: m.tipo, valor: m.valor, categoriaId: m.categoriaId || null, negocioId: m.negocioId || 'neg-personal',
+      origen: 'movimientos', ref: { col: 'movimientos', id: m.id }, texto: m.nota || (cat ? cat.nombre : m.tipo === 'gasto' ? 'Gasto' : 'Ingreso'),
+    });
+  }
+  return out;
 }

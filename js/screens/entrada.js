@@ -25,13 +25,13 @@ registrarPantalla('entrada', {
         <div class="pila">
           ${boton('Entrar con Google', { bloque: true, attrs: { 'data-accion': 'google', disabled: !hayGoogle } })}
           ${hayGoogle ? '' : html`<p class="campo__ayuda centro">El inicio con Google aún no está configurado</p>`}
-          ${boton('Probar sin cuenta (solo en este aparato)', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'local' } })}
+          ${boton('Probar sin cuenta (solo en este celular o computador)', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'local' } })}
         </div>
 
         <div class="tarjeta tarjeta--plana pila pila--chica">
           <p class="negrita">Tus datos son tuyos</p>
           <p class="texto-2 pequeno">Tus datos se guardan en tu propio Google Drive. Nadie más los ve.</p>
-          ${hayGoogle ? '' : html`<p class="texto-2 pequeno">Mientras tanto, el modo de prueba guarda todo solo en este aparato y funciona completo, también sin internet.</p>`}
+          ${hayGoogle ? '' : html`<p class="texto-2 pequeno">Mientras tanto, el modo de prueba guarda todo solo en este celular o computador y funciona completo, también sin internet.</p>`}
         </div>
 
         <p class="texto-3 pequeno">Para instalarla: en iPhone, toca Compartir y luego «Agregar a pantalla de inicio». En Android, abre el menú del navegador y toca «Instalar app».</p>

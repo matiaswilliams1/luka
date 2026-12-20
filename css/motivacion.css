@@ -1,0 +1,80 @@
+/* Luka$ — motivación (pieza M): niveles, medallas, metas y resumen semanal. Prefijo mo- */
+
+.mo-pequeno { font-size: var(--t-xs); }
+
+/* Barra de progreso */
+.mo-barra { height: 10px; border-radius: var(--r-full); background: var(--luka-50); overflow: hidden; box-shadow: inset 0 0 0 1px var(--luka-100); }
+.mo-barra > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--luka), var(--menta)); transition: width 500ms var(--curva); min-width: 6px; }
+.tarjeta--luka .mo-barra { background: rgba(255,255,255,.22); box-shadow: none; }
+.tarjeta--luka .mo-barra > span { background: #fff; }
+
+/* Nivel */
+.mo-nivel { display: flex; gap: var(--e-4); align-items: center; }
+.mo-nivel__emoji { flex: none; width: 72px; height: 72px; border-radius: 50%; background: var(--luka-50); box-shadow: inset 0 0 0 2px var(--luka-100); display: flex; align-items: center; justify-content: center; font-size: 38px; }
+.mo-nivel__cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--e-2); }
+.mo-nivel__nombre { font-weight: 700; font-size: var(--t-l); letter-spacing: -.02em; }
+.mo-nivel__xp { color: var(--texto-2); font-size: var(--t-s); font-variant-numeric: tabular-nums; }
+
+/* Racha + nivel en inicio */
+.mo-racha-nivel { display: flex; flex-direction: column; gap: var(--e-4); }
+.mo-racha { display: flex; align-items: center; gap: var(--e-3); }
+.mo-racha__llama { flex: none; width: 48px; height: 48px; border-radius: 50%; background: var(--luka-50); color: var(--texto-3); display: flex; align-items: center; justify-content: center; }
+.mo-racha--viva .mo-racha__llama { background: var(--alerta-50); color: var(--acento); }
+.mo-nivel-mini { display: flex; flex-direction: column; gap: var(--e-2); }
+.mo-nivel-mini__fila { display: flex; justify-content: space-between; gap: var(--e-3); font-weight: 600; font-size: var(--t-s); }
+
+/* Medallas */
+.mo-medallas { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--e-3); }
+.mo-logro { background: var(--superficie); border-radius: var(--r-m); box-shadow: var(--sombra-1); padding: var(--e-4) var(--e-3); text-align: center; display: flex; flex-direction: column; gap: var(--e-1); align-items: center; }
+.mo-logro__emoji { font-size: 40px; line-height: 1.1; }
+.mo-logro__nombre { font-weight: 700; font-size: var(--t-s); }
+.mo-logro__texto { font-size: var(--t-xs); color: var(--texto-2); }
+.mo-logro--ganado { box-shadow: var(--sombra-1), inset 0 0 0 2px var(--luka-100); background: linear-gradient(180deg, var(--luka-50), var(--superficie)); }
+.mo-logro--bloqueado { background: var(--fondo); box-shadow: inset 0 0 0 1px var(--borde); }
+.mo-logro--bloqueado .mo-logro__emoji { filter: grayscale(1); opacity: .45; }
+.mo-logro--bloqueado .mo-logro__nombre { color: var(--texto-2); }
+
+/* Celebración de logro: la medalla aparece, rebota y brilla 1,2 s */
+.mo-celebra { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center; justify-content: center; pointer-events: none; animation: mo-fondo 2.6s ease both; }
+.mo-medalla { background: var(--superficie); border-radius: var(--r-l); box-shadow: var(--sombra-2), 0 0 0 4px var(--luka-100); padding: var(--e-5) var(--e-6); text-align: center; max-width: min(320px, 86vw); animation: mo-rebota 1.2s var(--curva) both; }
+.mo-medalla__emoji { font-size: 72px; line-height: 1.1; animation: mo-brilla 1.2s ease both; }
+.mo-medalla__titulo { font-weight: 800; font-size: var(--t-l); letter-spacing: -.02em; margin-top: var(--e-2); }
+.mo-medalla__texto { color: var(--texto-2); font-size: var(--t-s); margin-top: var(--e-1); }
+@keyframes mo-rebota { 0% { transform: scale(.2) translateY(30px); opacity: 0; } 45% { transform: scale(1.12); opacity: 1; } 65% { transform: scale(.94); } 82% { transform: scale(1.04); } 100% { transform: scale(1); } }
+@keyframes mo-brilla { 0% { filter: drop-shadow(0 0 0 rgba(255,176,32,0)); } 50% { filter: drop-shadow(0 0 18px rgba(255,176,32,.9)); } 100% { filter: drop-shadow(0 0 6px rgba(255,176,32,.35)); } }
+@keyframes mo-fondo { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Metas */
+.mo-meta { display: flex; flex-direction: column; gap: var(--e-2); color: inherit; }
+.mo-meta__cabeza { display: flex; align-items: center; gap: var(--e-3); }
+.mo-meta__emoji { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--luka-50); display: flex; align-items: center; justify-content: center; font-size: 24px; }
+.mo-meta__emoji--grande { width: 64px; height: 64px; font-size: 34px; background: rgba(255,255,255,.2); }
+.mo-meta__titulo { flex: 1; min-width: 0; font-weight: 700; font-size: var(--t-m); overflow: hidden; text-overflow: ellipsis; }
+.mo-meta__cifras { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mo-meta__cifras .texto-2 { font-weight: 400; font-size: var(--t-s); }
+.mo-meta-grande { display: flex; flex-direction: column; gap: var(--e-3); }
+.mo-meta-grande__sub { font-size: var(--t-s); opacity: .92; }
+.mo-check { display: flex; align-items: center; gap: var(--e-3); min-height: 44px; font-size: var(--t-s); }
+.mo-check input { width: 22px; height: 22px; accent-color: var(--luka); }
+
+/* Resumen semanal */
+.mo-resumen { background: linear-gradient(160deg, var(--luka-900), var(--luka-700) 60%, var(--luka)); color: #fff; display: flex; flex-direction: column; gap: var(--e-3); position: relative; overflow: hidden; }
+.mo-resumen::after { content: ""; position: absolute; right: -50px; top: -50px; width: 170px; height: 170px; border-radius: 50%; background: rgba(61,220,151,.22); }
+.mo-resumen > * { position: relative; z-index: 1; }
+.mo-resumen__tit { font-size: var(--t-s); opacity: .9; font-weight: 600; }
+.mo-resumen__neto { font-size: clamp(34px, 9vw, var(--t-xxl)); font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.mo-resumen__neto--neg { color: #FFD3D3; }
+.mo-resumen__sub { font-size: var(--t-s); opacity: .85; margin-top: calc(var(--e-2) * -1); }
+.mo-resumen__rejilla { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e-2); }
+.mo-resumen__rejilla > div { background: rgba(255,255,255,.12); border-radius: var(--r-m); padding: var(--e-3); display: flex; flex-direction: column; gap: var(--e-1); }
+.mo-resumen__rejilla span { font-size: var(--t-xs); opacity: .85; }
+.mo-resumen__rejilla strong { font-size: var(--t-m); font-variant-numeric: tabular-nums; }
+.mo-resumen__pie { font-size: var(--t-s); display: flex; flex-direction: column; gap: var(--e-1); border-top: 1px solid rgba(255,255,255,.22); padding-top: var(--e-3); }
+.mo-resumen .di-ayuda { color: #fff; }
+.mo-semana-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); }
+.mo-semana-nav__vacio { visibility: hidden; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mo-barra > span { transition: none; }
+  .mo-celebra, .mo-medalla, .mo-medalla__emoji { animation: none; }
+}

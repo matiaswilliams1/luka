@@ -80,7 +80,7 @@ export function validarPrestamo(p) {
   if (!esFechaValida(p.fechaInicio)) e.fechaInicio = 'Fecha de inicio no válida';
   if (!esFechaValida(p.fechaPrimeraCuota)) e.fechaPrimeraCuota = 'Fecha de primera cuota no válida';
   else if (esFechaValida(p.fechaInicio) && p.fechaPrimeraCuota < p.fechaInicio) e.fechaPrimeraCuota = 'La primera cuota no puede ser antes del inicio';
-  if (esEntero(entregado) && entregado > 0 && !p.cuentaId && !p.importado) e.cuentaId = 'Elige la cuenta de donde salió la plata';
+  if (esEntero(entregado) && entregado > 0 && !p.cuentaId && !p.importado && p.origen !== 'venta') e.cuentaId = 'Elige la cuenta de donde salió la plata';
   const mp = p.mora && p.mora.porcentaje;
   if (typeof mp !== 'number' || !(mp >= 0 && mp <= 100)) e.mora = 'La mora debe estar entre 0 y 100';
   return { ok: Object.keys(e).length === 0, errores: e };

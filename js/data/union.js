@@ -18,9 +18,19 @@ export function unirRegistros(a, b) {
   return estable(a) >= estable(b) ? a : b;
 }
 
+// Gana el bloque más reciente, pero las claves que solo trae el otro (módulos, guía, calendario) se conservan.
+function unirAjustes(a, b) {
+  const g = unirRegistros(a, b);
+  const p = g === a ? b : a;
+  return { ...(p || {}), ...(g || {}) };
+}
+
 export function unirDocumentos(local, remoto) {
   const colecciones = {};
-  for (const c of COLECCIONES) {
+  // También las colecciones desconocidas (de una versión futura): nunca se pierden al unir.
+  const nombres = new Set(COLECCIONES);
+  for (const doc of [local, remoto]) for (const [c, l] of Object.entries(doc.colecciones || {})) if (Array.isArray(l)) nombres.add(c);
+  for (const c of nombres) {
     const mapa = new Map();
     for (const r of [...(local.colecciones?.[c] || []), ...(remoto.colecciones?.[c] || [])]) {
       mapa.set(r.id, unirRegistros(mapa.get(r.id), r));
@@ -31,7 +41,7 @@ export function unirDocumentos(local, remoto) {
     app: 'luka',
     version: Math.max(local.version || 1, remoto.version || 1, VERSION_ESQUEMA),
     actualizado: [local.actualizado, remoto.actualizado, FECHA_FABRICA].filter(Boolean).sort().pop(),
-    ajustes: unirRegistros(local.ajustes, remoto.ajustes) || {},
+    ajustes: unirAjustes(local.ajustes, remoto.ajustes),
     colecciones,
   };
 }

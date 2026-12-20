@@ -92,7 +92,7 @@ function filasClientes(d, hoyF) {
   if (!lista.length) {
     return d.clientes.length
       ? listaVacia({ icono: '🔍', titulo: 'Sin resultados', texto: 'Prueba con otro nombre.' })
-      : listaVacia({ icono: '🙋', titulo: 'Aún no tienes clientes', texto: 'Se crean solos al hacer un préstamo, o puedes crearlos aquí.' });
+      : listaVacia({ icono: '🙋', titulo: 'Aún no tienes clientes', texto: 'Se crean solos al registrar un préstamo, una venta a crédito o un servicio. También puedes crearlos aquí.' });
   }
   return html`<div class="lista">${lista.map((c) => {
     const saldo = saldoDeCliente(d, c.id, hoyF);
@@ -253,7 +253,7 @@ async function verFoto(fotoId) {
     titulo: (TIPOS_FOTO.find((t) => t.valor === f.tipo) || {}).texto || 'Foto',
     ancho: 'ancho',
     contenido: html`<div class="pila">
-      ${url ? html`<img class="p-foto-grande" src="${url}" alt="Foto del cliente">` : html`<p class="texto-2">La foto aún no está disponible en este aparato. Se descargará cuando haya conexión.</p>`}
+      ${url ? html`<img class="p-foto-grande" src="${url}" alt="Foto del cliente">` : html`<p class="texto-2">La foto aún no está disponible en este celular o computador. Se descargará cuando haya conexión.</p>`}
       ${boton('Borrar foto', { variante: 'peligro', bloque: true, attrs: { 'data-accion': 'eliminar-foto' } })}
     </div>`,
     alAbrir: (el, cerrar) => {

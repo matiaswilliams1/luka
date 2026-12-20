@@ -1,32 +1,28 @@
-// Luka$ — arranque (pieza 4): service worker, modo, store, sincronización, barra, navegación.
+// Luka$ — arranque: service worker, modo, módulos, store, sincronización, barra y navegación dinámica.
 import * as store from './data/store.js';
 import * as sync from './data/sync.js';
 import * as auth from './data/auth.js';
+import * as registro from './modulos/registro.js';
 import { iniciarRouter, alCambiarRuta, repintar, atras } from './ui/router.js';
 import { html, montar, icono, $, $$, toast } from './ui/ui.js';
-import './screens/entrada.js';
-import './screens/inicio.js';
-import './screens/ajustes.js';
 
-// Las pantallas de las otras piezas se cargan por separado: si una falla, el resto de la app sigue.
-const OTRAS = [
-  () => import('./screens/cuentas.js'), () => import('./screens/clientes.js'), () => import('./screens/prestamos.js'),
-  () => import('./screens/prestamo-form.js'), () => import('./screens/prestamo-acciones.js'),
-  () => import('./screens/registrar.js'), () => import('./screens/importar.js'),
+// Pantallas y módulos se cargan por separado con import(): si uno falla, el resto de la app sigue.
+const PANTALLAS = [
+  'entrada', 'inicio', 'ajustes', 'cuentas', 'clientes', 'prestamos', 'prestamo-form', 'prestamo-acciones',
+  'registrar', 'importar', 'guia', 'modulos', 'mas', 'agenda', 'recurrentes',
 ];
-
-const PESTANAS = [
-  { id: 'inicio', texto: 'Inicio', icono: 'inicio' },
-  { id: 'prestamos', texto: 'Préstamos', icono: 'prestamos' },
-  { id: 'clientes', texto: 'Clientes', icono: 'clientes' },
-  { id: 'cuentas', texto: 'Cuentas', icono: 'cuentas' },
-  { id: 'ajustes', texto: 'Ajustes', icono: 'ajustes' },
+const MODULOS = [
+  'personal', 'prestamos', 'compraventa', 'servicios', 'comisiones', 'deudas', 'tarjetas', 'calendario', 'metas', 'motivacion', 'didactica',
 ];
+const SIN_MARCO = new Set(['entrada', 'guia']); // pantallas completas: sin barra ni navegación
 
 const CLASE_PILL = {
   local: 'off', sincronizado: 'ok', pendiente: 'pendiente', subiendo: 'pendiente',
   'sin-conexion': 'off', reconectar: 'error', 'otra-cuenta': 'error', error: 'error', 'actualizar-app': 'error',
 };
+
+let pestanaActual = null;
+let firmaNav = '';
 
 function registrarSW() {
   if (!('serviceWorker' in navigator)) return;
@@ -46,9 +42,42 @@ function pintarEsqueleto(conIndicador) {
       <h1 class="barra__titulo" id="titulo-barra"></h1>
       ${conIndicador ? html`<button type="button" class="pill pill--off" id="indicador"></button>` : ''}
     </div>`);
-  montar($('#nav'), html`${PESTANAS.map((p) => html`
-    <a class="nav__item" href="#/${p.id}" data-pestana="${p.id}">${icono(p.icono)}<span>${p.texto}</span></a>`)}`);
   $('#btn-atras').addEventListener('click', () => atras());
+}
+
+// Navegación: móvil = Inicio · 2 primeras pestañas · Cuentas · Más. Computador (riel) = todo.
+function itemsNav(d) {
+  const pests = registro.pestanas(d);
+  return [
+    { id: 'inicio', texto: 'Inicio', icono: 'inicio', ruta: 'inicio' },
+    ...pests.map((p, i) => ({ id: p.id, texto: p.texto, icono: p.icono, ruta: p.ruta, soloRiel: i >= 2 })),
+    { id: 'cuentas', texto: 'Cuentas', icono: 'cuentas', ruta: 'cuentas' },
+    ...(registro.modulo('didactica') ? [{ id: 'reportes', texto: 'Reportes', icono: 'reportes', ruta: 'reportes', soloRiel: true }] : []),
+    { id: 'mas', texto: 'Más', icono: 'menu', ruta: 'mas' },
+    { id: 'ajustes', texto: 'Ajustes', icono: 'ajustes', ruta: 'ajustes', soloRiel: true },
+  ];
+}
+
+function marcarNav() {
+  const items = $$('.nav__item');
+  items.forEach((a) => { a.removeAttribute('aria-current'); a.removeAttribute('data-resalta'); });
+  const mas = items.find((a) => a.dataset.pestana === 'mas');
+  const el = items.find((a) => a.dataset.pestana === pestanaActual);
+  if (el) {
+    el.setAttribute('aria-current', 'page');
+    if (el.classList.contains('n-solo-riel')) mas?.setAttribute('data-resalta', '1'); // en el celular ese ítem no se ve
+  } else if (pestanaActual) mas?.setAttribute('data-resalta', '1'); // su pestaña está apagada: cuelga de «Más»
+}
+
+function pintarNav() {
+  if (!store.listo()) return;
+  const items = itemsNav(store.datos());
+  const firma = JSON.stringify(items);
+  if (firma === firmaNav) return; // nada cambió: no se repinta
+  firmaNav = firma;
+  montar($('#nav'), html`${items.map((p) => html`
+    <a class="nav__item${p.soloRiel ? ' n-solo-riel' : ''}" href="#/${p.ruta}" data-pestana="${p.id}">${icono(p.icono)}<span>${p.texto}</span></a>`)}`);
+  marcarNav();
 }
 
 function pintarIndicador(est) {
@@ -62,7 +91,7 @@ function pintarIndicador(est) {
 
 function conectarRutas() {
   alCambiarRuta(({ nombre, def, titulo }) => {
-    document.body.classList.toggle('sin-shell', nombre === 'entrada');
+    document.body.classList.toggle('sin-shell', SIN_MARCO.has(nombre));
     const tieneAtras = !!def.atras;
     const atrasBtn = $('#btn-atras'); const logo = $('#logo'); const tit = $('#titulo-barra');
     if (!atrasBtn) return;
@@ -70,9 +99,8 @@ function conectarRutas() {
     logo.hidden = tieneAtras || nombre !== 'inicio';
     tit.textContent = nombre === 'inicio' ? '' : (titulo || '');
     document.title = nombre === 'inicio' || !titulo ? 'Luka$' : `${titulo} · Luka$`;
-    $$('.nav__item').forEach((a) => {
-      if (a.dataset.pestana === def.pestaña) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-    });
+    pestanaActual = def.pestaña;
+    marcarNav();
   });
 }
 
@@ -87,6 +115,18 @@ function mostrarFallo(mensaje) {
   $('#vista .btn').addEventListener('click', () => location.reload());
 }
 
+async function cargarTodo() {
+  const pedidos = [
+    ...PANTALLAS.map((n) => [`screens/${n}`, import(`./screens/${n}.js`)]),
+    ...MODULOS.map((n) => [`modulos/${n}`, import(`./modulos/${n}.js`)]),
+    ['ui/ayuda', import('./ui/ayuda.js')],
+  ];
+  const res = await Promise.allSettled(pedidos.map(([, p]) => p));
+  res.forEach((r, i) => { if (r.status === 'rejected') console.error('No se pudo cargar', pedidos[i][0], r.reason?.message); });
+  const ayuda = res[res.length - 1];
+  if (ayuda.status === 'fulfilled') { try { ayuda.value.instalarAyuda(); } catch (e) { console.error('Ayuda:', e?.message); } }
+}
+
 async function arrancar() {
   registrarSW();
   const modo = localStorage.getItem('luka.modo');
@@ -94,7 +134,7 @@ async function arrancar() {
   if (modo === 'local') perfil = 'local';
   else if (modo === 'google') { const s = auth.sesionGuardada(); if (s?.email) perfil = `g:${s.email}`; }
 
-  await Promise.allSettled(OTRAS.map((f) => f().catch((e) => { console.error('Pantalla no disponible:', e?.message); })));
+  await cargarTodo();
   pintarEsqueleto(!!perfil);
   conectarRutas();
 
@@ -110,7 +150,7 @@ async function arrancar() {
   } catch (e) {
     console.error('No se pudo abrir el almacenamiento:', e?.message);
     document.body.classList.add('sin-shell');
-    mostrarFallo('No se pudo abrir el almacenamiento de este aparato. Si estás en una ventana privada, ábrela en una normal.');
+    mostrarFallo('No se pudo abrir el almacenamiento de este celular o computador. Si estás en una ventana privada, ábrela en una normal.');
     return;
   }
 
@@ -121,8 +161,17 @@ async function arrancar() {
     sync.sincronizar({ interactivo: true }).catch(() => toast('No se pudo sincronizar. Intenta de nuevo', { tipo: 'error' }));
   });
 
+  // Cada módulo arranca lo suyo (suscripciones, calendario…); si uno falla, los demás siguen.
+  for (const m of registro.modulos()) {
+    try { m.iniciar?.(); } catch (e) { console.error(`No arrancó el módulo «${m.id}»:`, e?.message); }
+  }
+
+  pintarNav();
   let pendiente = null;
-  store.suscribir(() => { clearTimeout(pendiente); pendiente = setTimeout(repintar, 120); });
+  store.suscribir(() => {
+    clearTimeout(pendiente);
+    pendiente = setTimeout(() => { pintarNav(); repintar(); }, 120);
+  });
 
   iniciarRouter({ inicial: 'inicio' });
 }

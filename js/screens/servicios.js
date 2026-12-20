@@ -1,0 +1,364 @@
+// Servicios: lo que hago por mis clientes, lo que me deben por eso y las igualas (cobros fijos por cliente).
+import * as store from '../data/store.js';
+import {
+  html, $, toast, confirmar, celebrar, boton, cifra, etiqueta, fila, listaVacia,
+  campoTexto, campoDinero, campoFecha, selector, segmentado,
+} from '../ui/ui.js';
+import { registrarPantalla } from '../ui/router.js';
+import { ayuda } from '../ui/ayuda.js';
+import { formatoPesos } from '../core/dinero.js';
+import { esFechaValida, formatoCorto, formatoFecha, diasEntre, hoy, sumarDias, formatoRelativo } from '../core/fechas.js';
+import { normalizarRecurrente, siguienteFecha } from '../core/recurrentes.js';
+import { validarServicioPrestado, cobrar, porCobrar, generarDesdeRecurrente } from '../core/servicios.js';
+import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
+import { cuentaPorDefecto, opcionesClientes, conectarNuevoCliente } from './inventario.js';
+
+const NOMBRE_FREC = { semanal: 'Semanal', quincenal: 'Quincenal', mensual: 'Mensual', anual: 'Anual', 'cada-n': 'Cada cierto número de días' };
+const textoFrec = (r) => (r.frecuencia === 'cada-n' ? `Cada ${r.cadaDias} días` : NOMBRE_FREC[r.frecuencia] || r.frecuencia);
+
+registrarPantalla('servicios', { titulo: 'Servicios', pestaña: 'servicios', render: renderServicios });
+
+const opcionesCategorias = (d) => d.categorias.filter((c) => c.tipo === 'ingreso').map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` }));
+const negocioIni = (d) => (['neg-servicios', 'neg-personal'].map((i) => d.negocios.find((n) => n.id === i)).find(Boolean) || d.negocios[0] || { id: 'neg-personal' }).id;
+const opcionesNegocios = (d) => d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
+
+// ---------- Pantalla ----------
+
+function textoVence(s, hoyF) {
+  if (!s.fechaVence) return 'Sin fecha de cobro';
+  if (s.fechaVence < hoyF) { const n = diasEntre(s.fechaVence, hoyF); return `Vencido hace ${n} día${n === 1 ? '' : 's'}`; }
+  return `Vence ${formatoRelativo(s.fechaVence, hoyF)}`;
+}
+
+function renderServicios(cont) {
+  const d = store.datos();
+  const hoyF = hoy();
+  const clientes = new Map(d.clientes.map((c) => [c.id, c.nombre]));
+  const pc = porCobrar(d, hoyF);
+  const catalogo = d.servicios.filter((s) => !s.archivado).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const igualas = d.recurrentes.filter((r) => r.tipo === 'servicio').sort((a, b) => String(a.proximaFecha).localeCompare(String(b.proximaFecha)));
+  const mes = hoyF.slice(0, 7);
+  const delMes = d.serviciosPrestados.filter((s) => s.fecha.slice(0, 7) === mes).sort((a, b) => b.fecha.localeCompare(a.fecha) || String(b.createdAt).localeCompare(String(a.createdAt)));
+  const totalMes = delMes.reduce((s, x) => s + x.valor, 0);
+
+  pintar(cont, html`
+    <div class="pila pila--grande">
+      <div class="tarjeta tarjeta--luka">
+        <div class="ng-hero-titulo">Servicios por cobrar ${ayuda('por-cobrar')}</div>
+        ${cifra(pc.total, { tam: 'xl' })}
+        ${pc.vencido > 0 ? html`<div class="ng-hero-aviso">${formatoPesos(pc.vencido)} ya venció. ¡Es hora de cobrar!</div>` : ''}
+        <div class="ng-stats">
+          <div class="ng-stat"><div class="ng-stat__valor">${pc.lista.length}</div><div class="ng-stat__rotulo">por cobrar</div></div>
+          <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(totalMes)}</div><div class="ng-stat__rotulo">prestado este mes</div></div>
+          <div class="ng-stat"><div class="ng-stat__valor">${igualas.filter((r) => r.activo).length}</div><div class="ng-stat__rotulo">servicios mensuales activos</div></div>
+        </div>
+      </div>
+      ${boton('Registrar servicio prestado', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nuevo' } })}
+
+      <div class="pila pila--chica">
+        <div class="seccion-titulo">Por cobrar</div>
+        ${pc.lista.length ? html`<div class="pila pila--chica">${pc.lista.map((s) => {
+          const venc = s.fechaVence && s.fechaVence < hoyF;
+          return html`<div class="ng-item${venc ? ' ng-item--vencido' : ''}">
+            <div class="ng-item__cuerpo" role="button" tabindex="0" data-accion="editar" data-id="${s.id}">
+              <div class="ng-item__titulo">${clientes.get(s.clienteId) || s.descripcion || 'Servicio'}</div>
+              <div class="ng-item__sub">${s.clienteId ? `${s.descripcion} · ` : ''}<span class="${venc ? 'ng-item__sub--rojo' : ''}">${textoVence(s, hoyF)}</span></div>
+            </div>
+            <div class="ng-item__der">${cifra(s.valor, { tam: 's' })}${boton('Cobrado', { chico: true, attrs: { 'data-accion': 'cobrado', 'data-id': s.id } })}</div>
+          </div>`;
+        })}</div>` : listaVacia({ icono: '🎉', titulo: 'No tienes cobros pendientes', texto: 'Cuando prestes un servicio que te paguen después, queda aquí hasta que lo cobres.' })}
+      </div>
+
+      <div class="pila pila--chica">
+        <div class="hilera hilera--entre"><div class="seccion-titulo">Servicios mensuales por cliente</div>${boton('Nuevo servicio mensual', { variante: 'texto', chico: true, icono: 'mas', attrs: { 'data-accion': 'iguala' } })}</div>
+        ${igualas.length ? html`<div class="lista">${igualas.map((r) => fila({
+          titulo: clientes.get(r.clienteId) || r.nombre,
+          subtitulo: `${r.nombre} · ${textoFrec(r)} · próximo cobro ${formatoCorto(r.proximaFecha)}`,
+          derecha: html`<div class="derecha">${cifra(r.valor, { tam: 's' })}${r.activo ? '' : html`<div>${etiqueta('Pausada', 'neutro')}</div>`}</div>`,
+          avatar: '🔁', attrs: { 'data-accion': 'editar-iguala', 'data-id': r.id },
+        }))}</div>` : html`<p class="ng-historial-vacio">Un servicio mensual es un cobro que se repite cada mes, por ejemplo una asesoría mensual. Cada periodo te aparece en «Hoy» para cobrarlo.</p>`}
+      </div>
+
+      <div class="pila pila--chica">
+        <div class="hilera hilera--entre"><div class="seccion-titulo">Mis servicios</div>${boton('Nuevo servicio', { variante: 'texto', chico: true, icono: 'mas', attrs: { 'data-accion': 'catalogo' } })}</div>
+        ${catalogo.length ? html`<div class="lista">${catalogo.map((s) => fila({
+          titulo: s.nombre, derecha: cifra(s.precio, { tam: 's' }), avatar: '💼', attrs: { 'data-accion': 'editar-catalogo', 'data-id': s.id },
+        }))}</div>` : html`<p class="ng-historial-vacio">Guarda aquí lo que ofreces con su precio (por ejemplo, «Consulta» o «Revisión de contrato») y lo eliges con un toque.</p>`}
+      </div>
+
+      <div class="pila pila--chica">
+        <div class="seccion-titulo">Este mes</div>
+        ${delMes.length ? html`<div class="lista">${delMes.map((s) => fila({
+          titulo: s.descripcion || 'Servicio',
+          subtitulo: [clientes.get(s.clienteId), formatoFecha(s.fecha)].filter(Boolean).join(' · '),
+          derecha: html`<div class="derecha">${cifra(s.valor, { tam: 's' })}<div>${s.estado === 'cobrado' ? etiqueta('Cobrado', 'ok') : etiqueta('Por cobrar', 'alerta')}</div></div>`,
+          avatar: s.estado === 'cobrado' ? '✅' : '⏳', attrs: { 'data-accion': 'editar', 'data-id': s.id },
+        }))}</div>` : html`<p class="ng-historial-vacio">Todavía no has registrado servicios este mes.</p>`}
+      </div>
+    </div>`, {
+    nuevo: () => abrirServicioPrestado(),
+    editar: (el) => abrirServicioPrestado({ id: el.dataset.id }),
+    cobrado: (el) => cobrarServicio(el.dataset.id),
+    iguala: () => abrirFormIguala(),
+    'editar-iguala': (el) => abrirFormIguala({ id: el.dataset.id }),
+    catalogo: () => abrirFormCatalogo(),
+    'editar-catalogo': (el) => abrirFormCatalogo({ id: el.dataset.id }),
+  });
+}
+
+// ---------- Cobrar (lo usan la pantalla y «Hoy») ----------
+
+async function cuentaParaCobrar() {
+  let c = cuentaPorDefecto();
+  if (!c) { if (!(await asegurarCuenta())) return null; c = cuentaPorDefecto(); }
+  return c;
+}
+
+export async function cobrarServicio(id) {
+  const s = store.obtener('serviciosPrestados', id);
+  if (!s || s.estado === 'cobrado') return null;
+  const cuentaId = await cuentaParaCobrar();
+  if (!cuentaId) return null;
+  const cambios = cobrar(s, { cuentaId, fecha: hoy() });
+  await store.actualizar('serviciosPrestados', id, cambios);
+  celebrar(`¡Cobrado! ${formatoPesos(s.valor)}`);
+  toast('Entró a tu cuenta', { tipo: 'ok', accion: { texto: 'Editar', alTocar: () => abrirServicioPrestado({ id }) } });
+  return id;
+}
+
+/** Acciones de una iguala en «Hoy»: 'recibido' | 'por-cobrar' | 'omitir'. */
+export async function accionIguala(accion, recId, fecha) {
+  const rec = store.obtener('recurrentes', recId);
+  if (!rec) { toast('No encontramos ese servicio mensual', { tipo: 'error' }); return null; }
+  if (accion === 'omitir') {
+    await store.actualizar('recurrentes', recId, { proximaFecha: siguienteFecha(rec, rec.proximaFecha) });
+    toast('Omitido por esta vez', { tipo: 'info' });
+    return null;
+  }
+  const cobrado = accion === 'recibido';
+  let cuentaId = null;
+  if (cobrado) { cuentaId = await cuentaParaCobrar(); if (!cuentaId) return null; }
+  const { prestado, cambiosRecurrente } = generarDesdeRecurrente(rec, fecha, { cobrado, cuentaId, hoy: hoy() });
+  const s = await store.crear('serviciosPrestados', prestado);
+  await store.actualizar('recurrentes', recId, cambiosRecurrente);
+  if (cobrado) celebrar(`¡Recibido! ${formatoPesos(rec.valor)}`);
+  toast(cobrado ? 'Entró a tu cuenta' : 'Quedó por cobrar', { tipo: 'ok', accion: { texto: 'Editar', alTocar: () => abrirServicioPrestado({ id: s.id }) } });
+  return s.id;
+}
+
+// ---------- Servicio prestado ----------
+
+export async function abrirServicioPrestado({ id = null, servicioId = null, clienteId = null } = {}) {
+  const existente = id ? store.obtener('serviciosPrestados', id) : null;
+  if (id && !existente) { toast('No encontramos ese servicio', { tipo: 'error' }); return null; }
+  if (!existente && !cuentaPorDefecto() && !(await asegurarCuenta())) return null;
+  const d = store.datos();
+  const hoyF = hoy();
+  const catalogo = d.servicios.filter((s) => !s.archivado || s.id === existente?.servicioId);
+  const cat0 = catalogo.find((s) => s.id === (existente?.servicioId || servicioId)) || null;
+  const cuentas = opcionesCuentas(d);
+
+  return hojaForm({
+    titulo: existente ? 'Editar servicio prestado' : 'Servicio prestado',
+    ancho: 'ancho',
+    contenido: html`
+      <form class="pila" novalidate>
+        ${catalogo.length ? selector({ nombre: 'servicioId', etiqueta: 'Servicio', valor: cat0?.id || '', opciones: [{ valor: '', texto: 'Otro (lo escribo abajo)' }, ...catalogo.map((s) => ({ valor: s.id, texto: `${s.nombre} · ${formatoPesos(s.precio)}` }))] }) : ''}
+        ${campoTexto({ nombre: 'descripcion', etiqueta: 'Qué hiciste', valor: existente?.descripcion || cat0?.nombre || '', placeholder: 'Ej: Asesoría de contrato de arriendo', requerido: !catalogo.length })}
+        ${selector({ nombre: 'clienteId', etiqueta: 'Cliente', valor: existente?.clienteId || clienteId || '', opciones: opcionesClientes(d, 'Sin cliente') })}
+        <div class="rejilla-2">
+          ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: existente?.valor || cat0?.precio || null, requerido: true })}
+          ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha del servicio', valor: existente?.fecha || hoyF, requerido: true })}
+        </div>
+        ${segmentado({ nombre: 'estado', etiqueta: '¿Ya te pagaron?', valor: existente?.estado || 'cobrado', opciones: [{ valor: 'cobrado', texto: '✅ Ya me pagaron' }, { valor: 'por-cobrar', texto: '⏳ Por cobrar' }] })}
+        <div class="ng-plan" data-solo="cobrado">
+          ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: existente?.cuentaId || cuentaPorDefecto(d) || '', opciones: cuentas })}
+          ${campoFecha({ nombre: 'fechaCobro', etiqueta: 'Fecha en que te pagaron', valor: existente?.fechaCobro || hoyF })}
+        </div>
+        <div class="ng-plan" data-solo="por-cobrar" hidden>
+          ${campoFecha({ nombre: 'fechaVence', etiqueta: 'Cuándo esperas cobrar (opcional)', valor: existente ? (existente.fechaVence || '') : sumarDias(hoyF, 15) })}
+          <p class="texto-3">Con fecha, te aparece en «Hoy» y en tu calendario el día del cobro.</p>
+        </div>
+        <details class="detalles">
+          <summary>Más opciones</summary>
+          <div class="pila">
+            ${selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: existente?.negocioId || cat0?.negocioId || negocioIni(d), opciones: opcionesNegocios(d) })}
+            ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: existente?.categoriaId || cat0?.categoriaId || 'cat-honorarios', opciones: opcionesCategorias(d) })}
+            ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: existente?.nota || '' })}
+          </div>
+        </details>
+        ${boton(existente ? 'Guardar cambios' : 'Guardar', { tipo: 'submit', bloque: true })}
+        ${existente ? boton('Borrar', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
+      </form>`,
+  }, (el, cerrar) => {
+    const form = $('form', el);
+    const F = (n) => form.elements.namedItem(n);
+    const alternar = () => {
+      const est = (new FormData(form).get('estado')) || 'cobrado';
+      form.querySelectorAll('[data-solo]').forEach((x) => { x.hidden = x.dataset.solo !== est; });
+    };
+    form.addEventListener('change', (ev) => {
+      if (ev.target.name === 'estado') alternar();
+      if (ev.target.name === 'servicioId') {
+        const s = store.obtener('servicios', ev.target.value);
+        if (!s) return;
+        F('descripcion').value = s.nombre;
+        if (!F('valor').value.trim()) { F('valor').value = String(s.precio); F('valor').dispatchEvent(new Event('change', { bubbles: true })); }
+        F('negocioId').value = s.negocioId; F('categoriaId').value = s.categoriaId || 'cat-honorarios';
+      }
+    });
+    alternar();
+    conectarNuevoCliente(form);
+
+    $('[data-eliminar]', form)?.addEventListener('click', async () => {
+      if (await confirmar({ titulo: 'Borrar servicio', mensaje: `¿Borrar este servicio de ${formatoPesos(existente.valor)}?${existente.estado === 'cobrado' ? ' La plata sale de la cuenta donde entró.' : ''}`, aceptar: 'Borrar', peligro: true })) {
+        await store.borrar('serviciosPrestados', id);
+        toast('Servicio borrado', { tipo: 'info' });
+        cerrar(null);
+      }
+    });
+
+    alEnviar(form, async (v) => {
+      const estado = v.estado || 'cobrado';
+      const cat = v.servicioId ? store.obtener('servicios', v.servicioId) : null;
+      const candidato = {
+        servicioId: v.servicioId || null,
+        descripcion: v.descripcion || cat?.nombre || '',
+        clienteId: v.clienteId && v.clienteId !== '__nuevo' ? v.clienteId : null,
+        valor: Number.isInteger(v.valor) ? v.valor : 0,
+        fecha: v.fecha, negocioId: v.negocioId || 'neg-personal', categoriaId: v.categoriaId || 'cat-honorarios',
+        estado,
+        fechaVence: estado === 'por-cobrar' ? (v.fechaVence || null) : null,
+        fechaCobro: estado === 'cobrado' ? v.fechaCobro : null,
+        cuentaId: estado === 'cobrado' ? (v.cuentaId || null) : null,
+        recurrenteId: existente?.recurrenteId || null,
+        nota: v.nota || '',
+      };
+      const val = validarServicioPrestado(candidato);
+      mostrarErroresSeguro(form, val.errores);
+      if (!val.ok) return;
+      if (existente) { await store.actualizar('serviciosPrestados', id, candidato); toast('Cambios guardados', { tipo: 'ok' }); cerrar(id); }
+      else {
+        const s = await store.crear('serviciosPrestados', candidato);
+        celebrar(estado === 'cobrado' ? '¡Servicio cobrado!' : '¡Servicio registrado!');
+        cerrar(s.id);
+      }
+    });
+  });
+}
+
+// ---------- Catálogo ----------
+
+export async function abrirFormCatalogo({ id = null } = {}) {
+  const s = id ? store.obtener('servicios', id) : null;
+  if (id && !s) return null;
+  const d = store.datos();
+  return hojaForm({
+    titulo: s ? 'Editar servicio' : 'Nuevo servicio',
+    contenido: html`
+      <form class="pila" novalidate>
+        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre del servicio', valor: s?.nombre || '', requerido: true, placeholder: 'Ej: Consulta jurídica' })}
+        ${campoDinero({ nombre: 'precio', etiqueta: 'Precio', valor: s?.precio || null })}
+        ${selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: s?.negocioId || negocioIni(d), opciones: opcionesNegocios(d) })}
+        ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: s?.categoriaId || 'cat-honorarios', opciones: opcionesCategorias(d) })}
+        ${boton('Guardar', { tipo: 'submit', bloque: true })}
+        ${s ? boton('Borrar', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
+      </form>`,
+  }, (el, cerrar) => {
+    const form = $('form', el);
+    $('[data-eliminar]', form)?.addEventListener('click', async () => {
+      if (await confirmar({ titulo: 'Borrar servicio', mensaje: `¿Quitar «${s.nombre}» de tu lista? Los servicios ya registrados no cambian.`, aceptar: 'Borrar', peligro: true })) {
+        await store.borrar('servicios', id);
+        cerrar(null);
+      }
+    });
+    alEnviar(form, async (v) => {
+      const nombre = String(v.nombre || '').trim();
+      if (!nombre) { mostrarErroresSeguro(form, { nombre: 'Escribe el nombre del servicio' }); return; }
+      const campos = { nombre, precio: Number.isInteger(v.precio) && v.precio > 0 ? v.precio : 0, negocioId: v.negocioId || 'neg-personal', categoriaId: v.categoriaId || 'cat-honorarios', archivado: s?.archivado || false };
+      const r = s ? await store.actualizar('servicios', id, campos) : await store.crear('servicios', campos);
+      toast(s ? 'Cambios guardados' : 'Servicio guardado', { tipo: 'ok' });
+      cerrar(r.id);
+    });
+  });
+}
+
+// ---------- Iguala (recurrente tipo 'servicio') ----------
+
+export async function abrirFormIguala({ id = null } = {}) {
+  const r = id ? store.obtener('recurrentes', id) : null;
+  if (id && (!r || r.tipo !== 'servicio')) return null;
+  const d = store.datos();
+  if (!d.clientes.length) {
+    toast('Primero crea el cliente al que le cobras el servicio mensual.', { tipo: 'info' });
+  }
+  const hoyF = hoy();
+  const catalogo = d.servicios.filter((s) => !s.archivado);
+  return hojaForm({
+    titulo: r ? 'Editar servicio mensual' : 'Nuevo servicio mensual',
+    ancho: 'ancho',
+    contenido: html`
+      <form class="pila" novalidate>
+        ${selector({ nombre: 'clienteId', etiqueta: 'Cliente', valor: r?.clienteId || '', opciones: opcionesClientes(d, 'Elige un cliente'), requerido: true })}
+        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre del cobro', valor: r?.nombre || '', requerido: true, placeholder: 'Ej: Asesoría mensual' })}
+        ${catalogo.length ? selector({ nombre: 'servicioId', etiqueta: 'Servicio (opcional)', valor: r?.servicioId || '', opciones: [{ valor: '', texto: 'Ninguno' }, ...catalogo.map((s) => ({ valor: s.id, texto: s.nombre }))] }) : ''}
+        ${campoDinero({ nombre: 'valor', etiqueta: 'Valor de cada cobro', valor: r?.valor || null, requerido: true })}
+        ${selector({ nombre: 'frecuencia', etiqueta: 'Cada cuánto', valor: r?.frecuencia || 'mensual', opciones: Object.entries(NOMBRE_FREC).map(([valor, texto]) => ({ valor, texto })) })}
+        <div data-solo="cada-n" hidden>${campoTexto({ nombre: 'cadaDias', etiqueta: 'Cada cuántos días', tipo: 'number', valor: r?.cadaDias || '', attrs: { min: '1', step: '1', inputmode: 'numeric' } })}</div>
+        ${campoFecha({ nombre: 'proximaFecha', etiqueta: r ? 'Próximo cobro' : 'Primer cobro', valor: r?.proximaFecha || hoyF, requerido: true })}
+        <details class="detalles">
+          <summary>Más opciones</summary>
+          <div class="pila">
+            ${selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: r?.negocioId || negocioIni(d), opciones: opcionesNegocios(d) })}
+            ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: r?.categoriaId || 'cat-honorarios', opciones: opcionesCategorias(d) })}
+            ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: r?.nota || '' })}
+          </div>
+        </details>
+        ${r ? segmentado({ nombre: 'activo', etiqueta: 'Estado', valor: r.activo ? 'si' : 'no', opciones: [{ valor: 'si', texto: 'Activa' }, { valor: 'no', texto: 'Pausada' }] }) : ''}
+        <p class="texto-3">En cada fecha te aparece en «Hoy»: la marcas como recibida o por cobrar con un toque.</p>
+        ${boton('Guardar', { tipo: 'submit', bloque: true })}
+        ${r ? boton('Borrar servicio mensual', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
+      </form>`,
+  }, (el, cerrar) => {
+    const form = $('form', el);
+    const alternar = () => { form.querySelector('[data-solo="cada-n"]').hidden = form.elements.namedItem('frecuencia').value !== 'cada-n'; };
+    form.addEventListener('change', (ev) => { if (ev.target.name === 'frecuencia') alternar(); });
+    alternar();
+    conectarNuevoCliente(form);
+    $('[data-eliminar]', form)?.addEventListener('click', async () => {
+      if (await confirmar({ titulo: 'Borrar servicio mensual', mensaje: 'Se dejan de generar cobros. Lo que ya cobraste no cambia.', aceptar: 'Borrar', peligro: true })) {
+        await store.borrar('recurrentes', id);
+        cerrar(null);
+      }
+    });
+    alEnviar(form, async (v) => {
+      const errores = {};
+      const valor = Number.isInteger(v.valor) ? v.valor : 0;
+      const cadaDias = parseInt(v.cadaDias, 10);
+      if (!v.clienteId || v.clienteId === '__nuevo') errores.clienteId = 'Elige un cliente';
+      if (!String(v.nombre || '').trim()) errores.nombre = 'Escribe un nombre para el cobro';
+      if (valor < 1) errores.valor = 'Escribe un valor mayor que cero';
+      if (v.frecuencia === 'cada-n' && !(cadaDias >= 1)) errores.cadaDias = 'Escribe cada cuántos días (mínimo 1)';
+      if (!esFechaValida(v.proximaFecha)) errores.proximaFecha = 'Elige una fecha válida';
+      mostrarErroresSeguro(form, errores);
+      if (Object.keys(errores).length) return;
+      const comunes = {
+        tipo: 'servicio', nombre: String(v.nombre).trim(), valor, cuentaId: null, categoriaId: v.categoriaId || 'cat-honorarios',
+        negocioId: v.negocioId || 'neg-personal', clienteId: v.clienteId, servicioId: v.servicioId || null,
+        frecuencia: v.frecuencia, cadaDias: v.frecuencia === 'cada-n' ? cadaDias : null, proximaFecha: v.proximaFecha, nota: v.nota || '',
+      };
+      if (r) {
+        // La serie se calcula desde fechaInicio: si cambió el próximo cobro, se reancla ahí.
+        const reancla = v.proximaFecha !== r.proximaFecha || v.frecuencia !== r.frecuencia || comunes.cadaDias !== r.cadaDias;
+        await store.actualizar('recurrentes', id, { ...comunes, activo: v.activo !== 'no', ...(reancla ? { fechaInicio: v.proximaFecha } : {}) });
+        toast('Cambios guardados', { tipo: 'ok' });
+        cerrar(id);
+      } else {
+        const nuevo = normalizarRecurrente({ ...comunes, fechaInicio: v.proximaFecha });
+        const g = await store.crear('recurrentes', nuevo);
+        celebrar('¡Servicio mensual creado!');
+        cerrar(g.id);
+      }
+    });
+  });
+}

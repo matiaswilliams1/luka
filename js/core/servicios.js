@@ -1,0 +1,101 @@
+// Servicios: lo que hago por un cliente, lo que me deben por eso y las igualas (recurrentes tipo 'servicio'). Módulo puro.
+import { esFechaValida } from './fechas.js';
+import { siguienteFecha } from './recurrentes.js';
+
+const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
+const esEntero = (n) => Number.isInteger(n);
+const enRango = (f, desde, hasta) => !(desde && f < desde) && !(hasta && f > hasta);
+
+export function validarServicioPrestado(s) {
+  const e = {};
+  if (!s.servicioId && !String(s.descripcion || '').trim()) e.descripcion = 'Escribe qué servicio prestaste';
+  if (!esEntero(s.valor) || s.valor < 1) e.valor = 'Escribe un valor mayor que cero';
+  if (!esFechaValida(s.fecha)) e.fecha = 'Elige una fecha válida';
+  if (s.estado === 'cobrado') {
+    if (!s.cuentaId) e.cuentaId = 'Elige la cuenta donde entró la plata';
+    if (!esFechaValida(s.fechaCobro)) e.fechaCobro = 'Elige la fecha en que te pagaron';
+  } else if (s.estado === 'por-cobrar') {
+    if (s.fechaVence && !esFechaValida(s.fechaVence)) e.fechaVence = 'Fecha de cobro no válida';
+  } else e.estado = 'Estado no válido';
+  return { ok: Object.keys(e).length === 0, errores: e };
+}
+
+export function cobrar(s, { cuentaId, fecha }) {
+  return { estado: 'cobrado', cuentaId, fechaCobro: fecha };
+}
+
+export function porCobrar(datos, hoy) {
+  const lista = vivos(datos.serviciosPrestados).filter((s) => s.estado === 'por-cobrar')
+    .sort((a, b) => String(a.fechaVence || '9999').localeCompare(String(b.fechaVence || '9999')) || String(a.fecha).localeCompare(String(b.fecha)));
+  let total = 0, vencido = 0;
+  for (const s of lista) {
+    total += s.valor;
+    if (s.fechaVence && s.fechaVence < hoy) vencido += s.valor;
+  }
+  return { total, vencido, lista };
+}
+
+const nombreCliente = (datos, id) => vivos(datos.clientes).find((c) => c.id === id)?.nombre || '';
+
+export function fechasServicios(datos, { desde, hasta, hoy }) {
+  const out = [];
+  for (const s of vivos(datos.serviciosPrestados)) {
+    if (s.estado !== 'por-cobrar' || !s.fechaVence) continue;
+    if (s.fechaVence > hasta || (desde && s.fechaVence < desde)) continue;
+    const quien = nombreCliente(datos, s.clienteId) || s.descripcion || 'Servicio';
+    out.push({
+      clave: `serv:${s.id}`, modulo: 'servicios', tipo: 'cobro', fecha: s.fechaVence,
+      titulo: `Cobrar: ${quien}`, detalle: s.descripcion || '', monto: s.valor,
+      vencido: s.fechaVence < hoy, ruta: 'servicios', enCalendario: true,
+      acciones: [{ clave: 'cobrado', texto: 'Cobrado' }], marca: null, extra: { id: s.id },
+    });
+  }
+  // Igualas: con desde null solo la próxima (si ya llegó); con desde, todas las del rango.
+  for (const r of vivos(datos.recurrentes)) {
+    if (r.tipo !== 'servicio' || !r.activo || !r.proximaFecha) continue;
+    const quien = nombreCliente(datos, r.clienteId) || r.nombre;
+    let f = r.proximaFecha;
+    for (let k = 0; k < 400 && f <= hasta; k++) {
+      if (enRango(f, desde, hasta)) {
+        out.push({
+          clave: `iguala:${r.id}:${f}`, modulo: 'servicios', tipo: 'cobro', fecha: f,
+          titulo: `Cobrar: ${quien}`, detalle: `Servicio mensual · ${r.nombre}`, monto: r.valor,
+          vencido: f < hoy, ruta: 'servicios', enCalendario: true,
+          acciones: [
+            { clave: 'recibido', texto: 'Recibido' },
+            { clave: 'por-cobrar', texto: 'Queda por cobrar', variante: 'secundario' },
+            { clave: 'omitir', texto: 'Omitir esta vez', variante: 'secundario' },
+          ],
+          marca: null, extra: { recurrenteId: r.id },
+        });
+      }
+      if (desde === null || desde === undefined) break;
+      f = siguienteFecha(r, f);
+    }
+  }
+  return out;
+}
+
+/** Crea el servicio prestado de una iguala y avanza la fecha del recurrente. */
+export function generarDesdeRecurrente(rec, fecha, { cobrado = false, cuentaId = null, hoy }) {
+  const prestado = {
+    servicioId: rec.servicioId || null, descripcion: rec.nombre, clienteId: rec.clienteId || null, valor: rec.valor, fecha,
+    negocioId: rec.negocioId || 'neg-servicios', categoriaId: rec.categoriaId || 'cat-honorarios',
+    estado: cobrado ? 'cobrado' : 'por-cobrar',
+    fechaVence: cobrado ? null : fecha, fechaCobro: cobrado ? hoy : null, cuentaId: cobrado ? cuentaId : null,
+    recurrenteId: rec.id, nota: '',
+  };
+  return { prestado, cambiosRecurrente: { proximaFecha: siguienteFecha(rec, rec.proximaFecha) } };
+}
+
+export function aportePatrimonio(datos, hoy) {
+  return { tienes: [{ id: 'servicios', emoji: '💼', texto: 'Servicios por cobrar', valor: porCobrar(datos, hoy).total, ayuda: 'por-cobrar', ruta: 'servicios' }], debes: [] };
+}
+
+export function transaccionesServicios(datos, desde, hasta) {
+  return vivos(datos.serviciosPrestados).filter((s) => enRango(s.fecha, desde, hasta)).map((s) => ({
+    fecha: s.fecha, tipo: 'ingreso', valor: s.valor, categoriaId: s.categoriaId || 'cat-honorarios',
+    negocioId: s.negocioId || 'neg-servicios', origen: 'serviciosPrestados',
+    ref: { col: 'serviciosPrestados', id: s.id }, texto: `Servicio · ${s.descripcion || 'Servicio'}`,
+  }));
+}

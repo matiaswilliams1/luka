@@ -83,7 +83,7 @@ function renderLista(cont) {
       })}
       <div class="rejilla-2">
         ${boton('Nuevo préstamo', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nuevo' } })}
-        ${boton('Pegar mi nota', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'importar' } })}
+        ${boton('Pegar mi lista de préstamos', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'importar' } })}
       </div>
     </div>`, {
     estado: (el) => { filtroEstado = el.dataset.v; renderLista(cont); },
@@ -94,7 +94,7 @@ function renderLista(cont) {
 }
 
 function subtituloFila(p, est, hoyF) {
-  const partes = [NOMBRE_FRECUENCIA[p.frecuencia] || ''];
+  const partes = [p.origen === 'venta' ? 'Venta a crédito' : '', NOMBRE_FRECUENCIA[p.frecuencia] || ''];
   if (est.cerrado) partes.push(est.estado === 'pagado' ? 'Pagado' : 'Cerrado');
   else if (est.diasAtraso > 0) partes.push(`${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'} de atraso`);
   else if (est.proximaCuota) partes.push(`Próxima: ${formatoCorto(est.proximaCuota.fecha)} · ${formatoPesos(est.proximaCuota.faltante)}`);
@@ -103,7 +103,7 @@ function subtituloFila(p, est, hoyF) {
 
 // ---------- Detalle ----------
 
-const ESTADO_CUOTA = { pagada: ['Pagada', 'ok'], vencida: ['Vencida', 'peligro'], hoy: ['Hoy', 'luka'], pendiente: ['Pendiente', 'neutro'] };
+const ESTADO_CUOTA = { pagada: ['Pagada', 'ok'], vencida: ['Atrasada', 'peligro'], hoy: ['Hoy', 'luka'], pendiente: ['Pendiente', 'neutro'] };
 
 function renderDetalle(cont, { id } = {}) {
   const p = store.obtener('prestamos', id);
@@ -123,6 +123,8 @@ function renderDetalle(cont, { id } = {}) {
   const cuota = est.aCobrarHoy > 0 ? est.aCobrarHoy : pagoSugerido(p, est);
   const wa = cli ? enlaceWhatsApp(cli.telefono, textoRecordatorio({ nombre: cli.nombre, cuota, saldo: est.saldo })) : null;
   const viejo = p.renovadoDe ? store.obtener('prestamos', p.renovadoDe) : null;
+  const venta = p.origen === 'venta' ? (d.movInventario || []).find((m) => m.id === p.ventaId) : null;
+  const producto = venta ? (d.productos || []).find((x) => x.id === venta.productoId) : null;
   const nuevo = p.renovadoEn ? store.obtener('prestamos', p.renovadoEn) : null;
   const dato = (rotulo, valor) => html`<div class="p-dato"><div class="texto-3">${rotulo}</div><div class="negrita">${valor}</div></div>`;
   const gananciaTexto = est.ganancia == null
@@ -146,6 +148,8 @@ function renderDetalle(cont, { id } = {}) {
           ${est.descontado > 0 ? html` · Descuento ${formatoPesos(est.descontado)}` : ''}
         </div>
       </div>
+
+      ${p.origen === 'venta' ? html`<div class="banner banner--info">Venta a crédito${producto ? html` de ${producto.nombre}` : ''}. ${producto ? html`<a href="#/producto?id=${producto.id}">Ver el producto</a>` : ''}</div>` : ''}
 
       ${p.porCompletar ? html`
         <div class="banner banner--alerta pila pila--chica">
@@ -229,6 +233,7 @@ function renderDetalle(cont, { id } = {}) {
       if (!(await confirmar({ titulo: 'Borrar préstamo', mensaje: 'Se borran el préstamo y todos sus pagos. El dinero de esos pagos se quita de las cuentas donde entró. ¿Continuar?', aceptar: 'Borrar', peligro: true }))) return;
       for (const x of pagos) await store.borrar('pagos', x.id);
       if (viejo) await store.actualizar('prestamos', viejo.id, { estado: 'activo', fechaEstado: null, renovadoEn: null });
+      if (venta) await store.borrar('movInventario', venta.id);
       await store.borrar('prestamos', id);
       await pausa();
       ir('prestamos');
