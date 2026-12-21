@@ -4,33 +4,38 @@ import { formatoPesos } from './dinero.js';
 import { sumarDias } from './fechas.js';
 const dos = (n) => String(n).padStart(2, '0');
 
-export function generarICS(hora, hoyF) {
-  const h = /^(\d{2}):(\d{2})$/.exec(hora || '');
+// `horas`: 'HH:MM' o lista. La primera es la principal (conserva el UID de siempre); las demás son avisos extra.
+export function generarICS(horas, hoyF) {
+  const lista = [...new Set((Array.isArray(horas) ? horas : [horas]).filter(Boolean))];
   const f = /^(\d{4})-(\d{2})-(\d{2})$/.exec(hoyF || '');
-  if (!h || !f || Number(h[1]) > 23 || Number(h[2]) > 59) throw new Error('Hora o fecha inválida para el recordatorio');
-  const u = new Date(Date.UTC(Number(f[1]), Number(f[2]) - 1, Number(f[3]), Number(h[1]) + 5, Number(h[2])));
-  const inicio = `${u.getUTCFullYear()}${dos(u.getUTCMonth() + 1)}${dos(u.getUTCDate())}T${dos(u.getUTCHours())}${dos(u.getUTCMinutes())}00Z`;
-  return [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Luka//ES',
-    'CALSCALE:GREGORIAN',
-    'BEGIN:VEVENT',
-    'UID:luka-recordatorio@luka',
-    `DTSTAMP:${inicio}`,
-    `DTSTART:${inicio}`,
-    'DURATION:PT5M',
-    'RRULE:FREQ=DAILY',
-    'SUMMARY:Luka: ¿ya registraste lo de hoy?',
-    'BEGIN:VALARM',
-    'ACTION:DISPLAY',
-    'DESCRIPTION:Luka: ¿ya registraste lo de hoy?',
-    'TRIGGER:PT0M',
-    'END:VALARM',
-    'END:VEVENT',
-    'END:VCALENDAR',
-    '',
-  ].join('\r\n');
+  if (!lista.length || !f) throw new Error('Hora o fecha inválida para el recordatorio');
+  const eventos = lista.flatMap((hora, i) => {
+    const h = /^(\d{2}):(\d{2})$/.exec(hora);
+    if (!h || Number(h[1]) > 23 || Number(h[2]) > 59) throw new Error('Hora o fecha inválida para el recordatorio');
+    const u = new Date(Date.UTC(Number(f[1]), Number(f[2]) - 1, Number(f[3]), Number(h[1]) + 5, Number(h[2])));
+    const inicio = `${u.getUTCFullYear()}${dos(u.getUTCMonth() + 1)}${dos(u.getUTCDate())}T${dos(u.getUTCHours())}${dos(u.getUTCMinutes())}00Z`;
+    return [
+      'BEGIN:VEVENT',
+      i === 0 ? 'UID:luka-recordatorio@luka' : `UID:luka-recordatorio-${h[1]}${h[2]}@luka`,
+      `DTSTAMP:${inicio}`,
+      `DTSTART:${inicio}`,
+      'DURATION:PT5M',
+      'RRULE:FREQ=DAILY',
+      'SUMMARY:Luka: ¿ya registraste lo de hoy?',
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'DESCRIPTION:Luka: ¿ya registraste lo de hoy?',
+      'TRIGGER:PT0M',
+      'END:VALARM',
+      'END:VEVENT',
+    ];
+  });
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Luka//ES', 'CALSCALE:GREGORIAN', ...eventos, 'END:VCALENDAR', ''].join('\r\n');
+}
+
+/** Todas las horas de aviso del día, ordenadas: la principal más las extra. */
+export function horasDeAviso(aj) {
+  return [...new Set([aj?.horaRecordatorio, ...(Array.isArray(aj?.horasExtra) ? aj.horasExtra : [])].filter((x) => /^\d{2}:\d{2}$/.test(x || '')))].sort();
 }
 
 const esc = (t) => String(t ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');

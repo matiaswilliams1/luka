@@ -7,7 +7,9 @@ import {
 import * as store from '../data/store.js';
 import * as auth from '../data/auth.js';
 import { hoy, sumarDias } from '../core/fechas.js';
-import { generarICS } from '../core/ics.js';
+import { generarICS, horasDeAviso } from '../core/ics.js';
+
+const MAX_EXTRA = 4; // avisos extra además de la hora principal
 import { descargarRecordatorios, descargarArchivo } from '../ui/recordatorios.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import { activos as modulosActivos } from '../modulos/registro.js';
@@ -135,10 +137,19 @@ registrarPantalla('ajustes', {
             <h2 class="seccion-titulo">Recordatorio diario</h2>
             <div class="tarjeta pila">
               ${campoTexto({ nombre: 'hora', etiqueta: 'Hora del recordatorio', tipo: 'time', valor: aj.horaRecordatorio || '', ayuda: 'Si abres Luka$ después de esta hora sin registros del día, te lo recordamos.', attrs: { 'data-ajuste': 'hora' } })}
+              ${(() => {
+                const extra = (Array.isArray(aj.horasExtra) ? aj.horasExtra : []).slice(0, MAX_EXTRA);
+                const campos = extra.length < MAX_EXTRA ? [...extra, ''] : extra;
+                return html`<div class="pila pila--chica">
+                  <span class="campo__etiqueta">Otros avisos del día</span>
+                  ${campos.map((v, i) => campoTexto({ nombre: 'hora-extra', etiqueta: `Aviso ${i + 2}`, tipo: 'time', valor: v, attrs: { 'data-ajuste': 'hora-extra' } }))}
+                  <p class="campo__ayuda">Por ejemplo 10:00 a. m. y 3:00 p. m. Para quitar uno, borra la hora.</p>
+                </div>`;
+              })()}
               ${boton('Agregar a mi calendario', { variante: 'secundario', attrs: { 'data-accion': 'ics' } })}
               ${boton('📅 Descargar recordatorios (.ics)', { variante: 'secundario', attrs: { 'data-accion': 'ics-pagos' } })}
               <p class="campo__ayuda">Un archivo con tus pagos, cuotas, cobros y tarjetas de los próximos 90 días, con aviso el día antes.</p>
-              <p class="campo__ayuda">Se descarga un archivo que tu celular agrega al calendario como evento diario («Luka: ¿ya registraste lo de hoy?»).</p>
+              <p class="campo__ayuda">«Agregar a mi calendario» descarga un archivo que tu celular agrega al calendario: un aviso diario por cada hora («Luka: ¿ya registraste lo de hoy?»).</p>
             </div>
           </section>
 
@@ -211,9 +222,11 @@ registrarPantalla('ajustes', {
         if (a === 'importar') ir('importar');
         else if (a === 'ics-pagos') await descargarRecordatorios();
         else if (a === 'ics') {
-          const hora = store.ajustes().horaRecordatorio;
-          if (!hora) { toast('Primero elige la hora del recordatorio', { tipo: 'error' }); return; }
-          descargarArchivo('luka-recordatorio.ics', generarICS(hora, hoy()), 'text/calendar;charset=utf-8');
+          const aj = store.ajustes();
+          if (!aj.horaRecordatorio) { toast('Primero elige la hora del recordatorio', { tipo: 'error' }); return; }
+          // La principal va primero: conserva el mismo evento si ya lo habías agregado.
+          const horas = [aj.horaRecordatorio, ...horasDeAviso(aj).filter((x) => x !== aj.horaRecordatorio)];
+          descargarArchivo('luka-recordatorio.ics', generarICS(horas, hoy()), 'text/calendar;charset=utf-8');
           toast('Abre el archivo para agregarlo a tu calendario', { tipo: 'ok' });
         } else if (a === 'exportar') {
           descargarArchivo(`luka-copia-${hoy()}.json`, JSON.stringify(store.exportarCopia(), null, 2), 'application/json');
@@ -276,6 +289,11 @@ registrarPantalla('ajustes', {
         if (n === 'hora') {
           await store.guardarAjustes({ horaRecordatorio: el.value || null });
           toast(el.value ? 'Hora guardada' : 'Recordatorio apagado', { tipo: 'ok' });
+        } else if (n === 'hora-extra') {
+          const horasExtra = [...new Set([...cont.querySelectorAll('[name="hora-extra"]')].map((x) => x.value).filter(Boolean))].sort().slice(0, MAX_EXTRA);
+          await store.guardarAjustes({ horasExtra });
+          toast(horasExtra.length ? 'Avisos guardados. Vuelve a tocar «Agregar a mi calendario» para que te suenen' : 'Avisos extra quitados', { tipo: 'ok', duracion: 6000 });
+          pintar();
         } else if (n.startsWith('mora-')) {
           const porcentaje = Number($('[name="mora-porcentaje"]', cont).value);
           if (!Number.isFinite(porcentaje) || porcentaje < 0 || porcentaje > 100) { toast('La mora va de 0 a 100', { tipo: 'error' }); pintar(); return; }

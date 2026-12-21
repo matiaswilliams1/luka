@@ -6,6 +6,7 @@ import * as sync from '../data/sync.js';
 import { estadoGuia, MODULOS_ACTIVABLES, modulosEfectivos } from '../data/esquema.js';
 import { hoy, horaBogota, formatoRelativo, formatoCorto, sumarDias, diasEntre } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
+import { horasDeAviso } from '../core/ics.js';
 import { patrimonioNeto, saldosCuentas } from '../core/capital.js';
 import { quienMeDebe, mostrarVender } from '../core/clientes.js';
 import { perfilInicio, resumenCobros, libreSemana, limpioHoy, cuotaCarro, cuentasNegativas, ordenarHoy, ventasDeHoy, porAcabarse, textoVencido, resumenHechoDetalle, actividadHoy, mostrarRacha, partesCapital, horizonteLibre, libreHasta, textoAtraso, textoCapital, hormigaMes } from '../core/inicio.js';
@@ -481,7 +482,8 @@ registrarPantalla('inicio', {
       const estado = {};
       let tarjetas = [];
       try { tarjetas = tarjetasAparte(d, h, [...hoyItems, ...proximos]); } catch (e) { console.error('Tarjetas:', e?.message); }
-      const recordar = !!aj.horaRecordatorio && horaBogota() >= aj.horaRecordatorio && !racha.hoyRegistrado;
+      const primeraHora = horasDeAviso(aj)[0];
+      const recordar = !!primeraHora && horaBogota() >= primeraHora && !racha.hoyRegistrado;
       bloques = bloquesInicio(d);
       const perfil = perfilInicio({ explicitos: modulosEfectivos(aj, d), ajustes: aj, negocios: d.negocios });
       const bloque = (id) => seguro(`bloque ${id}`, () => bloques.find((b) => b.id === id)?.pintar(ctx));
