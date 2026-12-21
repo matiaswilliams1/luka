@@ -1,5 +1,6 @@
 // Hoja "+ Registrar" y formularios de gasto, ingreso y transferencia.
 import * as store from '../data/store.js';
+import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import {
   html, $, delegar, montar, toast, abrirHoja, confirmar, celebrar, mostrarErrores,
   boton, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado,
@@ -39,7 +40,7 @@ export async function abrirRegistrar() {
     .filter((g) => g.entradas.length);
   const atajos = atajosFrecuentes(d.movimientos, { hoy: hoyF })
     .filter((a) => cuentas.some((c) => c.valor === a.cuentaId));
-  const verNegocio = d.negocios.length > 1;
+  const verNegocio = mostrarNegocio(d);
   const def0 = porDefecto(d, 'gasto');
 
   const h = abrirHoja({
@@ -124,7 +125,7 @@ export async function abrirRegistrar() {
         }
         await crearMovimiento({
           tipo, valor: v.valor, fecha: v.fecha, cuentaId: v.cuentaId, cuentaDestinoId: null,
-          categoriaId: v.categoriaId || null, negocioId: v.negocioId || d.negocios[0]?.id || 'neg-personal', nota: v.nota || '',
+          categoriaId: v.categoriaId || null, negocioId: negocioAlGuardar(v.negocioId, null), nota: v.nota || '',
         });
         cerrar();
       });
@@ -209,7 +210,7 @@ export async function abrirMovimiento({ tipo, id = null } = {}) {
         ${selector({ nombre: 'cuentaId', etiqueta: esTransf ? 'De la cuenta' : tipo === 'gasto' ? 'Pagado desde' : 'Entra a', valor: cuentaIni, opciones: cuentas, requerido: true })}
         ${esTransf ? selector({ nombre: 'cuentaDestinoId', etiqueta: 'A la cuenta', valor: destinoIni, opciones: cuentas, requerido: true }) : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true })}
-        ${esTransf ? '' : selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: negocioIni, opciones: negocios })}
+        ${esTransf || !mostrarNegocio(d, editado) ? '' : selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: negocioIni, opciones: negocios })}
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '' })}
         ${boton(editado ? 'Guardar cambios' : 'Guardar', { tipo: 'submit', bloque: true })}
         ${editado ? boton('Borrar', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
@@ -235,7 +236,7 @@ export async function abrirMovimiento({ tipo, id = null } = {}) {
         tipo, valor, fecha: v.fecha, cuentaId: v.cuentaId,
         cuentaDestinoId: esTransf ? v.cuentaDestinoId : null,
         categoriaId: esTransf ? null : (v.categoriaId || null),
-        negocioId: esTransf ? (editado?.negocioId || 'neg-personal') : (v.negocioId || 'neg-personal'),
+        negocioId: esTransf ? negocioAlGuardar(null, editado) : negocioAlGuardar(v.negocioId, editado),
         nota: v.nota || '',
       };
       if (editado) {

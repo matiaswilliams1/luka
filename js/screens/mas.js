@@ -15,6 +15,7 @@ registrarPantalla('mas', {
       ...pestanas(d).slice(1).map((p) => ({ texto: p.texto, emoji: p.emoji || '📁', ruta: p.ruta })),
       { texto: 'Gastos e ingresos fijos', emoji: '🔁', ruta: 'recurrentes' },
       { texto: 'Agenda', emoji: '📅', ruta: 'agenda' },
+      ...(usaClientes(d) ? [{ texto: 'Quién me debe', emoji: '📋', ruta: 'quien-debe' }] : []),
       ...enlaces(d),
       ...(usaClientes(d) ? [{ texto: 'Clientes', emoji: '🙋', ruta: 'clientes' }] : []),
       { texto: 'Mis módulos', emoji: '🧩', ruta: 'modulos' },

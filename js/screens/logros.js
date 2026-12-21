@@ -3,6 +3,7 @@ import { registrarPantalla } from '../ui/router.js';
 import { html, montar, celebrar } from '../ui/ui.js';
 import * as store from '../data/store.js';
 import * as registro from '../modulos/registro.js';
+import { modulosEfectivos } from '../data/esquema.js';
 import { calcularXP, nivelDe, NIVELES } from '../core/niveles.js';
 import { formatoCorto } from '../core/fechas.js';
 import { ayuda } from '../ui/ayuda.js';
@@ -51,7 +52,12 @@ registrarPantalla('logros', {
   render(cont) {
     const d = store.datos();
     const ganados = new Map((d.logros || []).map((l) => [l.id, l]));
-    const defs = registro.definicionesLogros();
+    // Solo medallas de módulos prendidos; una ya ganada siempre se ve.
+    const elegidos = modulosEfectivos(d.ajustes, d);
+    const defs = registro.modulos()
+      .flatMap((m) => (m.logros || []).map((x) => ({ x, ok: m.siempre || elegidos.has(m.id) })))
+      .filter(({ x, ok }) => ganados.has(x.id) || (x.modulo ? elegidos.has(x.modulo) : ok))
+      .map(({ x }) => x);
     const obtenidos = defs.filter((x) => ganados.has(x.id)).length;
     montar(cont, html`
       <div class="pila pila--grande">

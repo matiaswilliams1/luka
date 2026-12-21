@@ -33,8 +33,8 @@ export function barrasHorizontales(filas, { formato = formatoPesos } = {}) {
       const y = i * alto; const w = Math.max(Math.abs(x.valor) * esc, x.valor ? 3 : 0);
       const xb = x.valor < 0 ? x0 - w : x0;
       return html`<g>
-        <text class="gr-texto" x="8" y="${y + 14}">${x.emoji ? `${x.emoji} ` : ''}${corto(x.etiqueta)}</text>
-        <text class="gr-texto gr-texto--valor" x="${W - 8}" y="${y + 14}" text-anchor="end">${formato(x.valor)}</text>
+        <text class="gr-texto" x="8" y="${y + 16}">${x.emoji ? `${x.emoji} ` : ''}${corto(x.etiqueta, 22)}</text>
+        <text class="gr-texto gr-texto--valor" x="${W - 8}" y="${y + 16}" text-anchor="end">${formato(x.valor)}</text>
         <rect class="gr-pista" x="8" y="${y + 22}" width="${ancho}" height="12" rx="6"/>
         <rect class="${x.valor < 0 ? 'gr-barra gr-barra--neg' : 'gr-barra'}" x="${xb}" y="${y + 22}" width="${w}" height="12" rx="6"/>
       </g>`;
@@ -64,8 +64,8 @@ export function linea(puntos, { formato = formatoPesos } = {}) {
     ${p.length > 1 ? html`<path class="gr-area" d="${area}"/><path class="gr-linea" d="${trazo}"/>` : ''}
     ${pts.map(([x, y]) => html`<circle class="gr-punto" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4"/>`)}
     ${p.map((x, i) => (i % paso === 0 || i === p.length - 1
-      ? html`<text class="gr-texto gr-texto--eje" x="${px(i).toFixed(1)}" y="${H - 10}" text-anchor="middle">${corto(x.etiqueta, 8)}</text>` : ''))}
-    <text class="gr-texto gr-texto--valor" x="${Math.min(Math.max(ux, 50), W - 50).toFixed(1)}" y="${Math.max(uy - 10, 14).toFixed(1)}" text-anchor="middle">${formato(ult.valor)}</text>
+      ? html`<text class="gr-texto gr-texto--eje" x="${px(i).toFixed(1)}" y="${H - 10}" text-anchor="middle">${corto(x.etiqueta, 7)}</text>` : ''))}
+    <text class="gr-texto gr-texto--valor" x="${Math.min(Math.max(ux, 50), W - 50).toFixed(1)}" y="${Math.max(uy - 10, 18).toFixed(1)}" text-anchor="middle">${formato(ult.valor)}</text>
   </svg>`;
 }
 
@@ -95,4 +95,43 @@ export function barrasPareadas(filas, { nombres = ['Ingresos', 'Gastos'] } = {})
     })}
   </svg>
   <div class="gr-leyenda" aria-hidden="true"><span><i class="gr-chip"></i>${nombres[0]}</span><span><i class="gr-chip gr-chip--neg"></i>${nombres[1]}</span></div>`;
+}
+
+// Máximo "redondo" por encima del valor: 1, 1,5, 2, 2,5, 3, 4, 5, 6, 8 o 10 × potencia de 10.
+function maximoRedondo(v) {
+  const mag = 10 ** Math.floor(Math.log10(Math.max(v, 1)));
+  return mag * ([1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((k) => k * mag >= v) || 10);
+}
+
+// Dos barras por mes (Entró / Salió) con la cifra en cada barra, eje de montos y cada mes tocable (data-gr-mes).
+export function barrasMeses(filas, { formato = formatoPesos } = {}) {
+  const f = (filas || []).filter((x) => x && x.clave);
+  if (sinDatos(f.flatMap((x) => [x.entro, x.salio]))) return VACIO;
+  const ix = 8; const ancho = W - 2 * ix; const fila = 78; const sup = 4;
+  const tope = maximoRedondo(Math.max(...f.flatMap((x) => [x.entro || 0, x.salio || 0])));
+  const esc = ancho / tope;
+  const yEje = sup + f.length * fila; const H = yEje + 30;
+  const marcas = [0, tope / 2, tope];
+  const barra = (v, y, clase) => {
+    const w = Math.max((v || 0) * esc, v ? 3 : 0); const txt = compacto(v || 0); const tw = txt.length * 11.8 + 6;
+    const dentro = ix + w + tw > W - ix && w >= tw + 6;
+    return html`<rect class="${clase}" x="${ix}" y="${y}" width="${w.toFixed(1)}" height="24" rx="6"/>
+      ${v ? html`<text class="gr-texto gr-texto--valor${dentro ? ' gr-texto--blanco' : ''}" x="${dentro ? (ix + w - 6).toFixed(1) : Math.min(ix + w + 6, W - ix - tw + 6).toFixed(1)}" y="${y + 18}" ${dentro ? 'text-anchor="end"' : ''}>${txt}</text>` : ''}`;
+  };
+  return html`<svg class="gr gr--meses" viewBox="0 0 ${W} ${H}" role="group" aria-label="Entró y salió por mes">
+    ${marcas.map((m, i) => html`<line class="gr-guia" x1="${(ix + m * esc).toFixed(1)}" x2="${(ix + m * esc).toFixed(1)}" y1="${sup}" y2="${yEje}"/>
+      <text class="gr-texto gr-texto--eje" x="${(ix + m * esc).toFixed(1)}" y="${yEje + 22}" text-anchor="${i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}">${compacto(m)}</text>`)}
+    ${f.map((x, i) => {
+      const y = sup + i * fila;
+      const etiqueta = `${x.largo || x.nombre}: entró ${formato(x.entro || 0)}, salió ${formato(x.salio || 0)}`;
+      return html`<g class="gr-mes" tabindex="0" role="button" data-gr-mes="${x.clave}" data-entro="${x.entro || 0}" data-salio="${x.salio || 0}" aria-label="${etiqueta}">
+        <rect class="gr-mes__fondo" x="0" y="${y}" width="${W}" height="${fila - 2}" rx="8"/>
+        <text class="gr-texto" x="${ix}" y="${y + 17}">${corto(x.nombre, 14)}</text>
+        ${barra(x.entro, y + 22, 'gr-barra')}
+        ${barra(x.salio, y + 48, 'gr-barra gr-barra--salio')}
+      </g>`;
+    })}
+    <line class="gr-eje" x1="${ix}" x2="${W - ix}" y1="${yEje}" y2="${yEje}"/>
+  </svg>
+  <div class="gr-leyenda" aria-hidden="true"><span><i class="gr-chip"></i>Entró</span><span><i class="gr-chip gr-chip--salio"></i>Salió</span></div>`;
 }

@@ -1,6 +1,7 @@
 // Tasa real por TIR. Módulo puro.
-import { diasEntre } from './fechas.js';
+import { diasEntre, sumarDias, sumarMeses, esFechaValida } from './fechas.js';
 import { cronograma, DIAS_PERIODO } from './prestamos.js';
+import { formatoPesos, formatoPorcentaje } from './dinero.js';
 
 // flujos: [{ dias, valor }] → tasa diaria (fracción) o null si no converge.
 export function tir(flujos) {
@@ -32,5 +33,31 @@ export function tasaReal(p) {
     porPeriodo: p.frecuencia === 'diaria' ? d : Math.pow(1 + d, DIAS_PERIODO[p.frecuencia] || 1) - 1,
     mensual: Math.pow(1 + d, 365 / 12) - 1,
     anual: Math.pow(1 + d, 365) - 1,
+  };
+}
+
+// Qué tasa mostrar: en plazos cortos la tasa anual no tiene sentido (da cifras absurdas), se dice cuánto se gana.
+// capital (solo deudas): lo que realmente se debía, para no contar como interés lo que no se recibió en plata.
+export function tasaVisible(p, tasa, { deuda = false, capital = null } = {}) {
+  const base = deuda && capital > 0 ? capital : (p.entregado || 0) + (p.arrastre || 0);
+  const sinDato = !deuda && p.porCompletar && !p.entregado;
+  const ganancia = sinDato ? null : Math.max(0, (p.totalDevolver || 0) - base);
+  let plazoDias = null;
+  try {
+    const cr = cronograma(p);
+    let ultima = cr.length ? cr[cr.length - 1].fecha : null;
+    if (!ultima && esFechaValida(p.fechaPrimeraCuota) && p.numCuotas >= 1) {
+      const k = p.numCuotas - 1;
+      ultima = p.frecuencia === 'mensual' ? sumarMeses(p.fechaPrimeraCuota, k) : sumarDias(p.fechaPrimeraCuota, k * (DIAS_PERIODO[p.frecuencia] || 1));
+    }
+    if (ultima && esFechaValida(p.fechaInicio)) plazoDias = Math.max(0, diasEntre(p.fechaInicio, ultima));
+  } catch { plazoDias = null; }
+  const corto = p.frecuencia === 'diaria' || (plazoDias !== null && plazoDias < 90);
+  const cuanto = plazoDias === null ? 'en total' : `en ${plazoDias} ${plazoDias === 1 ? 'día' : 'días'}`;
+  const textoCorto = ganancia === null ? 'Sin dato' : deuda ? `Pagas ${formatoPesos(ganancia)} de intereses ${cuanto}` : `Ganas ${formatoPesos(ganancia)} ${cuanto}`;
+  return {
+    corto, plazoDias, ganancia, textoCorto,
+    mensualTexto: corto || !tasa ? null : formatoPorcentaje(tasa.mensual),
+    anualTexto: corto || !tasa ? null : (tasa.anual > 10 ? 'No aplica en plazos cortos' : formatoPorcentaje(tasa.anual)),
   };
 }

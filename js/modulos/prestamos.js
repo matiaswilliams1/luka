@@ -9,6 +9,8 @@ import { diasEntre } from '../core/fechas.js';
 import { enlaceWhatsApp, textoRecordatorio, fechaDeCobro } from '../core/clientes.js';
 import { cobrosDeHoy, cuotasQueDebe, estadoPrestamo, cobrosDiariosFuturos, marcaPagoHoy } from '../core/prestamos.js';
 import { carteraPorCobrar, interesesCobrados } from '../core/capital.js';
+import { transaccionesFiado } from '../core/fiado.js';
+import { palabrasCredito } from '../core/perfil.js';
 import { abrirCobro } from '../screens/registrar.js';
 import { abrirFormPrestamo } from '../screens/prestamo-form.js';
 import { pagoRapido, noPago, abrirPagar } from '../screens/prestamo-acciones.js';
@@ -70,7 +72,7 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
     const tel = cli?.telefono ? String(cli.telefono) : '';
     if (tel) {
       item.extra.tel = tel;
-      item.extra.wa = enlaceWhatsApp(tel, textoRecordatorio({ nombre, cuota: sugerido, saldo: est.saldo, fecha: fechaDeCobro(est, hoy), hoy }));
+      item.extra.wa = enlaceWhatsApp(tel, textoRecordatorio({ nombre, trato: cli?.trato, cuota: sugerido, saldo: est.saldo, fecha: fechaDeCobro(est, hoy), hoy }));
     }
   }
   return item;
@@ -81,7 +83,7 @@ function fechas(datos, { desde, hasta, hoy }) {
   const dentro = (f) => f <= hasta && (desde == null || f >= desde);
   for (const it of cobrosDeHoy(datos, hoy)) {
     const { prestamo: p, est, sugerido, marcaHoy } = it;
-    if (!visible(datos, p)) continue;
+    if (p.fiado === true || !visible(datos, p)) continue; // el fiado no tiene día fijo de cobro
     const cuota = est.cuotaHoy || est.cuotas.find((c) => c.estado === 'vencida') || est.proximaCuota || est.cuotas[est.cuotas.length - 1];
     if (!cuota) continue;
     const f = marcaHoy || est.cuotaHoy ? hoy : cuota.fecha; // atrasado sin cuota de hoy: la fecha de su cuota vencida
@@ -90,7 +92,7 @@ function fechas(datos, { desde, hasta, hoy }) {
   }
   // Cuotas que vienen (no diarias): una por cuota pendiente en el rango.
   for (const p of datos.prestamos) {
-    if (p.deleted || p.estado !== 'activo' || p.frecuencia === 'diaria' || !visible(datos, p)) continue;
+    if (p.deleted || p.estado !== 'activo' || p.frecuencia === 'diaria' || p.fiado === true || !visible(datos, p)) continue;
     const est = estadoPrestamo(p, datos.pagos, hoy);
     if (est.cerrado) continue;
     for (const c of est.cuotas) {
@@ -100,7 +102,7 @@ function fechas(datos, { desde, hasta, hoy }) {
     }
   }
   // Próximos 7 días: una sola fila para todos los diarios; Agenda y recordatorios, por día.
-  if (desde != null) items.push(...cobrosDiariosFuturos(datos, { desde, hasta, hoy }, (p) => visible(datos, p), { agrupar: diasEntre(desde, hasta) <= 7 }));
+  if (desde != null) items.push(...cobrosDiariosFuturos(datos, { desde, hasta, hoy }, (p) => p.fiado !== true && visible(datos, p), { agrupar: diasEntre(desde, hasta) <= 7 }));
   const vistos = new Set(); // una misma clave no puede salir dos veces
   return items.filter((i) => !vistos.has(i.clave) && vistos.add(i.clave));
 }
@@ -113,7 +115,7 @@ function patrimonio(datos, hoy) {
   return {
     tienes: [
       { id: 'prestamos', emoji: '🤝', texto: 'Préstamos por cobrar', valor: prestado, ayuda: 'cartera', ruta: 'prestamos' },
-      { id: 'ventas-credito', emoji: '🛒', texto: 'Ventas a crédito por cobrar', valor: aCredito, ayuda: 'venta-credito', ruta: 'prestamos' },
+      { id: 'ventas-credito', emoji: '🛒', texto: palabrasCredito(datos).porCobrar, valor: aCredito, ayuda: 'venta-credito', ruta: 'prestamos' },
     ],
     debes: [],
   };
@@ -142,5 +144,5 @@ registrarModulo({
     prestamos: (id) => ir('prestamo', { id }),
   },
   patrimonio,
-  transacciones: (datos, desde, hasta) => interesesCobrados(datos, desde, hasta),
+  transacciones: (datos, desde, hasta) => [...interesesCobrados(datos, desde, hasta), ...transaccionesFiado(datos, desde, hasta)],
 });

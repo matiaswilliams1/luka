@@ -1,6 +1,6 @@
 // Tarjetas de crédito estilo Colombia (valores estimados). Módulo puro: recibe `hoy` como parámetro.
 // NUNCA hay número completo ni CVV: solo los últimos 4 dígitos, opcionales.
-import { esFechaValida, diasEntre } from './fechas.js';
+import { esFechaValida, diasEntre, sumarDias } from './fechas.js';
 import { formatoPesos } from './dinero.js';
 
 const esEntero = (n) => Number.isInteger(n);
@@ -229,6 +229,27 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
     pendienteMinimo: ultimo ? Math.max(0, Math.min(ultimo.pagoMinimo - ultimo.pagado, saldo)) : 0,
     costoSoloMinimo,
   };
+}
+
+// Intereses que cuesta una compra a cuotas, ella sola, pagando cada extracto a tiempo.
+// Usa el mismo estadoTarjeta (misma fórmula y redondeo): se proyecta un corte a la vez y se paga ese extracto.
+export function interesCompraCuotas({ valor, cuotas, tarjeta }) {
+  const n = Number(cuotas);
+  if (!(valor > 0) || !(n > 1) || !(tarjeta?.tasaMensual > 0)) return 0;
+  const f0 = '2026-01-01'; // la fecha no cambia el resultado: solo el ciclo de cortes
+  const compras = [{ id: 'sim', tarjetaId: tarjeta.id, valor, cuotas: n, fecha: f0, deleted: false }];
+  const pagos = [];
+  const t = { ...tarjeta, cuotaManejo: 0 };
+  let corte = corteDeCompra(t, f0);
+  let total = 0;
+  for (let k = 0; k < n; k++) {
+    const x = estadoTarjeta(t, compras, pagos, [], corte).extractos[k];
+    if (!x) break;
+    total += x.intereses;
+    pagos.push({ id: `p${k}`, tarjetaId: tarjeta.id, valor: x.pagoMinimo, fecha: sumarDias(corte, 1), deleted: false });
+    corte = siguienteCorte(t, corte);
+  }
+  return total;
 }
 
 // Un solo «próximo pago mínimo» para la hoja de pago, el detalle, la Agenda y los avisos.

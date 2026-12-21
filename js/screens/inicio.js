@@ -8,7 +8,8 @@ import { hoy, horaBogota, formatoRelativo, formatoCorto, sumarDias, diasEntre } 
 import { formatoPesos } from '../core/dinero.js';
 import { patrimonioNeto, capitalTotal, saldosCuentas } from '../core/capital.js';
 import { calcularXP, nivelDe } from '../core/niveles.js';
-import { perfilInicio, resumenCobros, libreSemana, limpioHoy, cuotaCarro, cuentasNegativas, ordenarHoy } from '../core/inicio.js';
+import { perfilInicio, resumenCobros, libreSemana, limpioHoy, cuotaCarro, cuentasNegativas, ordenarHoy, ventasDeHoy, porAcabarse } from '../core/inicio.js';
+import { apartadoMetas } from '../core/metas.js';
 import { calcularRacha } from '../core/racha.js';
 import { activos as modulosActivos, bloquesInicio, itemsFecha, aportesPatrimonio, ejecutar } from '../modulos/registro.js';
 
@@ -63,38 +64,64 @@ function patrimonioPlegado(p) {
 }
 
 const POR_COBRAR = ['prestamos', 'ventas-credito', 'servicios', 'comisiones'];
-const dato = (rotulo, valor, sub) => html`<div class="in-dato"><div class="in-dato__rotulo">${rotulo}</div>${cifra(valor, { tam: 'l' })}${sub ? html`<div class="in-dato__sub">${sub}</div>` : ''}</div>`;
+const datoCuerpo = (rotulo, valor, sub) => html`<div class="in-dato__rotulo">${rotulo}</div>${cifra(valor, { tam: 'l' })}${sub ? html`<div class="in-dato__sub">${sub}</div>` : ''}`;
+const dato = (rotulo, valor, sub, enlace = '') => enlace
+  ? html`<a class="in-dato in-dato--enlace" href="${enlace}">${datoCuerpo(rotulo, valor, sub)}</a>`
+  : html`<div class="in-dato">${datoCuerpo(rotulo, valor, sub)}</div>`;
+
+function barraCuota(c, h) {
+  const aparta = c.apartaDia || 0;
+  const pct = Math.round(100 * c.llevas / c.cuota);
+  const del = !c.fecha ? '' : c.fecha.slice(0, 7) === h.slice(0, 7) ? ` del ${Number(c.fecha.slice(8))}` : ` del ${formatoCorto(c.fecha)}`;
+  const resto = aparta > 0 ? `aparta ${formatoPesos(aparta)} por día` : '¡ya la tienes!';
+  return html`<div class="in-dato"><div class="in-dato__rotulo">Cuota${del}: llevas ${formatoPesos(c.llevas)} de ${formatoPesos(c.cuota)} · ${resto}</div>
+    <div class="in-barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div></div>`;
+}
 
 function franja(perfil, { d, h, p, hoyItems, proximos }) {
   const enCuentas = p.tienes.lineas.find((l) => l.id === 'cuentas')?.valor || 0;
-  let a, b;
+  let a, b, extra = '';
   if (perfil === 'prestamista') {
     const r = resumenCobros(hoyItems);
     a = dato(html`Capital total ${ayuda('capital-total')}`, capitalTotal(d, h).total);
     b = dato('Hoy cobras', r.total, `llevas ${formatoPesos(r.llevas)}`);
-  } else if (perfil === 'negocio') {
+    if (d.ajustes?.perfil === 'conductor') { // el conductor que también presta conserva su barra de la cuota
+      const c = seguro('cuota', () => cuotaCarro(d, h));
+      if (c) extra = barraCuota(c, h);
+    }
+  } else if (perfil === 'negocio' || perfil === 'tienda') {
     const teDeben = p.tienes.lineas.filter((l) => POR_COBRAR.includes(l.id)).reduce((s, l) => s + (l.valor || 0), 0);
     const venc = hoyItems.filter((it) => it.tipo === 'cobro' && it.vencido && !it.marca).length;
-    a = dato(html`Te deben ${ayuda('te-deben')}`, teDeben, venc ? `(${venc} ${venc === 1 ? 'vencido' : 'vencidos'})` : '');
-    b = dato('Plata en tus cuentas', enCuentas);
+    const debenDato = dato(html`Te deben ${ayuda('te-deben')}`, teDeben, venc ? `(${venc} ${venc === 1 ? 'vencido' : 'vencidos'})` : '', '#/quien-debe');
+    if (perfil === 'tienda') {
+      const v = seguro('vendido', () => ventasDeHoy(d, h)) || { vendido: 0, ganancia: 0 };
+      a = dato('Vendido hoy', v.vendido, `Ganancia ${formatoPesos(v.ganancia)}`);
+      b = debenDato;
+      const poco = seguro('acabando', () => porAcabarse(d)) || [];
+      if (poco.length) extra = html`<a class="in-acabando" href="#/inventario">Se está acabando: ${poco.map((x) => `${x.nombre} (${x.unidades})`).join(', ')}</a>`;
+    } else {
+      a = debenDato;
+      b = dato('Plata en tus cuentas', enCuentas);
+    }
   } else if (perfil === 'conductor') {
-    a = dato(html`Hoy te quedó limpio ${ayuda('limpio-hoy')}`, limpioHoy(d.movimientos, h).limpio);
-    const c = cuotaCarro(d, h);
-    if (c) {
-      const pct = Math.round(100 * c.llevas / c.cuota);
-      b = html`<div class="in-dato"><div class="in-dato__rotulo">Cuota del carro</div>
-        <div class="in-dato__sub">llevas ${formatoPesos(c.llevas)} de ${formatoPesos(c.cuota)}</div>
-        <div class="in-barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div></div>`;
-    } else b = dato('Plata en tus cuentas', enCuentas);
+    const c = seguro('cuota', () => cuotaCarro(d, h)) || null;
+    const aparta = c?.apartaDia || 0;
+    const l = limpioHoy(d.movimientos, h, aparta);
+    a = dato(html`Hoy te quedó limpio ${ayuda('limpio-hoy')}`, l.limpio, `Entró ${formatoPesos(l.entro)} · salió ${formatoPesos(l.salio)}${aparta > 0 ? ` · apartas ${formatoPesos(aparta)} para la cuota` : ''}`);
+    b = dato('Plata en tus cuentas', enCuentas);
+    if (c) extra = barraCuota(c, h); // a lo ancho: en media columna el texto y la barra quedaban apretados
   } else {
-    const { libre, restados } = libreSemana(enCuentas, [...hoyItems, ...proximos]);
+    const ap = seguro('apartado', () => apartadoMetas(d.metas, d.aportesMeta)) || { total: 0, lista: [] };
+    const { libre, restados } = libreSemana(enCuentas, [...hoyItems, ...proximos], ap.total);
     a = dato('Plata en tus cuentas', enCuentas);
+    const lineas = [...restados.map((r) => html`<div class="desglose"><span>${r.titulo} · ${formatoCorto(r.fecha)}</span><span>${formatoPesos(r.monto)}</span></div>`),
+      ...ap.lista.map((m) => html`<div class="desglose"><span>${(d.metas || []).find((x) => x.id === m.id)?.estado === 'cumplida' ? html`Tienes apartado en la meta cumplida ${m.nombre} (si ya lo usaste, ve a Metas y toca «Ya usé esta plata»)` : `Apartado para ${m.nombre}`}</span><span>${formatoPesos(m.valor)}</span></div>`)];
     b = dato(html`Libre después de los pagos de esta semana
       <details class="in-restado"><summary aria-label="¿Qué se restó?">?</summary>
-        <div class="in-restado__lista">${restados.length ? restados.map((r) => html`<div class="desglose"><span>${r.titulo} · ${formatoCorto(r.fecha)}</span><span>${formatoPesos(r.monto)}</span></div>`) : html`<div class="texto-2">No tienes pagos esta semana</div>`}</div>
+        <div class="in-restado__lista">${lineas.length ? lineas : html`<div class="texto-2">No tienes pagos esta semana</div>`}</div>
       </details>`, libre);
   }
-  return html`<section class="tarjeta in-franja" aria-label="Resumen"><div class="in-franja__dos">${a}${b}</div></section>`;
+  return html`<section class="tarjeta in-franja" aria-label="Resumen"><div class="in-franja__dos">${a}${b}</div>${extra}</section>`;
 }
 
 function lineasRojas(d) {
@@ -165,12 +192,12 @@ function seccionHoy(hoyItems, h) {
   return html`
     <section class="pila pila--chica n-hoy" aria-label="Hoy">
       <h2 class="seccion-titulo">Hoy</h2>
-      ${hayCobros ? html`<div class="in-cabecera">Hoy cobras ${formatoPesos(c.total)} a ${c.clientes} · llevas ${formatoPesos(c.llevas)} · faltan ${c.faltan}</div>` : ''}
+      ${hayCobros ? (c.clientes > 0 ? html`<div class="in-cabecera">Hoy cobras ${formatoPesos(c.total)} a ${c.clientes} · llevas ${formatoPesos(c.llevas)} · faltan ${c.faltan}</div>` : c.llevas > 0 ? html`<div class="in-cabecera">Hoy te abonaron ${formatoPesos(c.llevas)}</div>` : '') : ''}
       ${candidatos.length >= 2 && !varios ? boton('Marcar varios', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'varios-entrar' } }) : ''}
       ${lista.length
         ? html`<div class="tarjeta">${lista.map((it) => itemHoy(it, h, { varios }))}</div>`
         : html`<div class="tarjeta">${listaVacia({ icono: '🎉', titulo: 'Hoy no tienes cobros ni pagos 🎉', texto: 'Disfruta el día. Si algo se mueve, anótalo con «+ Anotar».' })}</div>`}
-      ${hechos.length ? html`<details class="in-hecho"><summary>Hoy anotaste (${hechos.length}) ▸</summary><div class="tarjeta">${hechos.map((it) => itemHoy(it, h))}</div></details>` : ''}
+      ${hechos.length ? html`<details class="in-hecho"><summary>Ya marcaste hoy (${hechos.length}) ▸</summary><div class="tarjeta">${hechos.map((it) => itemHoy(it, h))}</div></details>` : ''}
       ${varios ? html`<div class="in-varios" role="region" aria-label="Marcar varios">
         ${boton(`Pagó a los seleccionados (${[...seleccion].filter((k) => candidatos.some((x) => x.clave === k)).length}) · ${formatoPesos(suma)}`, { attrs: { 'data-accion': 'varios-pagar', id: 'in-varios-pagar' } })}
         ${boton('Cancelar', { variante: 'secundario', attrs: { 'data-accion': 'varios-cancelar' } })}

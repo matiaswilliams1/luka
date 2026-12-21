@@ -1,6 +1,12 @@
 // Luka$ — cifras del Inicio por perfil (puro, sin DOM).
 import { estadoDeuda } from './deudas.js';
-import { sumarDias } from './fechas.js';
+import { sumarDias, diasEntre } from './fechas.js';
+import { estadoProducto } from './inventario.js';
+
+// perfil.js (pieza C) trae esTienda; si aún no está, un respaldo sencillo: «tienda» puesta a mano o un negocio propio.
+const { esTienda } = await import('./perfil.js').catch(() => ({
+  esTienda: ({ negocios, ajustes }) => ajustes?.perfil === 'tienda' || (negocios || []).some((n) => n && !n.deleted && n.id !== 'neg-personal'),
+}));
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
 const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -13,6 +19,7 @@ export function perfilInicio({ explicitos, ajustes, negocios }) {
   const conduce = ajustes?.perfil === 'conductor'
     || vivos(negocios).some((n) => n.id !== 'neg-personal' && RE_CONDUCTOR.test(sinTildes(n.nombre)));
   if (conduce) return 'conductor';
+  if (e.has('compraventa') && esTienda({ negocios, ajustes })) return 'tienda';
   if (['compraventa', 'servicios', 'comisiones'].some((m) => e.has(m))) return 'negocio';
   return 'hogar';
 }
@@ -31,7 +38,7 @@ export function resumenCobros(items) {
   return { total, clientes, llevas, faltan };
 }
 
-export function libreSemana(enCuentas, items) {
+export function libreSemana(enCuentas, items, apartado = 0) {
   const vistas = new Set();
   const restados = [];
   for (const it of items || []) {
@@ -39,17 +46,47 @@ export function libreSemana(enCuentas, items) {
     vistas.add(it.clave);
     restados.push({ clave: it.clave, titulo: it.titulo, fecha: it.fecha, monto: it.monto || 0 });
   }
-  return { libre: (enCuentas || 0) - restados.reduce((s, r) => s + r.monto, 0), restados };
+  return { libre: (enCuentas || 0) - restados.reduce((s, r) => s + r.monto, 0) - (apartado || 0), restados, apartado: apartado || 0 };
 }
 
-export function limpioHoy(movimientos, hoy) {
+export function limpioHoy(movimientos, hoy, aparta = 0) {
   let entro = 0, salio = 0;
   for (const m of vivos(movimientos)) {
     if (m.fecha !== hoy) continue;
     if (m.tipo === 'ingreso') entro += m.valor || 0;
     else if (m.tipo === 'gasto') salio += m.valor || 0;
   }
-  return { entro, salio, limpio: entro - salio };
+  return { entro, salio, aparta, limpio: entro - salio - aparta };
+}
+
+// Cuánto apartar cada día para llegar a la cuota (redondeado hacia arriba a miles).
+export function apartarPorDia({ cuota, llevasAyer, fecha, hoy }) {
+  const falta = Math.max(0, (cuota || 0) - (llevasAyer || 0));
+  if (falta === 0) return 0;
+  const dias = Math.max(1, fecha ? diasEntre(hoy, fecha) : 1);
+  return Math.ceil(falta / dias / 1000) * 1000;
+}
+
+// Ventas de hoy: de contado o a crédito, más el fiado rápido (vendido, pero sin ganancia: no tiene costo anotado).
+export function ventasDeHoy(datos, hoy) {
+  let vendido = 0, ganancia = 0;
+  for (const p of vivos(datos.productos)) {
+    for (const v of estadoProducto(p, datos.movInventario || []).ventas) {
+      if (v.fecha === hoy) { vendido += v.valor; ganancia += v.ganancia; }
+    }
+  }
+  for (const pr of vivos(datos.prestamos)) {
+    if (pr.fiado === true && !pr.ventaId && pr.fechaInicio === hoy) { vendido += pr.totalDevolver || 0; } // sin costo anotado: se vende, pero no se cuenta como ganancia
+  }
+  return { vendido, ganancia };
+}
+
+export function porAcabarse(datos, limite = 3) {
+  const movs = datos.movInventario || [];
+  return vivos(datos.productos).filter((p) => !p.archivado)
+    .map((p) => ({ p, e: estadoProducto(p, movs) })).filter((x) => x.e.bajo)
+    .sort((a, b) => a.e.unidades - b.e.unidades)
+    .slice(0, limite).map((x) => ({ id: x.p.id, nombre: x.p.nombre, unidades: x.e.unidades }));
 }
 
 const RE_CARRO = /carro|moto|veh[ií]culo|taxi/i;
@@ -75,12 +112,18 @@ export function cuotaCarro(datos, hoy) {
   const { d, r, cuota, fecha } = mejor;
   const ultimo = d ? vivos(datos.pagosDeuda).filter((p) => p.deudaId === d.id).map((p) => p.fecha).sort().pop() : null;
   const desde = ultimo ? sumarDias(ultimo, 1) : d ? d.fechaInicio : sumarDias(hoy, -30); // fijo: lo de los últimos 30 días
-  let neto = 0;
+  let neto = 0, netoAyer = 0;
   for (const m of vivos(datos.movimientos)) {
     if (m.fecha < desde || m.fecha > hoy) continue;
-    if (m.tipo === 'ingreso') neto += m.valor || 0; else if (m.tipo === 'gasto') neto -= m.valor || 0;
+    const v = m.tipo === 'ingreso' ? m.valor || 0 : m.tipo === 'gasto' ? -(m.valor || 0) : 0;
+    neto += v;
+    if (m.fecha < hoy) netoAyer += v;
   }
-  return { deudaId: d ? d.id : null, acreedor: d ? d.acreedor : r.nombre, llevas: Math.min(cuota, Math.max(0, neto)), cuota, fecha };
+  const llevasAyer = Math.min(cuota, Math.max(0, netoAyer));
+  const llevas = Math.min(cuota, Math.max(0, neto));
+  // Con lo de hoy ya cubierta la cuota no se aparta nada; si no, nunca más de lo que falta.
+  const apartaDia = Math.min(apartarPorDia({ cuota, llevasAyer, fecha, hoy }), cuota - llevas);
+  return { deudaId: d ? d.id : null, acreedor: d ? d.acreedor : r.nombre, llevas, cuota, fecha, llevasAyer, apartaDia };
 }
 
 export function cuentasNegativas(saldos) {

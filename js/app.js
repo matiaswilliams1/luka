@@ -128,13 +128,13 @@ function conectarRutas() {
   });
 }
 
-function mostrarFallo(mensaje) {
+function mostrarFallo(mensaje) { // mensaje: texto o lista de párrafos
   montar($('#vista'), html`
     <div class="pantalla"><div class="vacia">
       <div class="vacia__emoji">😕</div>
       <div class="vacia__titulo">No pudimos abrir Luka$</div>
-      <p class="vacia__texto">${mensaje}</p>
-      <button type="button" class="btn btn--primario">Reintentar</button>
+      ${[].concat(mensaje).map((m) => html`<p class="vacia__texto">${m}</p>`)}
+      <button type="button" class="btn btn--primario">Volver a intentar</button>
     </div></div>`);
   $('#vista .btn').addEventListener('click', () => location.reload());
 }
@@ -174,7 +174,10 @@ async function arrancar() {
   } catch (e) {
     console.error('No se pudo abrir el almacenamiento:', e?.message);
     document.body.classList.add('sin-shell');
-    mostrarFallo('No se pudo abrir el almacenamiento de este celular o computador. Si estás en una ventana privada, ábrela en una normal.');
+    const aviso = e?.name === 'LukaBloqueada' ? ['Luka$ está abierta en otra pestaña: ciérrala y vuelve a intentar.']
+      : /versión más nueva/.test(e?.message || '') ? [e.message, 'Cierra y vuelve a abrir la app para que se actualice.']
+      : ['No pudimos abrir tus datos en este aparato.', 'Si estás en una ventana privada, ábrela en una normal.'];
+    mostrarFallo(aviso);
     return;
   }
 

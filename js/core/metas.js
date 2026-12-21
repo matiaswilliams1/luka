@@ -7,6 +7,17 @@ export function sumaAportes(meta, aportes) {
   return vivos(aportes).filter((a) => a.metaId === meta.id).reduce((s, a) => s + (a.valor || 0), 0);
 }
 
+// Lo que el usuario apartó «de verdad» en sus metas: se resta de lo libre sin mover plata entre cuentas.
+export function apartadoMetas(metas, aportes) {
+  const lista = [];
+  for (const m of vivos(metas)) {
+    if (m.apartar !== true || (m.estado !== 'activa' && m.estado !== 'cumplida')) continue;
+    const valor = Math.max(0, sumaAportes(m, aportes));
+    if (valor > 0) lista.push({ id: m.id, nombre: m.nombre, valor });
+  }
+  return { total: lista.reduce((s, x) => s + x.valor, 0), lista };
+}
+
 export function progresoMeta(meta, aportes, saldoCuenta, hoy) {
   const ahorrado = meta.cuentaId ? (saldoCuenta || 0) : sumaAportes(meta, aportes);
   const falta = Math.max(0, meta.objetivo - ahorrado);

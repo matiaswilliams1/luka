@@ -34,3 +34,7 @@
 }
 .in-varios .btn { flex: 1 1 200px; white-space: normal; }
 @media (min-width: 900px) { .in-varios { left: var(--riel, 88px); bottom: 0; } }
+a.in-dato--enlace { display: block; min-height: 44px; color: inherit; text-decoration: none; }
+a.in-dato--enlace:hover .in-dato__rotulo, a.in-dato--enlace:focus-visible .in-dato__rotulo { text-decoration: underline; }
+.in-acabando { display: flex; align-items: center; min-height: 44px; margin-top: var(--e-2); color: #8A5A00; font-weight: 700; font-size: var(--t-s); text-decoration: none; overflow-wrap: anywhere; }
+.in-acabando:hover, .in-acabando:focus-visible { text-decoration: underline; }

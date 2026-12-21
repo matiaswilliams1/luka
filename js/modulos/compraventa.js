@@ -15,6 +15,8 @@ registrarModulo({
   registrar: [
     { clave: 'venta', emoji: '🛒', texto: 'Venta', abrir: () => abrirVenta() },
     { clave: 'compra', emoji: '📦', texto: 'Compra de mercancía', abrir: () => abrirCompra() },
+    { clave: 'fiado-rapido', emoji: '📝', texto: 'Fiado rápido', abrir: () => import('../screens/fiado.js').then((m) => m.abrirFiadoRapido()) },
+    { clave: 'abono-fiado', emoji: '💵', texto: 'Abono a un fiado', abrir: () => import('../screens/fiado.js').then((m) => m.abrirAbonoFiado()) },
     { clave: 'producto', emoji: '🏷️', texto: 'Nuevo producto', abrir: () => abrirFormProducto() },
   ],
   patrimonio: (datos) => aportePatrimonio(datos),

@@ -10,9 +10,10 @@ import { ayuda } from '../ui/ayuda.js';
 import { formatoPesos, formatoMiles, formatoPorcentaje, revisarPesos } from '../core/dinero.js';
 import { hoy, formatoFecha, formatoCorto, diasEntre, esFechaValida, sumarDias } from '../core/fechas.js';
 import {
-  estadoTarjeta, proximoPagoMinimo, textoPagoMinimo, validarTarjeta, validarCompraTarjeta, validarPagoTarjeta,
+  estadoTarjeta, interesCompraCuotas, proximoPagoMinimo, textoPagoMinimo, validarTarjeta, validarCompraTarjeta, validarPagoTarjeta,
 } from '../core/tarjetas.js';
 import { confirmarSaldo } from '../ui/saldo.js';
+import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 
 const tarjetasActivas = (d) => (d.tarjetas || []).filter((t) => !t.archivada);
@@ -249,7 +250,7 @@ export async function abrirCompraTarjeta({ tarjetaId = null, id = null } = {}) {
           ${campoTexto({ nombre: 'cuotas', etiqueta: 'Cuotas (1 a 36)', valor: editada?.cuotas ?? '', tipo: 'number', requerido: true, placeholder: 'Ej. 6', attrs: { min: '1', max: '36', inputmode: 'numeric' } })}
         </div>
         ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría', opciones: opcionesCategorias(d0), valor: editada?.categoriaId || 'cat-otros-gasto' })}
-        ${selector({ nombre: 'negocioId', etiqueta: 'Negocio', opciones: opcionesNegocios(d0), valor: editada?.negocioId || 'neg-personal' })}
+        ${mostrarNegocio(d0, editada) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', opciones: opcionesNegocios(d0), valor: editada?.negocioId || 'neg-personal' }) : ''}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editada?.nota || '', filas: 2 })}
         <div class="texto-2" data-cuotas-vista aria-live="polite"></div>
         <p class="texto-2 dt-pequeno">La compra aparece aparte, como compra con tarjeta. Los intereses cuentan como gasto el día del corte.</p>
@@ -261,9 +262,17 @@ export async function abrirCompraTarjeta({ tarjetaId = null, id = null } = {}) {
     const cuotasVista = () => {
       const val = Number(String(form.elements.valor.value).replace(/\D/g, ''));
       const n = form.elements.cuotas.value === '' ? 1 : Number(form.elements.cuotas.value);
-      $('[data-cuotas-vista]', form).textContent = val > 0 && Number.isInteger(n) && n >= 1 ? `${n} cuota${n === 1 ? '' : 's'} de ${formatoPesos(Math.ceil(val / n))}` : '';
+      const vista = $('[data-cuotas-vista]', form);
+      if (!(val > 0 && Number.isInteger(n) && n >= 1)) { vista.textContent = ''; return; }
+      const cuota = `${n} cuota${n === 1 ? '' : 's'} de ${formatoPesos(Math.ceil(val / n))}`;
+      const t = store.obtener('tarjetas', form.elements.tarjetaId.value);
+      if (n === 1) { vista.textContent = `${cuota} · A 1 cuota no pagas intereses`; return; }
+      if (t?.tasaMensual == null) { vista.textContent = `${cuota} · Tu tarjeta no tiene la tasa anotada: no podemos calcular los intereses`; return; }
+      const i = interesCompraCuotas({ valor: val, cuotas: n, tarjeta: t });
+      vista.textContent = `${cuota} · Esta compra te cuesta ${formatoPesos(i)} de intereses (en total pagas ${formatoPesos(val + i)})`;
     };
     form.addEventListener('input', cuotasVista);
+    form.addEventListener('change', cuotasVista);
     cuotasVista();
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
       if (await confirmar({ titulo: 'Borrar compra', mensaje: `¿Borrar esta compra de ${formatoPesos(editada.valor)}? Dejará de contar en el saldo de la tarjeta y en tus gastos.`, aceptar: 'Borrar', peligro: true })) {
@@ -279,7 +288,7 @@ export async function abrirCompraTarjeta({ tarjetaId = null, id = null } = {}) {
       const compra = {
         tarjetaId: t.id, descripcion: String(v.descripcion || '').trim(), valor: v.valor, fecha: v.fecha,
         cuotas: v.cuotas === '' || v.cuotas == null || Number.isNaN(Number(v.cuotas)) ? 1 : Number(v.cuotas), categoriaId: v.categoriaId || 'cat-otros-gasto',
-        negocioId: v.negocioId || 'neg-personal', nota: String(v.nota || '').trim(),
+        negocioId: negocioAlGuardar(v.negocioId, editada?.negocioId), nota: String(v.nota || '').trim(),
       };
       const r = validarCompraTarjeta({ tarjeta: t, estado: estadoDe(d, t, hoyF, { sinCompra: editada?.id }), compra });
       mostrarErrores(form, {});

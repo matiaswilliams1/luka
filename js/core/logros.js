@@ -35,22 +35,22 @@ export const LOGROS_BASE = [
       const g = vivos(d.movimientos).filter((m) => m.tipo === 'gasto' && m.fecha >= desde && m.fecha <= hasta);
       return g.length >= 10 && g.every((m) => m.valor > UMBRAL_HORMIGA);
     } },
-  { id: 'cartera-al-dia', emoji: '💯', nombre: 'Cartera al día', descripcion: 'Terminar un mes con 3 o más préstamos activos y ninguno atrasado.',
+  { id: 'cartera-al-dia', emoji: '💯', nombre: 'Cartera al día', modulo: 'prestamos', descripcion: 'Terminar un mes con 3 o más préstamos activos y ninguno atrasado.',
     cumple: (d, hoy) => {
       const a = activosA(d, mesPasado(hoy).hasta);
       return a.length >= 3 && a.every((e) => e.vencido === 0);
     } },
-  { id: 'cero-mora', emoji: '😇', nombre: 'Cero mora', descripcion: 'Terminar un mes con 3 o más préstamos activos y ninguno en mora.',
+  { id: 'cero-mora', emoji: '😇', nombre: 'Cero mora', modulo: 'prestamos', descripcion: 'Terminar un mes con 3 o más préstamos activos y ninguno en mora.',
     cumple: (d, hoy) => {
       const a = activosA(d, mesPasado(hoy).hasta);
       return a.length >= 3 && a.every((e) => e.moraCausada === 0 && e.estado !== 'en-mora');
     } },
-  { id: 'prestamo-cobrado', emoji: '🤝', nombre: 'Préstamo cobrado', descripcion: 'Cobra completo un préstamo.',
+  { id: 'prestamo-cobrado', emoji: '🤝', nombre: 'Préstamo cobrado', modulo: 'prestamos', descripcion: 'Cobra completo un préstamo.',
     cumple: (d, hoy) => {
       const pagos = vivos(d.pagos);
       return vivos(d.prestamos).some((p) => !p.porCompletar && p.totalDevolver > 0 && p.estado === 'activo' && estadoPrestamo(p, pagos, hoy).estado === 'pagado');
     } },
-  { id: 'primera-meta', emoji: '🎯', nombre: 'Meta cumplida', descripcion: 'Cumple tu primera meta de ahorro.',
+  { id: 'primera-meta', emoji: '🎯', nombre: 'Meta cumplida', modulo: 'metas', descripcion: 'Cumple tu primera meta de ahorro.',
     cumple: (d) => vivos(d.metas).some((m) => m.estado === 'cumplida') },
 ];
 

@@ -1,5 +1,6 @@
 // Gastos e ingresos fijos (recurrentes): lista y formulario. Tipo 'servicio' (igualas) lo maneja Servicios.
 import * as store from '../data/store.js';
+import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import { html, $, toast, confirmar, mostrarErrores, boton, cifra, fila, listaVacia, campoTexto, campoDinero, campoFecha, campoArea, selector, segmentado, etiqueta } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { hoy, formatoCorto, sumarDias } from '../core/fechas.js';
@@ -45,7 +46,7 @@ async function abrir(editado, tipoIni) {
         ${campoFecha({ nombre: 'fecha', etiqueta: editado ? 'Próxima fecha' : 'Primera fecha', valor: editado?.proximaFecha || hoy(), requerido: true })}
         ${selector({ nombre: 'cuentaId', etiqueta: 'Cuenta', valor: cuentaIni, opciones: cuentas, requerido: true })}
         <div class="campo"><label class="campo__etiqueta" for="rec-cat">Categoría</label><select class="campo__control" id="rec-cat" name="categoriaId"></select></div>
-        ${selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: editado?.negocioId || 'neg-personal', opciones: negocios })}
+        ${mostrarNegocio(d, editado) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: editado?.negocioId || 'neg-personal', opciones: negocios }) : ''}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         ${boton(editado ? 'Guardar cambios' : 'Guardar', { tipo: 'submit', bloque: true })}
         ${editado ? html`<div class="rejilla-2">
@@ -92,7 +93,7 @@ async function abrir(editado, tipoIni) {
       const cambioFecha = !editado || v.fecha !== editado.proximaFecha;
       const campos = normalizarRecurrente({
         tipo: v.tipo, nombre: v.nombre, valor: Number.isInteger(v.valor) ? v.valor : 0, frecuencia: v.frecuencia,
-        cadaDias: v.cadaDias, cuentaId: v.cuentaId, categoriaId: v.categoriaId || null, negocioId: v.negocioId || 'neg-personal', nota: v.nota || '',
+        cadaDias: v.cadaDias, cuentaId: v.cuentaId, categoriaId: v.categoriaId || null, negocioId: negocioAlGuardar(v.negocioId, editado), nota: v.nota || '',
         activo: editado ? editado.activo !== false : true,
         // Si se cambia la fecha, la serie arranca desde ahí (así los siguientes cobros caen el mismo día).
         fechaInicio: cambioFecha ? v.fecha : editado.fechaInicio, proximaFecha: v.fecha,

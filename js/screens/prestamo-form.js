@@ -9,7 +9,7 @@ import {
   calcularTotal, calcularPorcentaje, calcularCuota, normalizarPrestamo, validarPrestamo,
   cronograma, fechaCierre, estadoPrestamo, renovar,
 } from '../core/prestamos.js';
-import { tasaReal } from '../core/tasa.js';
+import { tasaReal, tasaVisible } from '../core/tasa.js';
 import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { abrirFormCliente } from './clientes.js';
 import { confirmarSaldo } from '../ui/saldo.js';
@@ -152,6 +152,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         const ganancia = c.totalDevolver - base;
         const pct = calcularPorcentaje({ entregado: c.entregado, arrastre, totalDevolver: c.totalDevolver });
         const tasa = tasaReal(p);
+        const tv = tasaVisible(p, tasa);
         montar(caja, html`
           <div class="pila pila--chica">
             <div class="hilera hilera--entre"><span class="texto-2">Total a devolver</span><span class="negrita">${formatoPesos(c.totalDevolver)}</span></div>
@@ -159,7 +160,8 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
             <div class="hilera hilera--entre"><span class="texto-2">Cuotas</span><span class="negrita">${c.numCuotas} de ${formatoPesos(c.valorCuota)}${ultima !== c.valorCuota ? ` (la última, ${formatoPesos(ultima)})` : ''}</span></div>
             <div class="hilera hilera--entre"><span class="texto-2">Cierre estimado</span><span class="negrita">${cierre ? formatoFecha(cierre) : '—'}</span></div>
             <div class="texto-2">${c.mora.porcentaje > 0 ? `Mora si se atrasa: ${fmtPct(c.mora.porcentaje)} % ${NOM_PERIODO[c.mora.periodicidad] || 'cada mes'} sobre ${c.mora.base === 'total' ? 'el total' : 'el saldo'} (puedes cambiarla en Opciones avanzadas)` : 'Sin mora si se atrasa'}</div>
-            ${tasa ? html`<div class="hilera hilera--entre"><span class="texto-2">Tasa real</span><span class="negrita">${formatoPorcentaje(tasa.mensual)} mensual · ${formatoPorcentaje(tasa.anual)} anual</span></div>` : ''}
+            ${tv.corto && base > 0 ? html`<div class="hilera hilera--entre"><span class="texto-2">Ganas</span><span class="negrita">${tv.textoCorto.replace(/^Ganas /, '')}</span></div>`
+              : tv.mensualTexto ? html`<div class="hilera hilera--entre"><span class="texto-2">Tasa real</span><span class="negrita">${tv.mensualTexto} mensual</span></div><details class="n-detalles"><summary>Más detalles</summary><div class="hilera hilera--entre"><span class="texto-2">Tasa efectiva anual</span><span class="negrita">${tv.anualTexto}</span></div></details>` : ''}
           </div>`);
       } catch (e) {
         montar(caja, html`<span class="texto-2">Revisa los datos para ver el resumen.</span>`);

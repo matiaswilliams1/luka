@@ -7,7 +7,8 @@ import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos, formatoPorcentaje } from '../core/dinero.js';
 import { formatoCorto, formatoFecha, hoy } from '../core/fechas.js';
 import { estadoPrestamo, calcularPorcentaje, pagoSugerido } from '../core/prestamos.js';
-import { tasaReal } from '../core/tasa.js';
+import { tasaReal, tasaVisible } from '../core/tasa.js';
+import { palabrasCredito } from '../core/perfil.js';
 import { pintar, iniciales, pausa } from './cuentas.js';
 import { enlaceWhatsApp, textoRecordatorio, fechaDeCobro } from './clientes.js';
 import { abrirFormPrestamo } from './prestamo-form.js';
@@ -28,11 +29,12 @@ const NOMBRE_FRECUENCIA_PLURAL = { diaria: 'Diarios', semanal: 'Semanales', quin
 export function etiquetaEstado(est, p) {
   if (p?.porCompletar && est.estado !== 'perdida' && est.estado !== 'renovado') return etiqueta('Por completar', 'alerta');
   const [texto, tono] = ESTADOS[est.estado] || ['—', 'neutro'];
-  return etiqueta(texto, tono);
+  return etiqueta(est.estado === 'pagado' && (p?.origen === 'venta' || p?.fiado) ? 'Cuenta saldada' : texto, tono);
 }
 
 registrarPantalla('prestamos', { titulo: 'Préstamos', pestaña: 'prestamos', render: renderLista });
-registrarPantalla('prestamo', { titulo: ({ id } = {}) => (store.obtener('prestamos', id)?.origen === 'venta' ? 'Venta a crédito' : 'Préstamo'), pestaña: 'prestamos', atras: 'prestamos', render: renderDetalle });
+const tituloCredito = (p) => (p?.fiado ? 'Fiado' : p?.origen === 'venta' ? palabrasCredito(store.datos()).singular : 'Préstamo');
+registrarPantalla('prestamo', { titulo: ({ id } = {}) => tituloCredito(store.obtener('prestamos', id)), pestaña: 'prestamos', atras: 'prestamos', render: renderDetalle });
 
 // ---------- Lista ----------
 
@@ -94,8 +96,8 @@ function renderLista(cont) {
 }
 
 function subtituloFila(p, est, hoyF) {
-  const partes = [p.origen === 'venta' ? 'Venta a crédito' : '', NOMBRE_FRECUENCIA[p.frecuencia] || ''];
-  if (est.cerrado) partes.push(est.estado === 'pagado' ? 'Pagado' : 'Cerrado');
+  const partes = [p.fiado ? 'Fiado' : p.origen === 'venta' ? palabrasCredito(store.datos()).singular : '', NOMBRE_FRECUENCIA[p.frecuencia] || ''];
+  if (est.cerrado) partes.push(est.estado === 'pagado' ? (p.origen === 'venta' || p.fiado ? 'Cuenta saldada' : 'Pagado') : 'Cerrado');
   else if (est.diasAtraso > 0) partes.push(`${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'} de atraso`);
   else if (est.proximaCuota) partes.push(`Próxima: ${formatoCorto(est.proximaCuota.fecha)} · ${formatoPesos(est.proximaCuota.faltante)}`);
   return partes.filter(Boolean).join(' · ');
@@ -121,13 +123,20 @@ function renderDetalle(cont, { id } = {}) {
   const historial = pagos.slice().sort((a, b) => (b.fecha.localeCompare(a.fecha)) || String(b.createdAt).localeCompare(String(a.createdAt)));
   const cerrado = est.cerrado;
   const cuota = est.aCobrarHoy > 0 ? est.aCobrarHoy : pagoSugerido(p, est);
-  const wa = cli ? enlaceWhatsApp(cli.telefono, textoRecordatorio({ nombre: cli.nombre, cuota, saldo: est.saldo, fecha: fechaDeCobro(est, hoyF), hoy: hoyF })) : null;
+  const wa = cli ? enlaceWhatsApp(cli.telefono, textoRecordatorio({ nombre: cli.nombre, trato: cli.trato, cuota, saldo: est.saldo, fecha: fechaDeCobro(est, hoyF), hoy: hoyF })) : null;
   const viejo = p.renovadoDe ? store.obtener('prestamos', p.renovadoDe) : null;
-  const venta = p.origen === 'venta' ? (d.movInventario || []).find((m) => m.id === p.ventaId) : null;
+  const movsVenta = (d.movInventario || []).filter((m) => !m.deleted && (m.prestamoId === p.id || (p.ventaId && m.id === p.ventaId)));
+  const venta = movsVenta.find((m) => m.id === p.ventaId) || movsVenta[0] || null;
   const producto = venta ? (d.productos || []).find((x) => x.id === venta.productoId) : null;
+  const tv = tasaVisible(p, tasa);
+  const palabras = palabrasCredito(d);
+  const tituloVenta = p.fiado ? 'Fiado' : palabras.singular;
+  const lineasVenta = new Set(movsVenta.map((m) => m.productoId)).size;
+  const avisoVenta = p.fiado ? `Fiado${p.nota ? html` de ${p.nota}` : ''}.`
+    : html`${tituloVenta}${producto ? html` de ${producto.nombre}${lineasVenta > 1 ? ` y ${lineasVenta - 1} más` : ''}` : ''}. ${producto ? html`<a href="#/producto?id=${producto.id}">Ver el producto</a>` : ''}`;
   const nuevo = p.renovadoEn ? store.obtener('prestamos', p.renovadoEn) : null;
   const dato = (rotulo, valor) => html`<div class="p-dato"><div class="texto-3">${rotulo}</div><div class="negrita">${valor}</div></div>`;
-  const esVenta = p.origen === 'venta';
+  const esVenta = p.origen === 'venta' || !!p.fiado;
   const gananciaTexto = est.ganancia == null
     ? 'Sin dato'
     : esVenta && est.ganancia <= 0 ? 'Sin recargo' : `${formatoPesos(est.ganancia)}${calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver }) != null ? ' (' + String(calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver })).replace('.', ',') + ' %)' : ''}`;
@@ -150,7 +159,7 @@ function renderDetalle(cont, { id } = {}) {
         </div>
       </div>
 
-      ${p.origen === 'venta' ? html`<div class="banner banner--info">Venta a crédito${producto ? html` de ${producto.nombre}` : ''}. ${producto ? html`<a href="#/producto?id=${producto.id}">Ver el producto</a>` : ''}</div>` : ''}
+      ${esVenta ? html`<div class="banner banner--info">${avisoVenta}</div>` : ''}
 
       ${p.porCompletar ? html`
         <div class="banner banner--alerta pila pila--chica">
@@ -167,15 +176,18 @@ function renderDetalle(cont, { id } = {}) {
       <div class="tarjeta p-resumen">
         ${dato(esVenta ? 'Precio de contado' : 'Entregado', p.porCompletar && !p.entregado ? 'Sin dato' : formatoPesos(p.entregado || 0))}
         ${dato(esVenta ? 'Total que pagará' : 'Total a devolver', formatoPesos(p.totalDevolver))}
-        ${dato(esVenta ? 'Recargo por vender a crédito' : 'Ganancia', gananciaTexto)}
+        ${tv.corto
+          ? dato(esVenta ? 'Recargo' : 'Ganas', tv.ganancia === null ? 'Sin dato' : tv.ganancia <= 0 ? 'Sin recargo' : (tv.plazoDias === null ? formatoPesos(tv.ganancia) : `${formatoPesos(tv.ganancia)} en ${tv.plazoDias} ${tv.plazoDias === 1 ? 'día' : 'días'}`))
+          : dato(esVenta ? 'Recargo por vender a crédito' : 'Ganancia', gananciaTexto)}
         ${dato('Valor de la cuota', formatoPesos(p.valorCuota))}
         ${dato('Inicio', formatoFecha(p.fechaInicio))}
         ${dato('Cierre estimado', est.fechaCierre ? formatoFecha(est.fechaCierre) : '—')}
-        ${dato('Tasa real mensual', tasa ? formatoPorcentaje(tasa.mensual) : 'No disponible')}
-        ${dato('Tasa efectiva anual', tasa ? formatoPorcentaje(tasa.anual) : 'No disponible')}
+        ${!tv.corto ? dato('Tasa real mensual', tv.mensualTexto || 'No disponible') : ''}
         ${p.arrastre > 0 ? dato('Saldo traído', formatoPesos(p.arrastre)) : ''}
         ${est.vencido > 0 ? dato('Vencido', formatoPesos(est.vencido)) : ''}
       </div>
+
+      ${!tv.corto ? html`<details class="n-detalles"><summary>Más detalles</summary><div class="p-resumen">${dato('Tasa efectiva anual', tv.anualTexto || 'No disponible')}</div></details>` : ''}
 
       ${p.estado === 'perdida' ? html`<div class="banner banner--alerta">Marcado como pérdida el ${formatoFecha(p.fechaEstado)}${p.motivoPerdida ? html`. Motivo: ${p.motivoPerdida}` : ''}.</div>` : ''}
       ${nuevo ? html`<div class="banner banner--info">Renovado el ${formatoFecha(p.fechaEstado)}. <a href="#/prestamo?id=${nuevo.id}">Ver el préstamo nuevo</a></div>` : ''}
@@ -230,7 +242,7 @@ function renderDetalle(cont, { id } = {}) {
       const mensajeBorrar = () => {
         const n = pagos.filter((x) => x.tipo === 'pago').length;
         const cobrado = n ? ' El dinero cobrado sale de las cuentas donde entró.' : '';
-        if (esVenta) return `Se borran la venta a crédito y sus ${n} pagos. Las unidades vuelven al inventario.${cobrado} ¿Continuar?`;
+        if (esVenta) { const u = movsVenta.reduce((t, m) => t + (m.unidades || 0), 0); const vuelven = u ? ` Las ${u} unidades vuelven al inventario.` : ''; return `Se borran ${p.fiado ? 'el fiado' : 'la venta a crédito'} y sus ${n} pagos.${vuelven}${cobrado} ¿Continuar?`; }
         const devuelve = p.cuentaId && p.entregado > 0 && !p.importado ? ` Los ${formatoPesos(p.entregado)} prestados vuelven a ${cuentas.get(p.cuentaId) || 'la cuenta'}.` : '';
         return `Se borran el préstamo y sus ${n} pagos.${devuelve}${cobrado} ¿Continuar?`;
       };
@@ -238,10 +250,10 @@ function renderDetalle(cont, { id } = {}) {
         toast('Este préstamo fue renovado. Borra primero el préstamo nuevo.', { tipo: 'error' });
         return;
       }
-      if (!(await confirmar({ titulo: esVenta ? 'Borrar venta a crédito' : 'Borrar préstamo', mensaje: mensajeBorrar(), aceptar: 'Borrar', peligro: true }))) return;
+      if (!(await confirmar({ titulo: esVenta ? `Borrar ${p.fiado ? 'fiado' : tituloVenta.toLowerCase()}` : 'Borrar préstamo', mensaje: mensajeBorrar(), aceptar: 'Borrar', peligro: true }))) return;
       for (const x of pagos) await store.borrar('pagos', x.id);
       if (viejo) await store.actualizar('prestamos', viejo.id, { estado: 'activo', fechaEstado: null, renovadoEn: null });
-      if (venta) await store.borrar('movInventario', venta.id);
+      for (const m of movsVenta) await store.borrar('movInventario', m.id);
       await store.borrar('prestamos', id);
       await pausa();
       if (esVenta) ir('cliente', { id: p.clienteId }); else ir('prestamos');

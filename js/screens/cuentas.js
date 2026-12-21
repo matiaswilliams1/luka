@@ -98,10 +98,17 @@ export async function asegurarCuenta() {
 registrarPantalla('cuentas', { titulo: 'Cuentas', pestaña: 'cuentas', render: renderCuentas });
 registrarPantalla('cuenta', { titulo: 'Cuenta', pestaña: 'cuentas', atras: 'cuentas', render: renderCuenta });
 
+// El tipo solo sale si dice algo distinto del nombre («Efectivo / Efectivo» no).
+const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+function textoTipo(c) {
+  const t = (TIPOS_CUENTA.find((x) => x.valor === c.tipo) || {}).texto || 'Cuenta';
+  return sinTildes(t) === sinTildes(c.nombre) ? '' : t;
+}
+
 function filaCuenta({ cuenta, saldo }) {
   return fila({
     titulo: cuenta.nombre,
-    subtitulo: (TIPOS_CUENTA.find((t) => t.valor === cuenta.tipo) || {}).texto || 'Cuenta',
+    subtitulo: textoTipo(cuenta),
     derecha: cifra(saldo, { tam: 's' }),
     ruta: `cuenta?id=${cuenta.id}`,
     avatar: emojiCuenta(cuenta.tipo),
@@ -147,7 +154,7 @@ function renderCuenta(cont, { id } = {}) {
     <div class="pila pila--grande">
       <div class="tarjeta">
         <div class="hilera hilera--entre">
-          <span class="texto-2">${(TIPOS_CUENTA.find((t) => t.valor === c.tipo) || {}).texto || 'Cuenta'}</span>
+          <span class="texto-2">${textoTipo(c)}</span>
           ${c.archivada ? etiqueta('Archivada', 'neutro') : ''}
         </div>
         <h2>${c.nombre}</h2>

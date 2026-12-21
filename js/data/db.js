@@ -3,16 +3,27 @@ export function nombreBase(perfil) {
   return perfil === 'local' ? 'luka-local' : 'luka-g-' + String(perfil).replace(/^g:/, '').toLowerCase();
 }
 
+const ESPERA_MS = 8000;
+
 export function abrir(perfil) {
   return new Promise((ok, mal) => {
+    let cerrado = false;
+    const bloqueada = (m) => { if (cerrado) return; cerrado = true; clearTimeout(reloj); const e = new Error(m); e.name = 'LukaBloqueada'; mal(e); };
+    const reloj = setTimeout(() => bloqueada('El almacenamiento no respondió: ¿está abierta en otra pestaña?'), ESPERA_MS);
     const r = indexedDB.open(nombreBase(perfil), 1);
     r.onupgradeneeded = () => {
       r.result.createObjectStore('kv');
       r.result.createObjectStore('fotos');
     };
-    r.onsuccess = () => ok(r.result);
-    r.onerror = () => mal(r.error || new Error('No se pudo abrir el almacenamiento del celular o computador'));
-    r.onblocked = () => mal(new Error('El almacenamiento está bloqueado por otra pestaña'));
+    r.onsuccess = () => {
+      const db = r.result;
+      if (cerrado) { db.close(); return; } // llegó tarde: ya avisamos
+      cerrado = true; clearTimeout(reloj);
+      db.onversionchange = () => db.close();
+      ok(db);
+    };
+    r.onerror = () => { if (cerrado) return; cerrado = true; clearTimeout(reloj); mal(r.error || new Error('No se pudo abrir el almacenamiento del celular o computador')); };
+    r.onblocked = () => bloqueada('El almacenamiento está bloqueado por otra pestaña');
   });
 }
 

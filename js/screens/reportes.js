@@ -1,19 +1,27 @@
 // Luka$ — pantalla Reportes (pieza E): en qué se va la plata, ingresos vs gastos, qué negocio deja más y patrimonio.
 import * as store from '../data/store.js';
-import { html, montar, delegar, cifra } from '../ui/ui.js';
+import { html, montar, delegar, cifra, toast } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { hoy, MESES_CORTOS, sumarMeses } from '../core/fechas.js';
-import { PERIODOS, periodo, filtrar, porNegocio, balance, balancePorMes } from '../core/reportes.js';
+import { PERIODOS, periodo, filtrar, balance, balancePorMes, gananciaNegocios, filasExportar, csvMovimientos } from '../core/reportes.js';
+import { usaNegocios } from '../core/perfil.js';
+import { descargarArchivo } from '../ui/recordatorios.js';
 import { flujosCaja, patrimonioNeto } from '../core/capital.js';
 import { formatoPesos } from '../core/dinero.js';
 import { consejosBase } from '../core/consejos.js';
-import { barrasHorizontales, barrasPareadas, linea } from '../ui/graficas.js';
+import { barrasHorizontales, barrasMeses, linea } from '../ui/graficas.js';
 import { ayuda } from '../ui/ayuda.js';
 import * as registro from '../modulos/registro.js';
 
 // Filtros que se conservan mientras la app está abierta (la pantalla se repinta cuando llegan datos).
 const filtro = { periodo: 'este-mes', negocioId: '' };
 const escuchas = new WeakMap();
+
+const MESES_LARGOS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const mesLargo = (aaaamm) => `${MESES_LARGOS[Number(aaaamm.slice(5, 7)) - 1]} ${aaaamm.slice(0, 4)}`;
+const verbo = (n) => (n > 0 ? 'subieron' : n < 0 ? 'bajaron' : 'quedaron igual');
+// Si una sección falla, las demás se pintan.
+const seguro = (nombre, f) => { try { return f(); } catch (e) { console.error(`Reportes · ${nombre}:`, e?.message); return ''; } };
 
 const etiquetaMes = (aaaamm) => `${MESES_CORTOS[Number(aaaamm.slice(5, 7)) - 1]}${aaaamm.slice(2, 4) !== hoy().slice(2, 4) ? ` ${aaaamm.slice(2, 4)}` : ''}`;
 
@@ -45,13 +53,46 @@ export function tarjetaConsejo(c, { clase = '' } = {}) {
     : html`<div class="di-consejo di-consejo--${c.tono} ${clase}">${cuerpo}</div>`;
 }
 
+const SALIDAS = [['gastos', 'En gastos'], ['mercancia', 'Compras de mercancía'], ['prestaste', 'Préstamos que entregaste'], ['tarjetas', 'Pagos de tarjeta'], ['deudas', 'Pagos de deudas'], ['otros', 'Otros']];
+
+// «Tu plata este mes»: Entró, Salió con sus líneas y cuánto cambiaron tus cuentas. También la usa el Resumen semanal.
+export function bloquePlata(bal, { desdeEntro = [] } = {}) {
+  const sP = bal.salioPor;
+  return html`
+    <div class="di-plata">
+      <div class="di-linea di-linea--grande"><span>Entró ${ayuda('entro')}</span><strong>${formatoPesos(bal.entroTodo)}</strong></div>
+      ${desdeEntro.some(([, v]) => v > 0) ? html`<details class="di-plegable"><summary>De dónde entró</summary>${lineas(desdeEntro)}</details>` : ''}
+      <div class="di-linea di-linea--grande"><span>Salió ${ayuda('salio')}</span><strong>${formatoPesos(bal.salioTodo)}</strong></div>
+      <div class="di-sublineas">${lineas(SALIDAS.map(([k, t]) => [t, sP[k]]))}</div>
+      <div class="di-neto"><span class="texto-2">${bal.cambio > 0 ? 'Tus cuentas subieron' : bal.cambio < 0 ? 'Tus cuentas bajaron' : 'Tus cuentas quedaron igual'} ${ayuda('cuentas-cambio')}</span>${bal.cambio === 0 ? '' : html`<span class="di-cambio ${bal.cambio > 0 ? 'di-cambio--sube' : 'di-cambio--baja'}">${formatoPesos(Math.abs(bal.cambio))}</span>`}</div>
+    </div>`;
+}
+
+// «Ganancia por negocio»: una línea de cuentas por negocio. Sin filas, no hay nada.
+export function bloqueGanancia(filas) {
+  return (filas || []).map((g) => {
+    const pierde = g.teDejo < 0;
+    return html`<section class="tarjeta pila pila--chica di-ganancia" aria-label="Ganancia de ${g.nombre}">
+      <h3 class="tarjeta__titulo">${g.nombre}</h3>
+      <div class="di-linea"><span>${g.conVentas ? 'Vendiste' : 'Facturaste'}</span><strong>${formatoPesos(g.vendiste)}</strong></div>
+      ${g.costo > 0 ? html`<div class="di-linea"><span class="texto-2">− Costo de lo vendido</span><strong>${formatoPesos(g.costo)}</strong></div>` : ''}
+      ${g.negocioId === 'neg-personal' ? '' : html`<div class="di-linea"><span class="texto-2">− Gastos del negocio</span><strong>${formatoPesos(g.gastos)}</strong></div>`}
+      <div class="di-linea di-linea--total ${pierde ? 'di-cambio--baja' : 'di-cambio--sube'}"><span>${pierde ? '= Perdiste' : '= Te dejó'}</span><strong>${formatoPesos(Math.abs(g.teDejo))}${g.porcentaje === null ? '' : ` (${g.porcentaje} %)`}</strong></div>
+      ${g.fiadoSinCosto > 0 ? html`<p class="texto-2 di-nota di-gris">Fiado sin detalle de producto: ${formatoPesos(g.fiadoSinCosto)} (sin costo anotado, no cuenta en la ganancia)</p>` : ''}
+      ${g.sinCobrar > 0 ? html`<p class="texto-2 di-nota di-gris">De esto, facturado sin cobrar: ${formatoPesos(g.sinCobrar)}</p>` : ''}
+    </section>`;
+  });
+}
+
 function pintarReportes(cont) {
   const d = store.datos();
   const hoyF = hoy();
   const per = periodo(filtro.periodo, hoyF);
   const activos = registro.activos(d);
   const negocios = d.negocios.filter((n) => !n.deleted);
-  if (filtro.negocioId && !negocios.some((n) => n.id === filtro.negocioId)) filtro.negocioId = '';
+  let conNegocios = true;
+  try { conNegocios = !!usaNegocios(d); } catch (e) { console.error('usaNegocios', e?.message); }
+  if (!conNegocios || (filtro.negocioId && !negocios.some((n) => n.id === filtro.negocioId))) filtro.negocioId = '';
 
   // Para la gráfica por mes de un solo mes se muestran los últimos 6 meses.
   const largo = filtro.periodo === 'este-mes' || filtro.periodo === 'mes-pasado';
@@ -63,91 +104,103 @@ function pintarReportes(cont) {
     .filter((f) => !filtro.negocioId || f.negocioId === filtro.negocioId);
   const flujosPer = flujosTodos.filter((f) => f.fecha >= per.desde);
   const bal = balance({ flujos: flujosPer, transacciones: enPeriodo });
-  const sP = bal.salioPor, eP = bal.entroPor;
-  const nombreNegocio = new Map(negocios.map((n) => [n.id, n.nombre]));
+  const eP = bal.entroPor;
 
-  const filasNeg = porNegocio(filtrar(todas, { desde: per.desde, hasta: per.hasta }).filter((t) => t.origen !== 'comprasTarjeta'))
-    .map((f) => ({ etiqueta: nombreNegocio.get(f.negocioId) || 'Sin negocio', valor: f.neto }));
-  const meses = balancePorMes({ flujos: flujosTodos, transacciones: delNegocio, desde: desdeMes, hasta: per.hasta }).map((m) => ({ etiqueta: etiquetaMes(m.mes), a: m.entro, b: m.salio }));
-  // El mes en curso es el patrimonio de hoy (la misma cifra de Inicio); los pasados, la foto guardada.
-  const mesHoy = hoyF.slice(0, 7);
-  let vivo = null;
-  try { vivo = patrimonioNeto(d, hoyF, registro.aportesPatrimonio(d, hoyF)).neto; } catch (e) { console.error('Patrimonio vivo:', e?.message); }
-  const hist = (d.historial || []).filter((h) => !h.deleted && h.id !== mesHoy).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(vivo === null ? -12 : -11)
-    .map((h) => ({ etiqueta: etiquetaMes(h.id), valor: h.patrimonio }));
-  if (vivo !== null) hist.push({ etiqueta: etiquetaMes(mesHoy), valor: vivo });
-  const ingresosCat = bal.ingresosPorCategoria.map((f) => {
-    const c = (d.categorias || []).find((x) => x.id === f.categoriaId);
-    return [c ? `${c.emoji} ${c.nombre}` : 'Otros ingresos', f.valor];
-  });
-  const sobranteIng = eP.ingresos - bal.ingresosPorCategoria.reduce((s, f) => s + f.valor, 0);
-  if (sobranteIng > 0) ingresosCat.push(['Otros ingresos', sobranteIng]);
-  const avisos = alertas(d, hoyF, activos);
-  const gastosHormiga = enPeriodo.some((t) => t.tipo === 'gasto' && t.valor <= 15000);
+  const secPlata = () => {
+    const ingresosCat = bal.ingresosPorCategoria.map((f) => {
+      const c = (d.categorias || []).find((x) => x.id === f.categoriaId);
+      return [c ? `${c.emoji} ${c.nombre}` : 'Otros ingresos', f.valor];
+    });
+    const sobranteIng = eP.ingresos - bal.ingresosPorCategoria.reduce((s, f) => s + f.valor, 0);
+    if (sobranteIng > 0) ingresosCat.push(['Otros ingresos', sobranteIng]);
+    const desdeEntro = [...ingresosCat, ['Cobros de préstamos y ventas a crédito', eP.cobros], ['Ventas de contado', eP.ventas], ['Servicios cobrados', eP.servicios], ['Comisiones', eP.comisiones], ['Otros', eP.otros], ['Te prestaron', eP.teprestaron]];
+    return html`<section class="tarjeta pila pila--chica" aria-label="Tu plata">
+      <h3 class="tarjeta__titulo">${filtro.periodo === 'este-mes' ? 'Tu plata este mes' : `Tu plata · ${per.etiqueta}`}</h3>
+      ${bloquePlata(bal, { desdeEntro })}
+    </section>
+    ${bal.comprasTarjeta > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">Compras con tarjeta (se pagan después) ${ayuda('compras-tarjeta')}</h3>
+      <div class="di-linea"><span class="texto-2">Total del periodo</span><strong>${formatoPesos(bal.comprasTarjeta)}</strong></div>
+      <p class="texto-3 di-nota">Todavía no salen de tus cuentas: salen cuando pagas la tarjeta.</p>
+    </section>` : ''}`;
+  };
+  const secGanancia = () => bloqueGanancia(gananciaNegocios({ datos: d, transacciones: todas, desde: per.desde, hasta: per.hasta, hoy: hoyF, negocioId: filtro.negocioId || null }));
+  const secAlertas = () => {
+    const avisos = alertas(d, hoyF, activos);
+    return avisos.length ? html`<section class="pila pila--chica" aria-label="Alertas">
+      <div class="seccion-titulo">Alertas y consejos</div>
+      ${avisos.map((c) => tarjetaConsejo(c))}
+    </section>` : '';
+  };
+  const secCategorias = () => {
+    const gastosHormiga = enPeriodo.some((t) => t.tipo === 'gasto' && t.valor <= 15000);
+    return html`<section class="tarjeta">
+      <h3 class="tarjeta__titulo">¿En qué se va la plata? ${gastosHormiga ? ayuda('gasto-hormiga') : ''}</h3>
+      ${barrasHorizontales(filasCategorias(bal.porCategoria.gasto, d.categorias))}
+    </section>`;
+  };
+  const secMeses = () => {
+    const meses = balancePorMes({ flujos: flujosTodos, transacciones: delNegocio, desde: desdeMes, hasta: per.hasta })
+      .map((m) => ({ clave: m.mes, nombre: etiquetaMes(m.mes), largo: mesLargo(m.mes), entro: m.entro, salio: m.salio }));
+    return html`<section class="tarjeta">
+      <h3 class="tarjeta__titulo">Entró y salió por mes</h3>
+      ${barrasMeses(meses)}
+      <p class="gr-detalle" data-gr-detalle aria-live="polite">Toca un mes para ver el detalle.</p>
+    </section>`;
+  };
+  const secPatrimonio = () => {
+    // El mes en curso es el patrimonio de hoy (la misma cifra de Inicio); los pasados, la foto guardada.
+    const mesHoy = hoyF.slice(0, 7);
+    let vivo = null;
+    try { vivo = patrimonioNeto(d, hoyF, registro.aportesPatrimonio(d, hoyF)).neto; } catch (e) { console.error('Patrimonio vivo:', e?.message); }
+    const hist = (d.historial || []).filter((h) => !h.deleted && h.id !== mesHoy).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(vivo === null ? -12 : -11)
+      .map((h) => ({ etiqueta: etiquetaMes(h.id), valor: h.patrimonio }));
+    if (vivo !== null) hist.push({ etiqueta: etiquetaMes(mesHoy), valor: vivo });
+    return html`<section class="tarjeta">
+      <h3 class="tarjeta__titulo">Patrimonio mes a mes ${ayuda('patrimonio')}</h3>
+      ${linea(hist)}
+      <p class="texto-3 di-nota">El mes en curso es tu patrimonio de hoy; los meses pasados, la foto que se guardó ese mes.</p>
+      ${(d.deudas || []).some((x) => !x.deleted && x.estado !== 'cerrada' && x.tasaMensual !== 0) ? html`<p class="texto-3 di-nota">Desde diciembre de 2026 las deudas se cuentan sin los intereses que aún no se causan; por eso este mes puede verse un salto.</p>` : ''}
+    </section>`;
+  };
 
   montar(cont, html`
     <div class="pantalla pila di-reportes">
       <div class="chips" role="group" aria-label="Periodo">
         ${PERIODOS.map((p) => html`<button type="button" class="chip ${p.clave === filtro.periodo ? 'chip--activo' : ''}" data-periodo="${p.clave}" aria-pressed="${p.clave === filtro.periodo ? 'true' : 'false'}">${p.texto}</button>`)}
       </div>
-      <label class="campo di-negocio">
+      ${conNegocios ? html`<label class="campo di-negocio">
         <span class="campo__etiqueta">Negocio ${ayuda('negocio')}</span>
         <select class="campo__control" data-negocio aria-label="Filtrar por negocio">
           <option value="">Todos los negocios</option>
           ${negocios.map((n) => html`<option value="${n.id}" ${n.id === filtro.negocioId ? 'selected' : ''}>${n.nombre}</option>`)}
         </select>
-      </label>
-
-      <section class="tarjeta di-totales" aria-label="Totales de ${per.etiqueta}">
-        <div class="seccion-titulo">${per.etiqueta}</div>
-        <div class="rejilla-2">
-          <div><div class="texto-2">Entró ${ayuda('entro')}</div>${cifra(bal.entroTodo, { tam: 'm' })}</div>
-          <div><div class="texto-2">Salió ${ayuda('salio')}</div>${cifra(bal.salioTodo, { tam: 'm' })}</div>
-        </div>
-        <div class="di-neto"><span class="texto-2">${bal.cambio > 0 ? 'Tus cuentas subieron' : bal.cambio < 0 ? 'Tus cuentas bajaron' : 'Tus cuentas quedaron igual'} ${ayuda('cuentas-cambio')}</span>${bal.cambio === 0 ? '' : cifra(bal.cambio, { tam: 'l', signo: true })}</div>
-      </section>
-
-      ${bal.entroTodo > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">De dónde entró</h3>
-        ${lineas([...ingresosCat, ['Cobros de préstamos y ventas a crédito', eP.cobros], ['Ventas de contado', eP.ventas], ['Servicios cobrados', eP.servicios], ['Comisiones', eP.comisiones], ['Otros', eP.otros], ['Te prestaron', eP.teprestaron]])}
-      </section>` : ''}
-
-      ${bal.salioTodo > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">En qué se fue</h3>
-        ${lineas([['Gastos', sP.gastos], ['Mercancía para vender', sP.mercancia], ['Plata que prestaste', sP.prestaste], ['Pagos de deudas', sP.deudas], ['Pagos de tarjeta', sP.tarjetas], ['Otros', sP.otros]])}
-      </section>` : ''}
-
-      ${bal.comprasTarjeta > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">Compras con tarjeta (se pagan después) ${ayuda('compras-tarjeta')}</h3>
-        <div class="di-linea"><span class="texto-2">Total del periodo</span><strong>${formatoPesos(bal.comprasTarjeta)}</strong></div>
-        <p class="texto-3 di-nota">Todavía no salen de tus cuentas: salen cuando pagas la tarjeta.</p>
-      </section>` : ''}
-
-      ${avisos.length ? html`<section class="pila pila--chica" aria-label="Alertas">
-        <div class="seccion-titulo">Alertas y consejos</div>
-        ${avisos.map((c) => tarjetaConsejo(c))}
-      </section>` : ''}
-
-      <section class="tarjeta">
-        <h3 class="tarjeta__titulo">¿En qué se va la plata? ${gastosHormiga ? ayuda('gasto-hormiga') : ''}</h3>
-        ${barrasHorizontales(filasCategorias(bal.porCategoria.gasto, d.categorias))}
-      </section>
-
-      <section class="tarjeta">
-        <h3 class="tarjeta__titulo">Entró y salió por mes</h3>
-        ${barrasPareadas(meses, { nombres: ['Entró', 'Salió'] })}
-      </section>
-
-      <section class="tarjeta">
-        <h3 class="tarjeta__titulo">Ganancia de tus negocios: lo ganado ${ayuda('ganado-negocios')}</h3>
-        ${barrasHorizontales(filasNeg)}
-        <p class="texto-3 di-nota">Cuenta lo que vendiste o cobraste por servicios aunque no te hayan pagado todavía. Lo que de verdad llegó a tus cuentas está arriba, en «Entró».</p>
-      </section>
-
-      <section class="tarjeta">
-        <h3 class="tarjeta__titulo">Patrimonio mes a mes ${ayuda('patrimonio')}</h3>
-        ${linea(hist)}
-        <p class="texto-3 di-nota">El mes en curso es tu patrimonio de hoy; los meses pasados, la foto que se guardó ese mes.</p>
-        ${(d.deudas || []).some((x) => !x.deleted && x.estado !== 'cerrada' && x.tasaMensual !== 0) ? html`<p class="texto-3 di-nota">Desde diciembre de 2026 las deudas se cuentan sin los intereses que aún no se causan; por eso este mes puede verse un salto.</p>` : ''}
-      </section>
+      </label>` : ''}
+      ${seguro('plata', secPlata)}
+      ${seguro('ganancia', secGanancia)}
+      ${seguro('alertas', secAlertas)}
+      ${seguro('categorias', secCategorias)}
+      ${seguro('meses', secMeses)}
+      ${seguro('patrimonio', secPatrimonio)}
+      <button type="button" class="btn btn--secundario btn--bloque" data-exportar>Exportar a Excel</button>
     </div>`);
+}
+
+function exportar() {
+  try {
+    const per = periodo(filtro.periodo, hoy());
+    const filas = filasExportar({ datos: store.datos(), desde: per.desde, hasta: per.hasta, negocioId: filtro.negocioId || null });
+    if (!filas.length) { toast('No hay movimientos en este periodo'); return; }
+    const mes = filtro.periodo === 'este-mes' || filtro.periodo === 'mes-pasado';
+    descargarArchivo(`luka-movimientos-${mes ? per.desde.slice(0, 7) : `${per.desde}-a-${per.hasta}`}.csv`, csvMovimientos(filas), 'text/csv;charset=utf-8');
+    toast('Listo: ábrelo con Excel o Google Sheets', { tipo: 'ok' });
+  } catch (e) { console.error('Exportar:', e?.message); toast('No se pudo crear el archivo. Intenta de nuevo', { tipo: 'error' }); }
+}
+
+function mostrarDetalleMes(cont, el) {
+  const caja = cont.querySelector('[data-gr-detalle]');
+  if (!caja) return;
+  const e = Number(el.dataset.entro) || 0, sl = Number(el.dataset.salio) || 0;
+  caja.textContent = `${mesLargo(el.dataset.grMes)}: entró ${formatoPesos(e)} · salió ${formatoPesos(sl)} · tus cuentas ${verbo(e - sl)}${e === sl ? '' : ` ${formatoPesos(Math.abs(e - sl))}`}`;
 }
 
 registrarPantalla('reportes', {
@@ -155,10 +208,15 @@ registrarPantalla('reportes', {
   atras: 'inicio',
   render: async (cont) => {
     escuchas.get(cont)?.();
-    pintarReportes(cont);
-    const q1 = delegar(cont, 'click', '[data-periodo]', (ev, el) => { filtro.periodo = el.dataset.periodo; pintarReportes(cont); });
-    const q2 = delegar(cont, 'change', '[data-negocio]', (ev, el) => { filtro.negocioId = el.value; pintarReportes(cont); });
-    escuchas.set(cont, () => { q1(); q2(); });
+    try { pintarReportes(cont); } catch (e) { console.error('Reportes:', e?.message); montar(cont, html`<div class="tarjeta"><p class="texto-2 centro">No pudimos armar los reportes. Tus datos están a salvo.</p></div>`); }
+    const q = [
+      delegar(cont, 'click', '[data-periodo]', (ev, el) => { filtro.periodo = el.dataset.periodo; pintarReportes(cont); }),
+      delegar(cont, 'change', '[data-negocio]', (ev, el) => { filtro.negocioId = el.value; pintarReportes(cont); }),
+      delegar(cont, 'click', '[data-gr-mes]', (ev, el) => mostrarDetalleMes(cont, el)),
+      delegar(cont, 'keydown', '[data-gr-mes]', (ev, el) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); mostrarDetalleMes(cont, el); } }),
+      delegar(cont, 'click', '[data-exportar]', exportar),
+    ];
+    escuchas.set(cont, () => q.forEach((x) => x()));
     return () => { escuchas.get(cont)?.(); escuchas.delete(cont); };
   },
 });

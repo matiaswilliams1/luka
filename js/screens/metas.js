@@ -5,7 +5,7 @@ import * as store from '../data/store.js';
 import { hoy, formatoFecha, formatoCorto } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
 import { saldoCuenta } from '../core/capital.js';
-import { progresoMeta, validarMeta, validarAporte, cambioEstadoMeta, excesoAporte } from '../core/metas.js';
+import { progresoMeta, validarMeta, validarAporte, cambioEstadoMeta, excesoAporte, sumaAportes } from '../core/metas.js';
 import { ayuda } from '../ui/ayuda.js';
 import { celebrarLogro } from './logros.js';
 
@@ -49,6 +49,7 @@ function tarjetaMeta(m, d, h) {
         <div class="mo-meta__titulo">${m.nombre}</div>
         ${m.destacada && m.estado === 'activa' ? etiqueta('En inicio', 'luka') : ''}
         ${m.estado === 'cumplida' ? etiqueta('Cumplida ✓', 'ok') : ''}
+        ${m.apartar ? etiqueta('Apartada', 'luka') : ''}
       </div>
       ${barraMeta(p)}
       <div class="mo-meta__cifras"><span>${formatoPesos(p.ahorrado)}</span><span class="texto-2">de ${formatoPesos(m.objetivo)}</span></div>
@@ -110,12 +111,14 @@ registrarPantalla('meta', {
           <div class="desglose"><span>Cómo ahorras</span><span>${cuenta ? `Con el saldo de ${cuenta.nombre}` : 'Con aportes que tú anotas'}</span></div>
           ${m.cuentaId ? html`<p class="texto-2">${cuenta ? `Esta meta avanza sola con el saldo de ${cuenta.nombre}: no hace falta anotar aportes.` : 'Esta meta avanza con el saldo de una cuenta que ya no está.'}</p>` : ''}
           <div class="desglose"><span>Te falta</span><strong>${formatoPesos(p.falta)}</strong></div>
+          ${m.apartar ? html`<div class="desglose"><span>${etiqueta('Apartada', 'luka')} Apartado: ${formatoPesos(Math.max(0, sumaAportes(m, d.aportesMeta)))}</span><span class="texto-2">(se resta de lo libre)</span></div>` : ''}
         </section>
         <div class="hilera hilera--envolver">
           ${m.estado === 'activa' && !m.cuentaId ? boton('Aportar', { icono: 'mas', attrs: { 'data-accion': 'aportar' } }) : ''}
           ${m.estado === 'activa' && !m.destacada ? boton('Mostrar en inicio', { variante: 'secundario', attrs: { 'data-accion': 'destacar' } }) : ''}
           ${boton('Editar', { variante: 'secundario', icono: 'editar', attrs: { 'data-accion': 'editar' } })}
           ${m.estado === 'activa' ? boton('Archivar', { variante: 'texto', attrs: { 'data-accion': 'archivar' } }) : ''}
+          ${m.estado === 'cumplida' && m.apartar ? boton('Ya usé esta plata', { variante: 'secundario', attrs: { 'data-accion': 'archivar' } }) : ''}
           ${m.estado === 'archivada' ? boton('Reactivar', { variante: 'texto', attrs: { 'data-accion': 'reactivar' } }) : ''}
           ${boton('Borrar', { variante: 'texto', attrs: { 'data-accion': 'borrar' } })}
         </div>
@@ -181,6 +184,8 @@ export function abrirFormMeta({ id = null } = {}) {
           ${selector({ nombre: 'cuentaId', etiqueta: '¿Dónde la guardas?', valor: m?.cuentaId || '', opciones: [{ valor: '', texto: 'Anotaré aportes a mano' }, ...cuentas.map((c) => ({ valor: c.id, texto: `Todo el saldo de ${c.nombre}` }))] })}
           <p class="campo__ayuda">Si eliges una cuenta, la meta avanza sola con el saldo de esa cuenta.</p>
           <label class="mo-check"><input type="checkbox" name="destacada"${m ? (m.destacada ? ' checked' : '') : ' checked'}><span>Mostrar esta meta en el inicio</span></label>
+          <label class="mo-check"><input type="checkbox" name="apartar"${m?.apartar ? ' checked' : ''}><span>Apartar de verdad</span></label>
+          <p class="campo__ayuda">Luka$ resta lo ahorrado de lo que tienes libre. La plata no se mueve de tu cuenta.</p>
           <div class="hoja__pie">${boton('Cancelar', { variante: 'secundario', attrs: { 'data-cerrar': true } })}${boton('Guardar', { tipo: 'submit' })}</div>
         </form>`,
       alAbrir: (el, cerrar) => {
@@ -192,6 +197,7 @@ export function abrirFormMeta({ id = null } = {}) {
             nombre: (v.nombre || '').trim(), emoji: (v.emoji || '').trim() || '🎯', objetivo: v.objetivo,
             fechaObjetivo: v.fechaObjetivo || null, cuentaId: v.cuentaId || null, destacada: !!v.destacada,
           };
+          if (v.apartar || (m && m.apartar !== undefined)) campos.apartar = !!v.apartar;
           const r = validarMeta(campos);
           if (!r.ok) { mostrarErrores(form, r.errores); return; }
           try {

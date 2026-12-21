@@ -56,3 +56,8 @@
 @media (prefers-reduced-motion: reduce) {
   .dt-cupo__uso, .dt-chip { transition: none; }
 }
+
+/* Plan de deudas: nombres completos (bajan de línea) y «Más detalles» */
+.dt-detalles > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: var(--t-xs); color: var(--texto-2); }
+.fila__titulo, .fila__sub, .dt-titulo { overflow-wrap: break-word; white-space: normal; }
+[data-plan] p { margin: 0; }

@@ -1,5 +1,6 @@
 // Comisiones: lo que gano por referir o intermediar; por cobrar y cobradas.
 import * as store from '../data/store.js';
+import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import {
   html, $, toast, confirmar, celebrar, boton, cifra, etiqueta, fila, listaVacia,
   campoTexto, campoDinero, campoFecha, selector, segmentado,
@@ -112,7 +113,7 @@ export async function abrirFormComision({ id = null } = {}) {
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor de la comisión', valor: c?.valor || null, requerido: true })}
         <div class="rejilla-2">
           ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha en que la ganaste', valor: c?.fecha || hoyF, requerido: true })}
-          ${selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: c?.negocioId || negocioIni(d), opciones: d.negocios.map((n) => ({ valor: n.id, texto: n.nombre })) })}
+          ${mostrarNegocio(d, c) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: c?.negocioId || negocioIni(d), opciones: d.negocios.map((n) => ({ valor: n.id, texto: n.nombre })) }) : ''}
         </div>
         ${segmentado({ nombre: 'estado', etiqueta: '¿Ya te pagaron?', valor: c?.estado || 'por-cobrar', opciones: [{ valor: 'por-cobrar', texto: '⏳ Por cobrar' }, { valor: 'cobrada', texto: '✅ Ya me pagaron' }] })}
         <div class="ng-plan" data-solo-estado="por-cobrar">
@@ -160,7 +161,7 @@ export async function abrirFormComision({ id = null } = {}) {
         descripcion: String(v.descripcion || '').trim(), deQuien: v.deQuien || '',
         clienteId: v.clienteId && v.clienteId !== '__nuevo' ? v.clienteId : null,
         base: v.modo === 'porcentaje' && Number.isInteger(v.base) ? v.base : null, porcentaje,
-        valor: Number.isInteger(v.valor) ? v.valor : 0, fecha: v.fecha, negocioId: v.negocioId || 'neg-personal',
+        valor: Number.isInteger(v.valor) ? v.valor : 0, fecha: v.fecha, negocioId: negocioAlGuardar(v.negocioId, c, negocioIni(d)),
         estado: est,
         fechaVence: est === 'por-cobrar' ? (v.fechaVence || null) : null,
         fechaCobro: est === 'cobrada' ? v.fechaCobro : null,

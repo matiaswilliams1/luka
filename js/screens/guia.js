@@ -8,6 +8,7 @@ import { saldoCuenta } from '../core/capital.js';
 import { revisarPesos } from '../core/dinero.js';
 import { hoy } from '../core/fechas.js';
 import { normalizarNombre } from '../core/nota.js';
+import { PERFILES_GUIA, categoriasACrear, perfilDeGuia, usaNegocios } from '../core/perfil.js';
 import { normalizarRecurrente, validarRecurrente, fechaEsteMes } from '../core/recurrentes.js';
 
 const OPCIONES = [
@@ -35,7 +36,8 @@ const FIJOS = [
   { emoji: '🛡️', nombre: 'Seguridad social', categoriaId: 'cat-seguridad-social' },
 ];
 
-const PASOS = 6; // 0 bienvenida · 1 qué haces · 2 cuentas · 3 negocios · 4 fijos · 5 listo
+const PASOS_TOTAL = 6;
+const PASOS = PASOS_TOTAL; // 0 bienvenida · 1 qué haces · 2 cuentas · 3 negocios · 4 fijos · 5 listo
 const TIPOS = [['efectivo', 'Efectivo'], ['nequi', 'Nequi'], ['nubank', 'Nubank'], ['banco', 'Banco'], ['inversion', 'Inversión'], ['otra', 'Otra']];
 
 // Primera fecha ≥ hoy que cae en ese día del mes (si el mes no tiene ese día, se pasa al siguiente: así la serie no se corre).
@@ -58,9 +60,10 @@ function estadoInicial() {
   const d = store.datos();
   const existentes = d.cuentas.filter((c) => !c.archivada);
   const mods = modulosEfectivos(d.ajustes, d);
-  return {
+  const est = {
     paso: 0,
     mods: new Set(mods),
+    perfiles: new Set(d.ajustes?.perfil && PERFILES_GUIA.some((p) => p.id === d.ajustes.perfil) ? [d.ajustes.perfil] : []),
     existentes,
     cuentas: SUGERIDAS.map((s, i) => ({
       key: `n${i}`, nombre: '', porDefecto: s.nombre, tipo: s.tipo, emoji: s.emoji, activa: s.tipo === 'efectivo', saldo: null,
@@ -73,6 +76,27 @@ function estadoInicial() {
     cuentaFijos: '',
     guardando: false,
   };
+  sincronizarFijosPerfil(est);
+  return est;
+}
+
+// «Tus negocios» no tiene sentido sin actividad de negocio ni negocios ya creados.
+const saltaNegocios = (est) => !['compraventa', 'servicios', 'comisiones', 'prestamos'].some((m) => est.mods.has(m)) && !usaNegocios(store.datos());
+const totalPasos = (est) => (saltaNegocios(est) ? PASOS - 1 : PASOS);
+const numeroPaso = (est) => (saltaNegocios(est) && est.paso > 3 ? est.paso : est.paso + 1);
+
+// Los fijos de cada perfil marcado (ej. cuota del carro) se suman a la lista, apagados como los demás.
+function sincronizarFijosPerfil(est) {
+  const d = store.datos();
+  est.fijos = est.fijos.filter((f) => !f.deperfil || (est.perfiles.has(f.deperfil) || f.activo));
+  for (const p of PERFILES_GUIA) {
+    if (!est.perfiles.has(p.id)) continue;
+    p.fijos.forEach((f, i) => {
+      const key = `fp-${p.id}-${i}`;
+      if (est.fijos.some((x) => x.key === key)) return;
+      est.fijos.push({ ...f, key, tipo: 'gasto', activo: false, valor: null, dia: null, fijo: true, recId: null, deperfil: p.id, ya: (d.recurrentes || []).some((r) => mismoRec(r, 'gasto', f.nombre)) });
+    });
+  }
 }
 
 const nombreNegocio = (est, id, porDefecto) => (est.nombresNegocio[id] || '').trim() || store.obtener('negocios', id)?.nombre || porDefecto;
@@ -109,6 +133,14 @@ function pasoQueHaces(est) {
     <div class="n-guia__opciones">
       ${OPCIONES.map((o) => html`
         <button type="button" class="n-chip-grande ${est.mods.has(o.id) ? 'n-chip-grande--on' : ''}" aria-pressed="${est.mods.has(o.id) ? 'true' : 'false'}" data-accion="toggle-modulo" data-id="${o.id}">
+          <span class="n-chip-grande__emoji" aria-hidden="true">${o.emoji}</span>
+          <span class="n-chip-grande__texto">${o.texto}${o.sub ? html`<small>${o.sub}</small>` : ''}</span>
+        </button>`)}
+    </div>
+    <div class="n-guia__subtitulo">¿Y en tu día a día?</div>
+    <div class="n-guia__opciones">
+      ${PERFILES_GUIA.map((o) => html`
+        <button type="button" class="n-chip-grande ${est.perfiles.has(o.id) ? 'n-chip-grande--on' : ''}" aria-pressed="${est.perfiles.has(o.id) ? 'true' : 'false'}" data-accion="toggle-perfil" data-id="${o.id}">
           <span class="n-chip-grande__emoji" aria-hidden="true">${o.emoji}</span>
           <span class="n-chip-grande__texto">${o.texto}${o.sub ? html`<small>${o.sub}</small>` : ''}</span>
         </button>`)}
@@ -293,8 +325,13 @@ async function terminar(est) {
     if (store.datos().recurrentes.some((r) => mismoRec(r, f.tipo, f.nombre))) { yaTenias.push(f.nombre.trim()); continue; }
     f.recId = (await store.crear('recurrentes', campos)).id;
   }
+  for (const c of categoriasACrear([...est.perfiles], store.datos().categorias)) {
+    await store.fijar('categorias', c.id, { nombre: c.nombre, emoji: c.emoji, tipo: c.tipo, deleted: false });
+  }
   const modulos = Object.fromEntries(MODULOS_ACTIVABLES.map((k) => [k, est.mods.has(k)]));
-  await store.guardarAjustes({ modulos, guia: 'hecha' });
+  const ajustesGuia = { modulos, guia: 'hecha' };
+  if (store.datos().ajustes?.perfil !== 'tienda') ajustesGuia.perfil = perfilDeGuia([...est.perfiles]);
+  await store.guardarAjustes(ajustesGuia);
   celebrar('¡Luka$ está lista!');
   if (yaTenias.length) toast(`Ya tenías: ${yaTenias.join(', ')}. No se duplicaron.`, { duracion: 7000 });
   if (omitidos) toast(`${omitidos} gasto${omitidos === 1 ? '' : 's'} fijo${omitidos === 1 ? '' : 's'} sin valor o sin cuenta no se guardó. Puedes agregarlo en Más › Gastos e ingresos fijos`, { duracion: 7000 });
@@ -320,7 +357,7 @@ registrarPantalla('guia', {
       return html`
         <div class="n-guia">
           <div class="n-guia__arriba">
-            <div class="n-guia__puntos" role="img" aria-label="Paso ${est.paso + 1} de ${PASOS}">${Array.from({ length: PASOS }, (_, i) => html`<span class="n-guia__punto-i ${i <= est.paso ? 'n-guia__punto-i--on' : ''}"></span>`)}</div>
+            <div class="n-guia__puntos" role="img" aria-label="Paso ${numeroPaso(est)} de ${totalPasos(est)}">${Array.from({ length: totalPasos(est) }, (_, i) => html`<span class="n-guia__punto-i ${i < numeroPaso(est) ? 'n-guia__punto-i--on' : ''}"></span>`)}</div>
             ${est.paso < PASOS - 1 ? boton('Saltar', { variante: 'texto', chico: true, attrs: { 'data-accion': 'saltar' } }) : ''}
           </div>
           <div class="n-guia__paso pila pila--grande">${cuerpo}</div>
@@ -343,9 +380,12 @@ registrarPantalla('guia', {
           malos.forEach((f) => { f.errorDia = true; });
           if (malos.length) { pintar(false); return; }
         }
-        est.paso = Math.min(PASOS - 1, est.paso + 1); pintar();
+        est.paso = Math.min(PASOS - 1, est.paso + 1);
+        if (est.paso === 3 && saltaNegocios(est)) est.paso = 4;
+        pintar();
       }
-      else if (a === 'atras') { est.paso = Math.max(0, est.paso - 1); pintar(); }
+      else if (a === 'atras') { est.paso = Math.max(0, est.paso - 1); if (est.paso === 3 && saltaNegocios(est)) est.paso = 2; pintar(); }
+      else if (a === 'toggle-perfil') { const id = el.dataset.id; if (est.perfiles.has(id)) est.perfiles.delete(id); else est.perfiles.add(id); sincronizarFijosPerfil(est); pintar(false); }
       else if (a === 'toggle-modulo') { const id = el.dataset.id; if (est.mods.has(id)) est.mods.delete(id); else est.mods.add(id); pintar(false); }
       else if (a === 'toggle-cuenta') { est.cuentas[i].activa = !est.cuentas[i].activa; pintar(false); }
       else if (a === 'otra-cuenta') { est.cuentas.push({ key: `n${100 + est.extras++}`, nombre: '', tipo: 'otra', emoji: '👛', activa: true, saldo: null, extra: true, yaLaTiene: false, creadoId: null }); pintar(false); }

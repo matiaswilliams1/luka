@@ -10,6 +10,8 @@ import { formatoPesos } from '../core/dinero.js';
 import { esFechaValida, formatoCorto, formatoFecha, diasEntre, hoy, sumarDias, formatoRelativo } from '../core/fechas.js';
 import { normalizarRecurrente, siguienteFecha } from '../core/recurrentes.js';
 import { validarServicioPrestado, abonarServicio, porCobrar, generarDesdeRecurrente } from '../core/servicios.js';
+import { enlaceWhatsApp, textoCobroServicio } from '../core/clientes.js';
+import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { cuentaPorDefecto, opcionesClientes, conectarNuevoCliente } from './inventario.js';
 
@@ -30,10 +32,18 @@ function textoVence(s, hoyF) {
   return `Vence ${formatoRelativo(s.fechaVence, hoyF)}`;
 }
 
+/** Llamar y WhatsApp para cobrar un servicio; nada si el cliente no tiene teléfono. */
+function contactos(tel, nombre, s, hoyF) {
+  if (!tel) return '';
+  const wa = enlaceWhatsApp(tel, textoCobroServicio({ nombre, descripcion: s.descripcion || 'el servicio', valor: s.valor, fecha: s.fechaVence, hoy: hoyF }));
+  return html`<div class="cb-contacto"><a class="btn btn--secundario btn--chico" href="tel:${tel}">Llamar</a>${wa ? html`<a class="btn btn--secundario btn--chico" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div>`;
+}
+
 function renderServicios(cont) {
   const d = store.datos();
   const hoyF = hoy();
   const clientes = new Map(d.clientes.map((c) => [c.id, c.nombre]));
+  const telefonos = new Map(d.clientes.filter((c) => c.telefono).map((c) => [c.id, String(c.telefono)]));
   const pc = porCobrar(d, hoyF);
   const catalogo = d.servicios.filter((s) => !s.archivado).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   const igualas = d.recurrentes.filter((r) => r.tipo === 'servicio').sort((a, b) => String(a.proximaFecha).localeCompare(String(b.proximaFecha)));
@@ -64,7 +74,7 @@ function renderServicios(cont) {
               <div class="ng-item__titulo">${clientes.get(s.clienteId) || s.descripcion || 'Servicio'}</div>
               <div class="ng-item__sub">${s.clienteId ? `${s.descripcion} · ` : ''}${s.valorOriginal > s.valor ? `Abonó ${formatoPesos(s.valorOriginal - s.valor)} de ${formatoPesos(s.valorOriginal)} · ` : ''}<span class="${venc ? 'ng-item__sub--rojo' : ''}">${textoVence(s, hoyF)}</span></div>
             </div>
-            <div class="ng-item__der">${cifra(s.valor, { tam: 's' })}${boton('Cobrar', { chico: true, attrs: { 'data-accion': 'cobrado', 'data-id': s.id } })}</div>
+            <div class="ng-item__der">${cifra(s.valor, { tam: 's' })}${boton('Cobrar', { chico: true, attrs: { 'data-accion': 'cobrado', 'data-id': s.id } })}${contactos(telefonos.get(s.clienteId), clientes.get(s.clienteId), s, hoyF)}</div>
           </div>`;
         })}</div>` : listaVacia({ icono: '🎉', titulo: 'No tienes cobros pendientes', texto: 'Cuando prestes un servicio que te paguen después, queda aquí hasta que lo cobres.' })}
       </div>
@@ -210,7 +220,7 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
         <details class="detalles">
           <summary>Más opciones</summary>
           <div class="pila">
-            ${selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: existente?.negocioId || cat0?.negocioId || negocioIni(d), opciones: opcionesNegocios(d) })}
+            ${mostrarNegocio(d, existente) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: existente?.negocioId || cat0?.negocioId || negocioIni(d), opciones: opcionesNegocios(d) }) : ''}
             ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: existente?.categoriaId || cat0?.categoriaId || 'cat-honorarios', opciones: opcionesCategorias(d) })}
             ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: existente?.nota || '' })}
           </div>
@@ -232,7 +242,7 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
         if (!s) return;
         F('descripcion').value = s.nombre;
         if (!F('valor').value.trim()) { F('valor').value = String(s.precio); F('valor').dispatchEvent(new Event('change', { bubbles: true })); }
-        F('negocioId').value = s.negocioId; F('categoriaId').value = s.categoriaId || 'cat-honorarios';
+        if (F('negocioId')) F('negocioId').value = s.negocioId; F('categoriaId').value = s.categoriaId || 'cat-honorarios';
       }
     });
     alternar();
@@ -272,7 +282,7 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
         descripcion: v.descripcion || cat?.nombre || '',
         clienteId: v.clienteId && v.clienteId !== '__nuevo' ? v.clienteId : null,
         valor: Number.isInteger(v.valor) ? v.valor : 0,
-        fecha: v.fecha, negocioId: v.negocioId || 'neg-personal', categoriaId: v.categoriaId || 'cat-honorarios',
+        fecha: v.fecha, negocioId: negocioAlGuardar(v.negocioId, existente), categoriaId: v.categoriaId || 'cat-honorarios',
         estado,
         fechaVence: estado === 'por-cobrar' ? (v.fechaVence || null) : null,
         fechaCobro: estado === 'cobrado' ? v.fechaCobro : null,
@@ -305,7 +315,7 @@ export async function abrirFormCatalogo({ id = null } = {}) {
       <form class="pila" novalidate>
         ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre del servicio', valor: s?.nombre || '', requerido: true, placeholder: 'Ej: Consulta jurídica' })}
         ${campoDinero({ nombre: 'precio', etiqueta: 'Precio', valor: s?.precio || null })}
-        ${selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: s?.negocioId || negocioIni(d), opciones: opcionesNegocios(d) })}
+        ${mostrarNegocio(d, s) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: s?.negocioId || negocioIni(d), opciones: opcionesNegocios(d) }) : ''}
         ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: s?.categoriaId || 'cat-honorarios', opciones: opcionesCategorias(d) })}
         ${boton('Guardar', { tipo: 'submit', bloque: true })}
         ${s ? boton('Borrar', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
@@ -321,7 +331,7 @@ export async function abrirFormCatalogo({ id = null } = {}) {
     alEnviar(form, async (v) => {
       const nombre = String(v.nombre || '').trim();
       if (!nombre) { mostrarErroresSeguro(form, { nombre: 'Escribe el nombre del servicio' }); return; }
-      const campos = { nombre, precio: Number.isInteger(v.precio) && v.precio > 0 ? v.precio : 0, negocioId: v.negocioId || 'neg-personal', categoriaId: v.categoriaId || 'cat-honorarios', archivado: s?.archivado || false };
+      const campos = { nombre, precio: Number.isInteger(v.precio) && v.precio > 0 ? v.precio : 0, negocioId: negocioAlGuardar(v.negocioId, s), categoriaId: v.categoriaId || 'cat-honorarios', archivado: s?.archivado || false };
       const r = s ? await store.actualizar('servicios', id, campos) : await store.crear('servicios', campos);
       toast(s ? 'Cambios guardados' : 'Servicio guardado', { tipo: 'ok' });
       cerrar(r.id);
@@ -355,7 +365,7 @@ export async function abrirFormIguala({ id = null } = {}) {
         <details class="detalles">
           <summary>Más opciones</summary>
           <div class="pila">
-            ${selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: r?.negocioId || negocioIni(d), opciones: opcionesNegocios(d) })}
+            ${mostrarNegocio(d, r) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: r?.negocioId || negocioIni(d), opciones: opcionesNegocios(d) }) : ''}
             ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: r?.categoriaId || 'cat-honorarios', opciones: opcionesCategorias(d) })}
             ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: r?.nota || '' })}
           </div>
@@ -390,7 +400,7 @@ export async function abrirFormIguala({ id = null } = {}) {
       if (Object.keys(errores).length) return;
       const comunes = {
         tipo: 'servicio', nombre: String(v.nombre).trim(), valor, cuentaId: null, categoriaId: v.categoriaId || 'cat-honorarios',
-        negocioId: v.negocioId || 'neg-personal', clienteId: v.clienteId, servicioId: v.servicioId || null,
+        negocioId: negocioAlGuardar(v.negocioId, r), clienteId: v.clienteId, servicioId: v.servicioId || null,
         frecuencia: v.frecuencia, cadaDias: v.frecuencia === 'cada-n' ? cadaDias : null, proximaFecha: v.proximaFecha, nota: v.nota || '',
       };
       if (r) {

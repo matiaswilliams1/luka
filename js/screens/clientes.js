@@ -7,11 +7,16 @@ import {
 import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos } from '../core/dinero.js';
 import { hoy, formatoCorto } from '../core/fechas.js';
-import { estadoPrestamo, pagoSugerido } from '../core/prestamos.js';
-import { loQueDebe, enlaceWhatsApp, textoRecordatorio, fechaDeCobro, cobrosDelCliente } from '../core/clientes.js';
+import { estadoPrestamo } from '../core/prestamos.js';
+import {
+  loQueDebe, enlaceWhatsApp, textoRecordatorio, fechaDeCobro, cobrosDelCliente, quienMeDebe, historialCliente,
+  resumenAnualCliente, textoEstadoCuenta, textoCobroPersona, nombreSaludo,
+} from '../core/clientes.js';
+import { palabrasCredito } from '../core/perfil.js';
+import { modulosEfectivos } from '../data/esquema.js';
+import './quien-debe.js';
 
 export { enlaceWhatsApp, textoRecordatorio, fechaDeCobro };
-import { modulosEfectivos } from '../data/esquema.js';
 import { normalizarNombre } from '../core/nota.js';
 import { pintar, hojaForm, alEnviar, iniciales, pausa } from './cuentas.js';
 import { abrirFormPrestamo } from './prestamo-form.js';
@@ -69,6 +74,7 @@ registrarPantalla('cliente', { titulo: 'Cliente', pestaña: 'clientes', atras: '
 let busqueda = '';
 
 function filasClientes(d, hoyF) {
+  const usaPrestamos = modulosEfectivos(d.ajustes, d).has('prestamos');
   const q = normalizarNombre(busqueda);
   const lista = d.clientes
     .filter((c) => !q || normalizarNombre(c.nombre).includes(q))
@@ -80,7 +86,7 @@ function filasClientes(d, hoyF) {
   }
   return html`<div class="lista">${lista.map((c) => {
     const { total } = loQueDebe(d, c.id, hoyF);
-    const cal = CALIFICACIONES[c.calificacion];
+    const cal = usaPrestamos ? CALIFICACIONES[c.calificacion] : null;
     return fila({
       titulo: c.nombre,
       subtitulo: [cal ? cal.emoji + ' ' + cal.texto : '', total > 0 ? `Debe ${formatoPesos(total)}` : 'Al día'].filter(Boolean).join(' · '),
@@ -119,22 +125,37 @@ function renderCliente(cont, { id } = {}) {
   const hoyF = hoy();
   const debe = loQueDebe(d, id, hoyF);
   const usaPrestamos = modulosEfectivos(d.ajustes, d).has('prestamos');
+  const palabras = palabrasCredito(d);
   const items = d.prestamos.filter((p) => p.clienteId === id && !p.deleted)
     .map((p) => ({ p, est: estadoPrestamo(p, d.pagos, hoyF) }));
   const deuda = new Set([...debe.prestamos, ...debe.ventas].map((x) => x.id));
   const conSaldo = items.filter((x) => deuda.has(x.p.id));
-  const cerrados = items.filter((x) => !deuda.has(x.p.id) && x.p.origen !== 'venta');
+  const cerrados = items.filter((x) => !deuda.has(x.p.id) && x.est.cerrado);
   const filaDeuda = ({ p, est }, titulo) => fila({
     titulo, subtitulo: est.cerrado ? '' : `Saldo ${formatoPesos(est.saldo)}`, derecha: etiquetaEstado(est, p),
     ruta: `prestamo?id=${p.id}`, avatar: p.origen === 'venta' ? '🛒' : '💸',
   });
   const fotos = d.fotos.filter((f) => f.clienteId === id);
-  const cal = CALIFICACIONES[c.calificacion];
+  const cal = usaPrestamos ? CALIFICACIONES[c.calificacion] : null;
 
-  // Mensaje de WhatsApp con el préstamo que más urge cobrar.
-  const urgente = [...conSaldo].sort((a, b) => b.est.aCobrarHoy - a.est.aCobrarHoy)[0];
-  const cuota = urgente ? (urgente.est.aCobrarHoy > 0 ? urgente.est.aCobrarHoy : pagoSugerido(urgente.p, urgente.est)) : 0;
-  const wa = urgente ? enlaceWhatsApp(c.telefono, textoRecordatorio({ nombre: c.nombre, cuota, saldo: urgente.est.saldo, fecha: fechaDeCobro(urgente.est, hoyF), hoy: hoyF })) : null;
+  // Lo más urgente de cobrar (préstamo, venta o servicio) y los textos de WhatsApp.
+  const persona = quienMeDebe(d, hoyF).personas.find((x) => x.clienteId === id) || null;
+  const wa = enlaceWhatsApp(c.telefono, persona ? textoCobroPersona(persona, hoyF) : `Hola ${nombreSaludo(c.nombre, c.trato)}`);
+  const textoCuenta = textoEstadoCuenta(d, id, hoyF, { palabra: palabras.singular.toLowerCase() });
+  const waCuenta = enlaceWhatsApp(c.telefono, textoCuenta);
+  const anual = resumenAnualCliente(d, id, hoyF);
+  const historial = historialCliente(d, id, { palabra: palabras.singular.toLowerCase() });
+  const hayFiado = conSaldo.some((x) => x.p.fiado);
+  const lineaDeuda = !persona ? '' : persona.items.every((i) => i.tipo === 'fiado') ? `cuenta abierta desde el ${formatoCorto(persona.fechaMasAntigua)}` : persona.diasAtraso > 0 ? `el más antiguo venció hace ${persona.diasAtraso} día${persona.diasAtraso === 1 ? '' : 's'}`
+    : persona.fechaMasAntigua && persona.fechaMasAntigua <= hoyF ? 'vence hoy' : persona.fechaMasAntigua ? `próximo cobro el ${formatoCorto(persona.fechaMasAntigua)}` : '';
+  // Llamar y WhatsApp de una sola deuda o servicio (null si el cliente no tiene teléfono).
+  const contacto = (itemId) => {
+    const it = persona?.items.find((x) => x.id === itemId);
+    if (!c.telefono || !it) return '';
+    const w = enlaceWhatsApp(c.telefono, textoCobroPersona({ nombre: c.nombre, trato: c.trato, items: [it] }, hoyF));
+    return html`<div class="cb-contacto"><a class="btn btn--secundario btn--chico" href="tel:${c.telefono}">Llamar</a>${w ? html`<a class="btn btn--secundario btn--chico" href="${w}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div>`;
+  };
+  const filaHistorial = (h) => html`<span class="cb-historial__fecha">${formatoCorto(h.fecha)}</span><span>${h.texto}</span><span class="negrita">${formatoPesos(h.valor)}</span>`;
 
   const dato = (rotulo, valor) => (valor ? html`<div><div class="texto-3">${rotulo}</div><div>${valor}</div></div>` : '');
 
@@ -149,22 +170,26 @@ function renderCliente(cont, { id } = {}) {
           </div>
         </div>
         <div>
-          <div class="texto-2">Total que debe</div>
+          <div class="texto-2">${debe.total > 0 ? 'Te debe' : 'Total que debe'}${lineaDeuda ? html` · <span class="${persona.diasAtraso > 0 ? 'cb-rojo' : ''}">${lineaDeuda}</span>` : ''}</div>
           ${cifra(debe.total, { tam: 'l' })}
+          ${(anual.facturado || anual.cobrado) ? html`<div class="texto-2">Facturado este año ${formatoPesos(anual.facturado)} · Cobrado ${formatoPesos(anual.cobrado)}</div>` : ''}
         </div>
-        <div class="hilera hilera--envolver">
-          ${wa ? html`<a class="btn btn--primario btn--chico" href="${wa}" target="_blank" rel="noopener">Enviar WhatsApp</a>` : ''}
+        <div class="hilera hilera--envolver cb-acciones">
+          ${wa ? html`<a class="btn btn--primario btn--chico" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
           ${c.telefono ? html`<a class="btn btn--secundario btn--chico" href="tel:${c.telefono}">Llamar</a>` : ''}
+          ${waCuenta ? html`<a class="btn btn--secundario btn--chico" href="${waCuenta}" target="_blank" rel="noopener">Estado de cuenta</a>`
+    : boton('Estado de cuenta', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'copiar-cuenta' } })}
+          ${hayFiado ? boton('Abonar a la cuenta', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'abonar-fiado' } }) : ''}
           ${boton('Editar', { variante: 'secundario', chico: true, icono: 'editar', attrs: { 'data-accion': 'editar' } })}
         </div>
       </div>
 
-      ${(c.telefono || c.cedula || c.direccion || c.notas || c.fiador) ? html`
+      ${(c.telefono || (usaPrestamos && c.cedula) || c.direccion || c.notas || (usaPrestamos && c.fiador)) ? html`
         <div class="tarjeta pila">
           ${dato('Teléfono', c.telefono)}
-          ${dato('Cédula', c.cedula)}
+          ${usaPrestamos ? dato('Cédula', c.cedula) : ''}
           ${dato('Dirección o barrio', c.direccion)}
-          ${c.fiador ? dato('Fiador o codeudor', [c.fiador.nombre, c.fiador.telefono, c.fiador.cedula].filter(Boolean).join(' · ')) : ''}
+          ${usaPrestamos && c.fiador ? dato('Fiador o codeudor', [c.fiador.nombre, c.fiador.telefono, c.fiador.cedula].filter(Boolean).join(' · ')) : ''}
           ${dato('Notas', c.notas)}
         </div>` : ''}
 
@@ -176,24 +201,33 @@ function renderCliente(cont, { id } = {}) {
       </div>` : ''}
 
       ${debe.ventas.length ? html`<div class="pila pila--chica">
-        <div class="seccion-titulo">Ventas a crédito · ${formatoPesos(debe.totalVentas)}</div>
-        <div class="lista">${conSaldo.filter((x) => debe.ventas.some((y) => y.id === x.p.id)).map((x) => filaDeuda(x, debe.ventas.find((y) => y.id === x.p.id).texto))}</div>
+        <div class="seccion-titulo">${palabras.plural} · ${formatoPesos(debe.totalVentas)}</div>
+        <div class="lista">${conSaldo.filter((x) => debe.ventas.some((y) => y.id === x.p.id)).map((x) => html`<div>${filaDeuda(x, debe.ventas.find((y) => y.id === x.p.id).texto)}${contacto(x.p.id) ? html`<div class="cb-servicio">${contacto(x.p.id)}</div>` : ''}</div>`)}</div>
       </div>` : ''}
 
       ${debe.servicios.length ? html`<div class="pila pila--chica">
         <div class="seccion-titulo">Servicios por cobrar · ${formatoPesos(debe.totalServicios)}</div>
-        <div class="lista">${debe.servicios.map((s) => html`<div class="hilera hilera--entre cb-servicio">
-          <div><div class="negrita">${s.descripcion}</div><div class="texto-3">${formatoPesos(s.valor)} · ${s.fechaVence ? 'vence el ' + formatoCorto(s.fechaVence) : 'sin fecha de cobro'}</div></div>
-          ${boton('Cobrar', { chico: true, attrs: { 'data-accion': 'cobrar-servicio', 'data-id': s.id } })}
+        <div class="lista">${debe.servicios.map((s) => html`<div class="cb-servicio">
+          <div class="cb-servicio__fila">
+            <div><div class="negrita">${s.descripcion}</div><div class="texto-3">${formatoPesos(s.valor)} · ${s.fechaVence ? 'vence el ' + formatoCorto(s.fechaVence) : 'sin fecha de cobro'}</div></div>
+            ${boton('Cobrar', { chico: true, attrs: { 'data-accion': 'cobrar-servicio', 'data-id': s.id } })}
+          </div>
+          ${contacto(s.id)}
         </div>`)}</div>
       </div>` : ''}
 
       ${usaPrestamos ? html`<div class="pila pila--chica">
         <div class="hilera hilera--entre">
-          ${cerrados.length ? html`<div class="seccion-titulo">Préstamos pagados o cerrados</div>` : ''}
+          ${cerrados.length ? html`<div class="seccion-titulo">Ya pagados o cerrados</div>` : ''}
           ${boton('Nuevo préstamo', { variante: 'texto', chico: true, icono: 'mas', attrs: { 'data-accion': 'prestamo' } })}
         </div>
-        ${cerrados.length ? html`<div class="lista">${cerrados.map((x) => filaDeuda(x, formatoPesos(x.p.totalDevolver) + ' · ' + x.p.frecuencia))}</div>` : ''}
+        ${cerrados.length ? html`<div class="lista">${cerrados.map((x) => filaDeuda(x, formatoPesos(x.p.totalDevolver) + ' · ' + (x.p.fiado || x.p.origen === 'venta' ? palabras.singular : x.p.frecuencia)))}</div>` : ''}
+      </div>` : ''}
+
+      ${historial.length ? html`<div class="pila pila--chica">
+        <div class="seccion-titulo">Historial</div>
+        <div class="tarjeta cb-historial">${historial.slice(0, 20).map(filaHistorial)}</div>
+        ${historial.length > 20 ? boton('Ver todo', { variante: 'texto', chico: true, attrs: { 'data-accion': 'ver-historial' } }) : ''}
       </div>` : ''}
 
       <div class="pila pila--chica">
@@ -211,6 +245,18 @@ function renderCliente(cont, { id } = {}) {
       <div>${boton('Borrar cliente', { variante: 'peligro', chico: true, icono: 'borrar', attrs: { 'data-accion': 'borrar' } })}</div>
     </div>`, {
     editar: () => abrirFormCliente({ id }),
+    'copiar-cuenta': async () => {
+      try { await navigator.clipboard.writeText(textoCuenta); toast('Copiado. Pégalo en WhatsApp', { tipo: 'ok' }); }
+      catch (e) { toast('No se pudo copiar el texto', { tipo: 'error' }); }
+    },
+    'abonar-fiado': async () => {
+      try {
+        const { abrirAbonoFiado } = await import('./fiado.js');
+        await abrirAbonoFiado(id);
+        renderCliente(cont, { id });
+      } catch (e) { toast('No se pudo abrir el abono a la cuenta', { tipo: 'error' }); }
+    },
+    'ver-historial': () => abrirHoja({ titulo: 'Historial', ancho: 'ancho', contenido: html`<div class="cb-historial">${historial.map(filaHistorial)}</div>` }),
     prestamo: () => abrirFormPrestamo({ clienteId: id }),
     'cobrar-servicio': async (el) => { await abrirCobroServicio(el.dataset.id); renderCliente(cont, { id }); },
     foto: (el) => el.closest('.pantalla')?.querySelector('[data-subir]')?.click(),
@@ -308,6 +354,7 @@ async function verFoto(fotoId) {
 
 export function abrirFormCliente({ id = null } = {}) {
   const c = id ? store.obtener('clientes', id) : null;
+  const usaPrestamos = (() => { const dd = store.datos(); return modulosEfectivos(dd.ajustes, dd).has('prestamos'); })();
   const fi = c?.fiador || {};
   return hojaForm({
     titulo: c ? 'Editar cliente' : 'Nuevo cliente',
@@ -315,20 +362,21 @@ export function abrirFormCliente({ id = null } = {}) {
     contenido: html`
       <form class="pila" novalidate>
         ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: c?.nombre || '', requerido: true, placeholder: 'Nombre completo' })}
+        ${segmentado({ nombre: 'trato', etiqueta: 'Cómo saludarlo en los mensajes', valor: c?.trato || '', opciones: [{ valor: '', texto: 'Por su nombre' }, { valor: 'don', texto: 'Don' }, { valor: 'dona', texto: 'Doña' }] })}
         ${campoTexto({ nombre: 'telefono', etiqueta: 'Teléfono (opcional)', valor: c?.telefono || '', tipo: 'tel', placeholder: '300 123 4567' })}
-        ${campoTexto({ nombre: 'cedula', etiqueta: 'Cédula (opcional)', valor: c?.cedula || '' })}
+        ${usaPrestamos ? campoTexto({ nombre: 'cedula', etiqueta: 'Cédula (opcional)', valor: c?.cedula || '' }) : ''}
         ${campoTexto({ nombre: 'direccion', etiqueta: 'Dirección o barrio (opcional)', valor: c?.direccion || '' })}
-        ${segmentado({ nombre: 'calificacion', etiqueta: 'Calificación', valor: c?.calificacion || '', opciones: [{ valor: '', texto: 'Sin calificar' }, { valor: 'bueno', texto: '🟢 Bueno' }, { valor: 'regular', texto: '🟡 Regular' }, { valor: 'malo', texto: '🔴 Malo' }] })}
-        <details class="detalles" ${(c?.fiador) ? crudo('open') : ''}>
+        ${usaPrestamos ? segmentado({ nombre: 'calificacion', etiqueta: 'Calificación', valor: c?.calificacion || '', opciones: [{ valor: '', texto: 'Sin calificar' }, { valor: 'bueno', texto: '🟢 Bueno' }, { valor: 'regular', texto: '🟡 Regular' }, { valor: 'malo', texto: '🔴 Malo' }] }) : ''}
+        ${usaPrestamos ? html`<details class="detalles" ${(c?.fiador) ? crudo('open') : ''}>
           <summary>Fiador o codeudor</summary>
           <div class="pila">
             ${campoTexto({ nombre: 'fiadorNombre', etiqueta: 'Nombre del fiador', valor: fi.nombre || '' })}
             ${campoTexto({ nombre: 'fiadorTelefono', etiqueta: 'Teléfono del fiador', valor: fi.telefono || '', tipo: 'tel' })}
             ${campoTexto({ nombre: 'fiadorCedula', etiqueta: 'Cédula del fiador', valor: fi.cedula || '' })}
           </div>
-        </details>
+        </details>` : ''}
         ${campoArea({ nombre: 'notas', etiqueta: 'Notas (opcional)', valor: c?.notas || '' })}
-        ${c ? '' : html`<p class="texto-3">Las fotos de ${modulosEfectivos(store.datos().ajustes, store.datos()).has('prestamos') ? 'cédula, pagaré o letra' : 'la cédula'} se agregan desde la ficha del cliente.</p>`}
+        ${c ? '' : html`<p class="texto-3">Las fotos de ${usaPrestamos ? 'cédula, pagaré o letra' : 'la cédula'} se agregan desde la ficha del cliente.</p>`}
         ${boton('Guardar', { tipo: 'submit', bloque: true })}
       </form>`,
   }, (el, cerrar) => {
@@ -336,17 +384,20 @@ export function abrirFormCliente({ id = null } = {}) {
     alEnviar(form, async (v) => {
       const nombre = String(v.nombre || '').trim();
       if (!nombre) { mostrarErrores(form, { nombre: 'Escribe el nombre del cliente' }); return; }
-      const fiador = (v.fiadorNombre || v.fiadorTelefono || v.fiadorCedula)
+      // Con Préstamos apagado esos campos no se ven: se conserva lo que ya estaba guardado.
+      const fiador = (v.fiadorNombre === undefined && v.fiadorTelefono === undefined && v.fiadorCedula === undefined) ? (c?.fiador ?? null)
+        : (v.fiadorNombre || v.fiadorTelefono || v.fiadorCedula)
         ? { nombre: v.fiadorNombre || '', telefono: String(v.fiadorTelefono || '').replace(/\D/g, ''), cedula: v.fiadorCedula || '' }
         : null;
       const campos = {
         nombre,
+        trato: v.trato ?? c?.trato ?? '',
         telefono: String(v.telefono || '').replace(/\D/g, ''),
-        cedula: v.cedula || '',
+        cedula: v.cedula ?? c?.cedula ?? '',
         direccion: v.direccion || '',
         fiador,
         notas: v.notas || '',
-        calificacion: v.calificacion || null,
+        calificacion: v.calificacion !== undefined ? (v.calificacion || null) : (c?.calificacion ?? null),
       };
       const r = c ? await store.actualizar('clientes', c.id, campos) : await store.crear('clientes', campos);
       toast(c ? 'Cliente actualizado' : 'Cliente creado', { tipo: 'ok' });

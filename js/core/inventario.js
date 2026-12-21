@@ -1,6 +1,7 @@
 // Compraventa: inventario con costo promedio ponderado. Módulo puro (sin store ni interfaz).
-import { esFechaValida } from './fechas.js';
+import { esFechaValida, sumarDias } from './fechas.js';
 import { normalizarPrestamo } from './prestamos.js';
+import { normalizarDeuda } from './deudas.js';
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
 const esEntero = (n) => Number.isInteger(n);
@@ -88,6 +89,81 @@ export function crearVentaCredito({ ventaId, prestamoId, producto, unidades, val
     cuentaId: null, clienteId, prestamoId, negocioId: producto.negocioId, nota: '',
   };
   return { mov, prestamo };
+}
+
+/** Compra fiada al proveedor: deuda sin interés con una sola cuota en la fecha pactada. */
+export function deudaProveedor({ id, compraId, proveedor, valor, fecha, fechaPago, negocioId, producto, unidades }) {
+  const nombre = typeof producto === 'string' ? producto : producto?.nombre;
+  return {
+    id,
+    ...normalizarDeuda({
+      acreedor: String(proveedor || '').trim(), totalPagar: valor, recibido: 0, tasaMensual: 0, numCuotas: 1, valorCuota: valor,
+      frecuencia: 'mensual', fechaInicio: fecha, fechaPrimeraCuota: fechaPago, categoriaId: 'cat-otros-gasto',
+      negocioId: negocioId || 'neg-personal', estado: 'activa', compraId,
+      notas: nombre ? `Mercancía: ${nombre}${unidades ? ` (${unidades} u.)` : ''}` : '',
+    }),
+  };
+}
+
+/** Junta las líneas del mismo producto (suma unidades, valor y costo si lo traen). */
+export function juntarLineas(lineas) {
+  const por = new Map();
+  for (const l of lineas || []) {
+    const pid = l.producto?.id;
+    if (!pid) continue;
+    const x = por.get(pid) || { producto: l.producto, unidades: 0, valor: 0, costo: null };
+    x.unidades += l.unidades || 0; x.valor += l.valor || 0;
+    if (Number.isInteger(l.costo)) x.costo = (x.costo || 0) + l.costo;
+    por.set(pid, x);
+  }
+  return [...por.values()];
+}
+
+/** Valida el carrito: cada producto con sus unidades sumadas. errores = { clave: texto } (clave por producto: u:<id>, v:<id>). */
+export function validarCarrito({ lineas, movs, modo, cuentaId, clienteId, fecha }) {
+  const e = {};
+  const juntas = juntarLineas(lineas);
+  if (!juntas.length) e.productoId = 'Elige al menos un producto';
+  for (const l of juntas) {
+    const r = validarVenta({ producto: l.producto, movs, unidades: l.unidades, valor: l.valor, cuentaId: modo === 'contado' ? cuentaId : null, credito: modo !== 'contado', clienteId, fecha });
+    for (const [k, v] of Object.entries(r.errores)) {
+      if (k === 'unidades') e[`u:${l.producto.id}`] = v;
+      else if (k === 'valor') e[`v:${l.producto.id}`] = v;
+      else e[k] = v;
+    }
+  }
+  return { ok: Object.keys(e).length === 0, errores: e };
+}
+
+/**
+ * Venta con varios productos. modo 'contado' (cuentaId), 'fiado' (una cuota a 30 días, sin recargo) o 'cuotas' (plan de la persona).
+ * Todos los movs llevan grupoVenta = movIds[0]; fiado y cuotas crean UN préstamo.
+ */
+export function crearVentaCarrito({ lineas, ids, modo = 'contado', cuentaId = null, clienteId = null, fecha, plan, ajustes }) {
+  const juntas = juntarLineas(lineas);
+  const movIds = ids?.movIds || [];
+  const grupoVenta = movIds[0];
+  const credito = modo === 'fiado' || modo === 'cuotas';
+  const prestamoId = credito ? ids?.prestamoId : null;
+  const movs = juntas.map((l, i) => ({
+    id: movIds[i], productoId: l.producto.id, tipo: 'venta', unidades: l.unidades, valor: l.valor, fecha,
+    cuentaId: credito ? null : cuentaId, clienteId: clienteId || null, prestamoId: prestamoId || null,
+    negocioId: l.producto.negocioId, nota: '', grupoVenta,
+    ...(Number.isInteger(l.costo) ? { costo: l.costo } : {}),
+  }));
+  if (!credito) return { movs, prestamo: null };
+  const entregado = juntas.reduce((s, l) => s + l.valor, 0);
+  const planFinal = modo === 'fiado'
+    ? { numCuotas: 1, totalDevolver: entregado, valorCuota: entregado, frecuencia: 'mensual', fechaPrimeraCuota: sumarDias(fecha, 30), mora: { porcentaje: 0, base: 'saldo', periodicidad: 'mensual' } }
+    : plan;
+  const prestamo = {
+    id: prestamoId,
+    ...normalizarPrestamo({
+      ...planFinal, clienteId, entregado, cuentaId: null, fechaInicio: fecha, origen: 'venta', ventaId: grupoVenta,
+      negocioId: juntas[0]?.producto.negocioId, ...(modo === 'fiado' ? { fiado: true } : {}),
+    }, ajustes || {}),
+  };
+  return { movs, prestamo };
 }
 
 export function valorInventario(datos) {

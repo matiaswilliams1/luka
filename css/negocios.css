@@ -49,6 +49,16 @@
 .ng-plan[hidden], [data-solo][hidden] { display: none; }
 .ng-plan__titulo { font-weight: 700; color: var(--luka-700); }
 
+/* Carrito de la venta: una caja por producto */
+.ng-linea { display: flex; flex-direction: column; gap: var(--e-3); padding: var(--e-3); border: 1px solid var(--luka-100); border-radius: var(--r-m); background: var(--superficie); }
+.ng-linea [data-quitar] { align-self: flex-end; min-height: 44px; min-width: 44px; padding-inline: var(--e-4); color: var(--peligro); font-weight: 600; }
+.ng-total { padding: var(--e-3) var(--e-4); border-radius: var(--r-m); background: var(--luka-50); }
+.ng-total__fila { display: flex; justify-content: space-between; align-items: baseline; gap: var(--e-3); font-weight: 600; }
+.ng-total__fila b { font-size: var(--t-l, 1.25rem); font-variant-numeric: tabular-nums; }
+/* Tres opciones de cobro en 360 px: caben en una fila o bajan, sin partirse */
+.ng-carrito .chips { flex-wrap: wrap; gap: var(--e-2); }
+.ng-carrito .chip { flex: 1 1 30%; min-height: 44px; justify-content: center; text-align: center; }
+
 .ng-historial-vacio { color: var(--texto-2); font-size: var(--t-s); padding: var(--e-2) var(--e-1); }
 
 @media (max-width: 479px) {

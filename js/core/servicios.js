@@ -2,6 +2,7 @@
 import { esFechaValida } from './fechas.js';
 import { siguienteFecha } from './recurrentes.js';
 import { formatoPesos } from './dinero.js';
+import { enlaceWhatsApp, textoCobroServicio } from './clientes.js';
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
 const esEntero = (n) => Number.isInteger(n);
@@ -57,12 +58,16 @@ export function fechasServicios(datos, { desde, hasta, hoy }) {
     if (s.fechaVence > hasta || (desde && s.fechaVence < desde)) continue;
     const quien = nombreCliente(datos, s.clienteId) || s.descripcion || 'Servicio';
     const parcial = s.valorOriginal > s.valor;
+    const cliS = vivos(datos.clientes).find((c) => c.id === s.clienteId);
+    const tel = cliS?.telefono;
+    const extra = { id: s.id };
+    if (tel) { extra.tel = String(tel); extra.wa = enlaceWhatsApp(tel, textoCobroServicio({ nombre: quien, trato: cliS?.trato, descripcion: s.descripcion || 'el servicio', valor: s.valor, fecha: s.fechaVence, hoy })); }
     out.push({
       clave: `serv:${s.id}`, modulo: 'servicios', tipo: 'cobro', fecha: s.fechaVence,
       titulo: `Cobrar: ${quien}`,
       detalle: parcial ? `Abonó ${formatoPesos(s.valorOriginal - s.valor)} de ${formatoPesos(s.valorOriginal)} · faltan ${formatoPesos(s.valor)}` : (s.descripcion || ''), monto: s.valor,
       vencido: s.fechaVence < hoy, ruta: 'servicios', enCalendario: true,
-      acciones: [{ clave: 'cobrado', texto: 'Cobrar' }], marca: null, extra: { id: s.id },
+      acciones: [{ clave: 'cobrado', texto: 'Cobrar' }], marca: null, extra,
     });
   }
   // Igualas: con desde null solo la próxima (si ya llegó); con desde, todas las del rango.
