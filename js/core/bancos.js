@@ -37,6 +37,33 @@ export const BANCOS = [
   { nombre: 'RappiPay', sigla: 'RP', color: '#FF441F', alias: ['rappipay', 'rappi'] },
   { nombre: 'Dale!', sigla: 'DA', color: '#00A88E', alias: ['dale'] },
   { nombre: 'Ualá', sigla: 'UA', color: '#3E6BFD', alias: ['uala'] },
+  // Resto de la lista de la Superfinanciera (nov. 2026): bancos, financieras, cooperativas y billeteras.
+  { nombre: 'Banco Contactar', sigla: 'BC', color: '#F15A22', alias: ['contactar'] },
+  { nombre: 'Lambda Bank', sigla: 'LB', color: '#111827', alias: ['lambda'] },
+  { nombre: 'Revolut', sigla: 'R', color: '#191C1F', alias: ['revolut'] },
+  { nombre: 'Banco BTG Pactual', sigla: 'BTG', color: '#195AB4', alias: ['btg'] },
+  { nombre: 'Banco J.P. Morgan', sigla: 'JPM', color: '#5E4B3C', alias: ['j p morgan', 'jp morgan', 'jpmorgan'] },
+  { nombre: 'Tuya', sigla: 'TU', color: '#E30613', alias: ['tuya'] },
+  { nombre: 'GM Financial', sigla: 'GM', color: '#0A3D7A', alias: ['gm financial', 'chevrolet servicios financieros'] },
+  { nombre: 'Credifamilia', sigla: 'CF', color: '#0072BC', alias: ['credifamilia'] },
+  { nombre: 'Crezcamos', sigla: 'CR', color: '#00A651', alias: ['crezcamos'] },
+  { nombre: 'La Hipotecaria', sigla: 'LH', color: '#00558C', alias: ['la hipotecaria'] },
+  { nombre: 'Financiera Juriscoop', sigla: 'JC', color: '#C8102E', alias: ['juriscoop'] },
+  { nombre: 'RCI Colombia', sigla: 'RCI', color: '#FFCC33', claro: true, alias: ['rci', 'renault financiacion'] },
+  { nombre: 'Mercado Pago', sigla: 'MP', color: '#00B1EA', alias: ['mercado pago', 'mercadopago'] },
+  { nombre: 'Bold', sigla: 'BO', color: '#121E6C', alias: ['bold'] },
+  { nombre: 'KOA', sigla: 'KOA', color: '#2B2E83', alias: ['=koa'] },
+  { nombre: 'Addi', sigla: 'AD', color: '#1E6FE5', alias: ['addi'] },
+  { nombre: 'Plata', sigla: 'PL', color: '#F04E23', alias: ['=plata', 'plata card'] },
+  { nombre: 'Iris', sigla: 'IR', color: '#6C2BD9', alias: ['=iris', 'iris cf'] },
+  { nombre: 'Cooperativa Financiera de Antioquia', sigla: 'CFA', color: '#005B9A', alias: ['cfa', 'cooperativa financiera de antioquia'] },
+  { nombre: 'JFK Cooperativa Financiera', sigla: 'JFK', color: '#5B2C83', alias: ['jfk'] },
+  { nombre: 'Cotrafa', sigla: 'CT', color: '#1D3E8A', alias: ['cotrafa'] },
+  { nombre: 'Confiar', sigla: 'CO', color: '#7AB642', alias: ['confiar'] },
+  { nombre: 'Fondo Nacional del Ahorro', sigla: 'FNA', color: '#00478F', alias: ['fna', 'fondo nacional del ahorro'] },
+  { nombre: 'Icetex', sigla: 'IC', color: '#0B4F9C', alias: ['icetex'] },
+  { nombre: 'Coink', sigla: 'CK', color: '#2FD12F', claro: true, alias: ['coink'] },
+  { nombre: 'Bancóldex', sigla: 'BX', color: '#1F2A5A', alias: ['bancoldex'] },
 ];
 
 // Logos oficiales bajados de la web de cada banco (icons/bancos). El que no tiene logo usa la sigla.
@@ -51,17 +78,22 @@ const LOGOS = {
   'Banco Serfinanza': 'banco-serfinanza', 'Banco de Occidente': 'banco-de-occidente', 'Banco Agrario': 'banco-agrario',
   'Bancamía': 'bancamia', 'Banco Mundo Mujer': 'banco-mundo-mujer', 'Banco Unión': 'banco-union', 'Ban100': 'ban100',
   'Daviplata': 'daviplata', 'Banco Caja Social': 'banco-caja-social', 'Dale!': 'dale',
+  'Banco Contactar': 'banco-contactar', 'Revolut': 'revolut', 'Banco BTG Pactual': 'btg-pactual', 'Tuya': 'tuya',
+  'Crezcamos': 'crezcamos', 'Financiera Juriscoop': 'juriscoop', 'Mercado Pago': 'mercado-pago', 'Bold': 'bold', 'Addi': 'addi',
+  'Plata': 'plata', 'Cooperativa Financiera de Antioquia': 'cfa', 'JFK Cooperativa Financiera': 'jfk', 'Cotrafa': 'cotrafa',
+  'Confiar': 'confiar', 'Fondo Nacional del Ahorro': 'fna', 'Coink': 'coink', 'Bancóldex': 'bancoldex',
 };
 for (const b of BANCOS) if (LOGOS[b.nombre]) b.logo = `./icons/bancos/${LOGOS[b.nombre]}.png`;
 
 const norm = (s) => ` ${String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
 
-// «Tarjeta Nu», «Nubank», «Banco de Bogotá» → su banco. Alias cortos (nu, gnb) solo como palabra entera.
+// «Tarjeta Nu», «Nubank», «Banco de Bogotá» → su banco. Alias cortos (nu, gnb) solo como palabra entera;
+// «=plata» solo si el nombre es exactamente ese («Mi plata» no es el banco Plata).
 export function bancoDe(...textos) {
   for (const texto of textos) {
     const t = norm(texto);
     if (t.trim() === '') continue;
-    const b = BANCOS.find((x) => x.alias.some((a) => (a.length <= 4 ? t.includes(` ${a} `) : t.includes(` ${a}`))));
+    const b = BANCOS.find((x) => x.alias.some((a) => (a[0] === '=' ? t.trim() === a.slice(1) : a.length <= 4 ? t.includes(` ${a} `) : t.includes(` ${a}`))));
     if (b) return b;
   }
   return null;
