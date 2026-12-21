@@ -11,6 +11,15 @@ import { formatoCorto, hoy } from '../core/fechas.js';
 import { abrirMovimiento } from './registrar.js';
 import { abrirPagar } from './prestamo-acciones.js';
 import { abrirRef } from '../modulos/registro.js';
+import { BANCOS, bancoDe } from '../core/bancos.js';
+
+// Sigla del banco sobre su color («NU» morado); null si el nombre no es de un banco conocido.
+export function iconoBanco(...textos) {
+  const b = bancoDe(...textos);
+  return b ? html`<span class="banco-ico${b.claro ? ' banco-ico--claro' : ''}" style="background:${b.color}" title="${b.nombre}">${b.sigla}</span>` : null;
+}
+// Sugerencias al escribir el nombre: se puede elegir de la lista o escribir otro.
+export const listaBancos = () => html`<datalist id="bancos-co">${BANCOS.map((b) => html`<option value="${b.nombre}"></option>`)}</datalist>`;
 
 export const TIPOS_CUENTA = [
   { valor: 'efectivo', texto: 'Efectivo', emoji: '💵' },
@@ -111,7 +120,7 @@ function filaCuenta({ cuenta, saldo }) {
     subtitulo: textoTipo(cuenta),
     derecha: saldo < 0 ? html`${cifra(saldo, { tam: 's', signo: true })} ${etiqueta('En negativo', 'alerta')}` : cifra(saldo, { tam: 's' }),
     ruta: `cuenta?id=${cuenta.id}`,
-    avatar: emojiCuenta(cuenta.tipo),
+    avatar: iconoBanco(cuenta.nombre) || emojiCuenta(cuenta.tipo),
   });
 }
 
@@ -215,7 +224,7 @@ export function abrirFormCuenta({ id = null } = {}) {
     titulo: c ? 'Editar cuenta' : 'Nueva cuenta',
     contenido: html`
       <form class="pila" novalidate>
-        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: c?.nombre || '', requerido: true, placeholder: 'Ej. Nequi' })}
+        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: c?.nombre || '', requerido: true, placeholder: 'Ej. Nequi, Bancolombia', attrs: { list: 'bancos-co', autocomplete: 'off' } })}${listaBancos()}
         ${selector({ nombre: 'tipo', etiqueta: 'Tipo', valor: c?.tipo || 'efectivo', opciones: TIPOS_CUENTA.map((t) => ({ valor: t.valor, texto: `${t.emoji} ${t.texto}` })) })}
         ${campoDinero({ nombre: 'saldoInicial', etiqueta: 'Saldo inicial', valor: c ? c.saldoInicial : null, ayuda: 'Lo que tienes hoy en esta cuenta.' })}
         ${boton('Guardar', { tipo: 'submit', bloque: true })}

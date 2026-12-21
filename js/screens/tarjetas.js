@@ -17,7 +17,7 @@ import { elegirCuenta } from '../ui/saldo.js';
 import { resumenDeudasInicio } from '../core/deudas.js';
 import { mostrarNegocio, negocioAlGuardar, perfilesDe, PERFILES_GUIA } from '../core/perfil.js';
 import { ordenarCategorias, categoriaPorDefecto, categoriasDeFijos } from '../core/anotar.js';
-import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
+import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta, listaBancos } from './cuentas.js';
 
 const tarjetasActivas = (d) => (d.tarjetas || []).filter((t) => !t.archivada);
 const comprasDe = (d, id) => (d.comprasTarjeta || []).filter((c) => c.tarjetaId === id);
@@ -189,7 +189,7 @@ export function abrirFormTarjeta({ id = null } = {}) {
     contenido: html`
       <form class="pila" novalidate>
         ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: t?.nombre || '', requerido: true, placeholder: 'Ej. Visa Banco Ejemplo' })}
-        ${campoTexto({ nombre: 'banco', etiqueta: 'Banco (opcional)', valor: t?.banco || '' })}
+        ${campoTexto({ nombre: 'banco', etiqueta: 'Banco (opcional)', valor: t?.banco || '', placeholder: 'Escribe o elige de la lista', attrs: { list: 'bancos-co', autocomplete: 'off' } })}${listaBancos()}
         ${campoTexto({
           nombre: 'ultimos4', etiqueta: 'Últimos 4 dígitos (opcional)', valor: t?.ultimos4 || '', tipo: 'text',
           ayuda: 'Nunca escribas el número completo ni el código de seguridad: Luka$ no los necesita',

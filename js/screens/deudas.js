@@ -20,7 +20,7 @@ import {
 import { cuentaDePago } from '../core/tarjetas.js';
 import { cuentaReciente } from '../core/anotar.js';
 import { elegirCuenta } from '../ui/saldo.js';
-import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
+import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta, iconoBanco } from './cuentas.js';
 import { abrirFormTarjeta, estadoDe as estadoTarjetaDe, pagarMinimoRapido } from './tarjetas.js';
 
 const TEXTO_FREC = { diaria: 'Diaria', semanal: 'Semanal', quincenal: 'Quincenal', mensual: 'Mensual' };
@@ -112,7 +112,7 @@ async function renderDeudas(cont) {
           titulo: x.acreedor,
           subtitulo: e.estado === 'pagada' ? 'Pagada por completo' : e.proximaCuota ? `Próxima cuota ${formatoRelativo(e.proximaCuota.fecha, h)} · ${formatoPesos(e.proximaCuota.faltante)}` : `${e.cuotasPendientes} cuota${e.cuotasPendientes === 1 ? '' : 's'} pendiente${e.cuotasPendientes === 1 ? '' : 's'}`,
           derecha: html`<span class="dt-der">${formatoPesos(cap)}${etiqueta(textoEstado[e.estado], tonoEstado[e.estado])}</span>`,
-          avatar: x.tipoAcreedor === 'persona' ? '🧑' : '🏦', ruta: `deuda?id=${x.id}`,
+          avatar: x.tipoAcreedor === 'persona' ? '🧑' : iconoBanco(x.acreedor) || (x.tipoAcreedor === 'banco' ? '🏦' : '🧾'), ruta: `deuda?id=${x.id}`,
         }))}</div>` : listaVacia({ icono: '🧾', titulo: 'No tienes deudas anotadas', texto: 'Anota un préstamo del banco o de una persona para ver cuánto falta y cuándo pagar.' })}
         ${cerradas.length ? html`<details class="detalles"><summary>Cerradas a mano (${cerradas.length})</summary><div class="lista">${cerradas.map((x) => fila({ titulo: x.acreedor, subtitulo: x.fechaEstado ? `Cerrada el ${formatoFecha(x.fechaEstado)}` : 'Cerrada', avatar: '🗂️', ruta: `deuda?id=${x.id}` }))}</div></details>` : ''}
       </section>` : ''}
@@ -122,7 +122,7 @@ async function renderDeudas(cont) {
         ${tarjetas.length ? html`<div class="lista">${tarjetas.map(({ t, e }) => fila({
           titulo: t.ultimos4 ? `${t.nombre} ••${t.ultimos4}` : t.nombre,
           subtitulo: `Cupo disponible ${formatoPesos(e.cupoDisponible)}${e.pendienteMinimo > 0 ? ` · Mínimo ${formatoPesos(e.pendienteMinimo)}` : ''}`,
-          derecha: formatoPesos(e.saldo), avatar: '💳', ruta: `tarjeta?id=${t.id}`,
+          derecha: formatoPesos(e.saldo), avatar: iconoBanco(t.banco, t.nombre) || '💳', ruta: `tarjeta?id=${t.id}`,
         }))}</div>` : listaVacia({ icono: '💳', titulo: 'No tienes tarjetas anotadas', texto: 'Anota tu tarjeta (sin el número completo) para ver tu cupo, tu extracto y cuánto te cuestan los intereses.' })}
       </section>` : ''}
 

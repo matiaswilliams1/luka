@@ -145,7 +145,7 @@ function datoPuedesGastar({ d, h, hoyItems, proximos, enCuentas, estado }) {
     ${L.restados.length || L.tarjetas.length || ap.lista.length || plan > 0 ? '' : html`<p class="texto-2">No tienes pagos antes del ${hasta}.</p>`}`;
   let sub, rojo = true;
   const falta = L.libre < 0 ? -L.libre : 0;
-  if (falta) { rojo = false; sub = `Te faltan ${$p(falta)} para cubrir lo que vence antes de ${hz.ingreso ? 'tu próximo ingreso' : `el ${hasta}`}`; } // tono amable: la cifra grande queda en $0
+  if (falta) { rojo = false; sub = `Te faltan ${$p(falta)} para cubrir lo que vence antes ${hz.ingreso ? 'de tu próximo ingreso' : `del ${hasta}`}`; } // tono amable: la cifra grande queda en $0
   else sub = L.descontado > 0 ? `Reservado para pagos hasta el ${hastaLargo}${hz.ingreso ? `, cuando te llega ${hz.ingreso.nombre}` : ''}: ${$p(L.descontado)}`
     : hz.ingreso ? 'No tienes pagos antes de tu próximo ingreso' : 'No tienes pagos en los próximos 30 días';
   return dato(html`Puedes gastar <button type="button" class="in-pregunta" data-accion="desglose-libre" aria-label="¿Cómo se calcula?">?</button>`, Math.max(0, L.libre), sub, '', { rojo });

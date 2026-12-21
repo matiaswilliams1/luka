@@ -1,0 +1,53 @@
+// Bancos, financieras y billeteras que operan en Colombia. El ícono es la sigla sobre el color de la marca:
+// no se usan logos (son marcas registradas). claro = letra oscura sobre fondo claro.
+export const BANCOS = [
+  { nombre: 'Bancolombia', sigla: 'BC', color: '#FDDA24', claro: true, alias: ['bancolombia'] },
+  { nombre: 'Banco de Bogotá', sigla: 'BB', color: '#0B3C8C', alias: ['bogota'] },
+  { nombre: 'Davivienda', sigla: 'DV', color: '#E1251B', alias: ['davivienda'] },
+  { nombre: 'BBVA', sigla: 'BBVA', color: '#004481', alias: ['bbva'] },
+  { nombre: 'Banco de Occidente', sigla: 'OC', color: '#0050A0', alias: ['occidente'] },
+  { nombre: 'Banco Popular', sigla: 'BP', color: '#0A6E3C', alias: ['popular'] },
+  { nombre: 'Banco AV Villas', sigla: 'AV', color: '#0033A0', alias: ['av villas', 'avvillas'] },
+  { nombre: 'Banco Caja Social', sigla: 'CS', color: '#0D4C92', alias: ['caja social'] },
+  { nombre: 'Banco Agrario', sigla: 'BA', color: '#1B7B34', alias: ['agrario'] },
+  { nombre: 'Itaú', sigla: 'IT', color: '#EC7000', alias: ['itau'] },
+  { nombre: 'Davibank', sigla: 'DB', color: '#C8102E', alias: ['davibank', 'colpatria', 'scotiabank'] },
+  { nombre: 'Banco GNB Sudameris', sigla: 'GNB', color: '#003A70', alias: ['gnb', 'sudameris'] },
+  { nombre: 'Banco Falabella', sigla: 'FA', color: '#3F9C35', alias: ['falabella'] },
+  { nombre: 'Banco Pichincha', sigla: 'PI', color: '#FFD100', claro: true, alias: ['pichincha'] },
+  { nombre: 'Bancoomeva', sigla: 'CO', color: '#00843D', alias: ['coomeva'] },
+  { nombre: 'Banco Finandina', sigla: 'FI', color: '#0093D0', alias: ['finandina'] },
+  { nombre: 'Banco Serfinanza', sigla: 'SF', color: '#003DA5', alias: ['serfinanza'] },
+  { nombre: 'Banco Coopcentral', sigla: 'CC', color: '#009639', alias: ['coopcentral'] },
+  { nombre: 'Banco W', sigla: 'W', color: '#E30613', alias: ['banco w'] },
+  { nombre: 'Bancamía', sigla: 'BM', color: '#E5007E', alias: ['bancamia'] },
+  { nombre: 'Banco Mundo Mujer', sigla: 'MM', color: '#C4007A', alias: ['mundo mujer'] },
+  { nombre: 'Banco Santander', sigla: 'SA', color: '#EC0000', alias: ['santander'] },
+  { nombre: 'Citibank', sigla: 'CI', color: '#003B70', alias: ['citibank', 'citi'] },
+  { nombre: 'Banco Unión', sigla: 'BU', color: '#00A0DF', alias: ['banco union', 'giros y finanzas'] },
+  { nombre: 'Mibanco', sigla: 'MI', color: '#00A94F', alias: ['mibanco'] },
+  { nombre: 'Ban100', sigla: '100', color: '#F15A22', alias: ['ban100'] },
+  { nombre: 'Coltefinanciera', sigla: 'CF', color: '#D2232A', alias: ['coltefinanciera'] },
+  { nombre: 'Lulo Bank', sigla: 'LU', color: '#1DE9B6', claro: true, alias: ['lulo'] },
+  { nombre: 'Nu', sigla: 'NU', color: '#820AD1', alias: ['nubank', 'nu'] },
+  { nombre: 'Pibank', sigla: 'PB', color: '#FF6A13', alias: ['pibank'] },
+  { nombre: 'Nequi', sigla: 'NQ', color: '#DA0081', alias: ['nequi'] },
+  { nombre: 'Daviplata', sigla: 'DP', color: '#E1251B', alias: ['daviplata'] },
+  { nombre: 'Movii', sigla: 'MV', color: '#6F2DA8', alias: ['movii'] },
+  { nombre: 'RappiPay', sigla: 'RP', color: '#FF441F', alias: ['rappipay', 'rappi'] },
+  { nombre: 'Dale!', sigla: 'DA', color: '#00A88E', alias: ['dale'] },
+  { nombre: 'Ualá', sigla: 'UA', color: '#3E6BFD', alias: ['uala'] },
+];
+
+const norm = (s) => ` ${String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+
+// «Tarjeta Nu», «Nubank», «Banco de Bogotá» → su banco. Alias cortos (nu, gnb) solo como palabra entera.
+export function bancoDe(...textos) {
+  for (const texto of textos) {
+    const t = norm(texto);
+    if (t.trim() === '') continue;
+    const b = BANCOS.find((x) => x.alias.some((a) => (a.length <= 4 ? t.includes(` ${a} `) : t.includes(` ${a}`))));
+    if (b) return b;
+  }
+  return null;
+}
