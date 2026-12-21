@@ -12,7 +12,7 @@ export function ultimosUsados(movimientos, tipo) {
 }
 
 // Gastos/ingresos que la persona repite (misma categoría, valor y cuenta) en los últimos `dias`.
-export function atajosFrecuentes(movimientos, { hoy, dias = 60, max = 4 } = {}) {
+export function atajosFrecuentes(movimientos, { hoy, dias = 60, max = 6 } = {}) {
   const desde = sumarDias(hoy, -dias);
   const grupos = new Map();
   for (const m of vivos(movimientos)) {
@@ -46,4 +46,32 @@ export function cambiosDeSaldo(anterior, nuevo) {
   sumar(nuevo, 1);
   for (const k of Object.keys(out)) if (out[k] === 0) delete out[k];
   return out;
+}
+
+// Último gasto o ingreso vivo (por createdAt); ignora transferencias y borrados.
+export function ultimoMovimiento(movs) {
+  return vivos(movs).filter((m) => (m.tipo === 'gasto' || m.tipo === 'ingreso') && !m.recurrenteId)
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0] || null;
+}
+
+// Copia con los ids de idsPrimero al inicio (en ese orden) y el resto en su orden.
+export function ordenarCategorias(categorias, idsPrimero = []) {
+  const lista = categorias || [];
+  const primeros = (idsPrimero || []).map((id) => lista.find((c) => c.id === id)).filter(Boolean);
+  return [...new Set(primeros)].concat(lista.filter((c) => !primeros.includes(c)));
+}
+
+// «= $1.000.000» mientras se escribe; vacío si no hay valor válido.
+export function textoEco(valor) {
+  const n = Number(valor);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return '= $' + String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+// Otras cuentas vivas que alcanzan para `valor`, de mayor a menor saldo.
+export function opcionesPago({ cuentas, saldos, valor, cuentaId }) {
+  return (cuentas || []).filter((c) => c && !c.deleted && !c.archivada && c.id !== cuentaId)
+    .map((c) => ({ id: c.id, nombre: c.nombre, saldo: Number(saldos?.[c.id]) || 0 }))
+    .filter((c) => c.saldo >= valor)
+    .sort((a, b) => b.saldo - a.saldo);
 }

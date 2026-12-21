@@ -74,8 +74,11 @@ export function validarPagoTarjeta({ estado, pago, hoy }) {
 const ORDEN = { compra: 0, pago: 1, corte: 2 };
 
 // Cuota de capital de un corte: la última toma lo que falte; con prepago se acorta el plazo.
+// formaPago 'minimo' (saldo que ya debías pagado con el mínimo): se difiere a 36 cuotas. Sin formaPago, igual que siempre.
+const CUOTAS_MINIMO = 36;
 function cuotaCapital(c) {
-  return c.cuotasFact + 1 >= c.cuotas ? c.restante : Math.min(Math.round(c.valor / c.cuotas), c.restante);
+  const n = c.formaPago === 'minimo' ? CUOTAS_MINIMO : c.cuotas;
+  return c.cuotasFact + 1 >= n ? c.restante : Math.min(Math.round(c.valor / n), c.restante);
 }
 
 export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, hoy, { proyectarHasta = null, sinPagosNuevos = null } = {}) {
@@ -133,7 +136,7 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
   const reducir = (valor) => aplicarPago(valor);
 
   for (const ev of eventos) {
-    if (ev.c) { lista.push({ id: ev.c.id, valor: ev.c.valor, cuotas: ev.c.cuotas, restante: ev.c.valor, cuotasFact: 0, fact: 0 }); enPeriodo = true; continue; }
+    if (ev.c) { lista.push({ id: ev.c.id, valor: ev.c.valor, cuotas: ev.c.cuotas, formaPago: ev.c.formaPago, restante: ev.c.valor, cuotasFact: 0, fact: 0 }); enPeriodo = true; continue; }
     if (ev.p) { aplicarPago(ev.p.valor); continue; }
 
     // ----- corte -----
@@ -145,7 +148,7 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
     const detalle = [];
     for (const c of lista) {
       if (c.restante <= 0) continue;
-      const interes = c.cuotas > 1 && tasa > 0 ? Math.round(((c.restante + c.fact) * tasa) / 100) : 0;
+      const interes = (c.cuotas > 1 || c.formaPago === 'minimo') && tasa > 0 ? Math.round(((c.restante + c.fact) * tasa) / 100) : 0;
       const cap = cuotaCapital(c);
       c.restante -= cap; c.fact += cap; c.cuotasFact += 1;
       capital += cap; intereses += interes;
@@ -209,7 +212,7 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
       const vivas = sim.filter((c) => c.restante + c.fact > 0);
       if (!vivas.length) break;
       for (const c of vivas) {
-        if (c.cuotas > 1) costoSoloMinimo += Math.round(((c.restante + c.fact) * tasa) / 100);
+        if (c.cuotas > 1 || c.formaPago === 'minimo') costoSoloMinimo += Math.round(((c.restante + c.fact) * tasa) / 100);
         c.fact = 0;
         if (c.restante > 0) {
           const cap = cuotaCapital(c);
@@ -291,6 +294,21 @@ export function fechasTarjetas(datos, { desde = null, hasta, hoy }) {
     }
   }
   return items.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.titulo.localeCompare(b.titulo, 'es'));
+}
+
+// Próximo pago de cada tarjeta con saldo, sin límite de ventana: el extracto pendiente más viejo o el próximo que cortará.
+export function proximoPagoTarjetas(datos, hoy) {
+  const out = [];
+  for (const t of tarjetasActivas(datos)) {
+    const base = estadoDe(datos, t, hoy);
+    if (!(base.saldo > 0)) continue;
+    const est = estadoDe(datos, t, hoy, { proyectarHasta: sumarDias(hoy, 400) });
+    const m = proximoPagoMinimo(est);
+    if (!(m.valor > 0) || !m.fechaLimite) continue;
+    const x = est.extractos.find((y) => y.fechaCorte === m.fechaCorte);
+    out.push({ tarjetaId: t.id, nombre: t.nombre, fecha: m.fechaLimite, minimo: m.valor, total: x ? (m.estimado ? x.pagoTotal : x.pagoTotal - x.pagado) : m.valor, estimado: m.estimado });
+  }
+  return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.nombre.localeCompare(b.nombre, 'es'));
 }
 
 export function aportePatrimonio(datos, hoy) {

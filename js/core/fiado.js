@@ -4,13 +4,13 @@ import { normalizarPrestamo, estadoPrestamo } from './prestamos.js';
 
 const esEntero = (n) => Number.isInteger(n);
 
-export function crearFiadoRapido({ id, clienteId, valor, fecha, negocioId, nota = '', ajustes }) {
+export function crearFiadoRapido({ id, clienteId, valor, fecha, negocioId, nota = '', fechaCobro = null, ajustes }) {
   return {
     id,
     ...normalizarPrestamo({
       clienteId, entregado: valor, totalDevolver: valor, valorCuota: valor, numCuotas: 1, frecuencia: 'mensual',
       fechaInicio: fecha, fechaPrimeraCuota: sumarDias(fecha, 30), mora: { porcentaje: 0, base: 'saldo', periodicidad: 'mensual' },
-      cuentaId: null, origen: 'venta', ventaId: null, fiado: true, nota, negocioId,
+      cuentaId: null, origen: 'venta', ventaId: null, fiado: true, nota, negocioId, fechaCobro: fechaCobro && esFechaValida(fechaCobro) ? fechaCobro : null,
     }, ajustes || {}),
   };
 }

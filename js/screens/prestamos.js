@@ -27,7 +27,8 @@ const NOMBRE_FRECUENCIA_PLURAL = { diaria: 'Diarios', semanal: 'Semanales', quin
 
 /** Etiqueta de estado de un préstamo (HtmlSeguro). */
 export function etiquetaEstado(est, p) {
-  if (p?.porCompletar && est.estado !== 'perdida' && est.estado !== 'renovado') return etiqueta('Por completar', 'alerta');
+  if (p?.abierto && (est.estado === 'atrasado' || est.estado === 'en-mora')) return etiqueta('Cuenta abierta', 'neutro');
+  if (p?.porCompletar && est.estado !== 'perdida' && est.estado !== 'renovado') return etiqueta('Faltan datos', 'alerta');
   const [texto, tono] = ESTADOS[est.estado] || ['—', 'neutro'];
   return etiqueta(est.estado === 'pagado' && (p?.origen === 'venta' || p?.fiado) ? 'Cuenta saldada' : texto, tono);
 }
@@ -44,7 +45,7 @@ let filtroFrec = 'todas';
 const FILTROS_ESTADO = [
   ['activos', 'Activos', (x) => x.p.estado === 'activo' && !x.est.cerrado],
   ['atrasados', 'Atrasados', (x) => x.p.estado === 'activo' && !x.est.cerrado && (x.est.estado === 'atrasado' || x.est.estado === 'en-mora')],
-  ['completar', 'Por completar', (x) => x.p.estado === 'activo' && !x.est.cerrado && x.p.porCompletar],
+  ['completar', 'Faltan datos', (x) => x.p.estado === 'activo' && !x.est.cerrado && x.p.porCompletar],
   ['cerrados', 'Cerrados', (x) => x.est.cerrado && x.p.estado !== 'perdida'],
   ['perdidas', 'Pérdidas', (x) => x.p.estado === 'perdida'],
 ];
@@ -62,7 +63,7 @@ function renderLista(cont) {
 
   pintar(cont, html`
     <div class="pila pila--grande">
-      ${porCompletar ? html`<div class="banner banner--alerta">Tienes ${porCompletar} préstamo${porCompletar === 1 ? '' : 's'} por completar. Toca uno para agregar los datos que faltan.</div>` : ''}
+      ${porCompletar && filtroEstado !== 'completar' ? html`<p class="texto-2"><button type="button" class="btn btn--texto btn--chico" data-accion="estado" data-v="completar">${porCompletar} préstamo${porCompletar === 1 ? '' : 's'} con datos por completar · Ver ▸</button></p>` : ''}
       <div class="pila pila--chica">
         <div class="chips">${FILTROS_ESTADO.map(([k, texto, fn]) => html`
           <button type="button" class="chip ${k === filtroEstado ? 'chip--activo' : ''}" data-accion="estado" data-v="${k}">${texto} (${todos.filter((x) => fn(x) && frecOk(x)).length})</button>`)}</div>

@@ -3,7 +3,7 @@ import * as store from '../data/store.js';
 import { html, montar, delegar, cifra, toast } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { hoy, MESES_CORTOS, sumarMeses } from '../core/fechas.js';
-import { PERIODOS, periodo, filtrar, balance, balancePorMes, gananciaNegocios, filasExportar, csvMovimientos } from '../core/reportes.js';
+import { PERIODOS, periodo, filtrar, balance, balancePorMes, gananciaNegocios, recortarMesesVacios, filasExportar, csvMovimientos } from '../core/reportes.js';
 import { usaNegocios } from '../core/perfil.js';
 import { descargarArchivo } from '../ui/recordatorios.js';
 import { flujosCaja, patrimonioNeto } from '../core/capital.js';
@@ -72,12 +72,14 @@ export function bloquePlata(bal, { desdeEntro = [] } = {}) {
 export function bloqueGanancia(filas) {
   return (filas || []).map((g) => {
     const pierde = g.teDejo < 0;
+    const soloIntereses = g.vendiste === 0 && g.intereses > 0; // prestamista: no hubo ventas, solo intereses; sin «Facturaste $0» ni un 100 % sin sentido
     return html`<section class="tarjeta pila pila--chica di-ganancia" aria-label="Ganancia de ${g.nombre}">
       <h3 class="tarjeta__titulo">${g.nombre}</h3>
-      <div class="di-linea"><span>${g.conVentas ? 'Vendiste' : 'Facturaste'}</span><strong>${formatoPesos(g.vendiste)}</strong></div>
+      ${soloIntereses ? '' : html`<div class="di-linea"><span>${g.conVentas ? 'Vendiste' : 'Facturaste'}</span><strong>${formatoPesos(g.vendiste)}</strong></div>`}
+      ${g.intereses > 0 ? html`<div class="di-linea"><span class="${soloIntereses ? '' : 'texto-2'}">${soloIntereses ? 'Intereses cobrados' : '+ Intereses cobrados'}</span><strong>${formatoPesos(g.intereses)}</strong></div>` : ''}
       ${g.costo > 0 ? html`<div class="di-linea"><span class="texto-2">− Costo de lo vendido</span><strong>${formatoPesos(g.costo)}</strong></div>` : ''}
       ${g.negocioId === 'neg-personal' ? '' : html`<div class="di-linea"><span class="texto-2">− Gastos del negocio</span><strong>${formatoPesos(g.gastos)}</strong></div>`}
-      <div class="di-linea di-linea--total ${pierde ? 'di-cambio--baja' : 'di-cambio--sube'}"><span>${pierde ? '= Perdiste' : '= Te dejó'}</span><strong>${formatoPesos(Math.abs(g.teDejo))}${g.porcentaje === null ? '' : ` (${g.porcentaje} %)`}</strong></div>
+      <div class="di-linea di-linea--total ${pierde ? 'di-cambio--baja' : 'di-cambio--sube'}"><span>${pierde ? '= Perdiste' : '= Te dejó'}</span><strong>${formatoPesos(Math.abs(g.teDejo))}${g.porcentaje === null || soloIntereses ? '' : ` (${g.porcentaje} %)`}</strong></div>
       ${g.fiadoSinCosto > 0 ? html`<p class="texto-2 di-nota di-gris">Fiado sin detalle de producto: ${formatoPesos(g.fiadoSinCosto)} (sin costo anotado, no cuenta en la ganancia)</p>` : ''}
       ${g.sinCobrar > 0 ? html`<p class="texto-2 di-nota di-gris">De esto, facturado sin cobrar: ${formatoPesos(g.sinCobrar)}</p>` : ''}
     </section>`;
@@ -139,12 +141,25 @@ function pintarReportes(cont) {
     </section>`;
   };
   const secMeses = () => {
-    const meses = balancePorMes({ flujos: flujosTodos, transacciones: delNegocio, desde: desdeMes, hasta: per.hasta })
-      .map((m) => ({ clave: m.mes, nombre: etiquetaMes(m.mes), largo: mesLargo(m.mes), entro: m.entro, salio: m.salio }));
+    const meses = recortarMesesVacios(balancePorMes({ flujos: flujosTodos, transacciones: delNegocio, desde: desdeMes, hasta: per.hasta })
+      .map((m) => ({ clave: m.mes, nombre: etiquetaMes(m.mes), largo: mesLargo(m.mes), entro: m.entro, salio: m.salio })));
     return html`<section class="tarjeta">
       <h3 class="tarjeta__titulo">Entró y salió por mes</h3>
       ${barrasMeses(meses)}
       <p class="gr-detalle" data-gr-detalle aria-live="polite">Toca un mes para ver el detalle.</p>
+    </section>`;
+  };
+  // Lo que tengo menos lo que debo: en texto, sin rojo grande aunque el resultado sea negativo.
+  const secMiPatrimonio = () => {
+    const p = patrimonioNeto(d, hoyF, registro.aportesPatrimonio(d, hoyF));
+    const sub = (l) => l.map((x) => html`<div class="di-linea"><span class="texto-3">${x.texto}</span><span class="texto-3">${formatoPesos(x.valor)}</span></div>`);
+    return html`<section class="tarjeta pila pila--chica" aria-label="Mi patrimonio">
+      <h3 class="tarjeta__titulo">Mi patrimonio ${ayuda('patrimonio')}</h3>
+      <div class="di-linea"><span>Lo que tengo</span><strong>${formatoPesos(p.tienes.total)}</strong></div>
+      <div class="di-sublineas">${sub(p.tienes.lineas)}</div>
+      <div class="di-linea"><span>Lo que debo</span><strong>${formatoPesos(p.debes.total)}</strong></div>
+      ${p.debes.lineas.length ? html`<div class="di-sublineas">${sub(p.debes.lineas)}</div>` : ''}
+      <div class="di-linea di-linea--total"><span>${p.neto < 0 ? 'Hoy debes más de lo que tienes' : '= Te queda'}</span><strong>${formatoPesos(Math.abs(p.neto))}${p.neto < 0 ? ' más' : ''}</strong></div>
     </section>`;
   };
   const secPatrimonio = () => {
@@ -180,6 +195,7 @@ function pintarReportes(cont) {
       ${seguro('alertas', secAlertas)}
       ${seguro('categorias', secCategorias)}
       ${seguro('meses', secMeses)}
+      ${seguro('mi-patrimonio', secMiPatrimonio)}
       ${seguro('patrimonio', secPatrimonio)}
       <button type="button" class="btn btn--secundario btn--bloque" data-exportar>Exportar a Excel</button>
     </div>`);

@@ -20,7 +20,8 @@ import {
 } from '../core/inventario.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta, pausa } from './cuentas.js';
 import { abrirFormCliente } from './clientes.js';
-import { confirmarSaldo } from '../ui/saldo.js';
+import { elegirCuenta } from '../ui/saldo.js';
+import { gananciaVentas } from '../core/reportes.js';
 
 // ---------- Ayudantes (los usan también servicios.js y comisiones.js) ----------
 
@@ -149,7 +150,8 @@ function renderInventario(cont) {
   const estados = activos.map((p) => estadoProducto(p, d.movInventario));
   const unidades = estados.reduce((s, e) => s + Math.max(0, e.unidades), 0);
   const bajos = activos.map((p, i) => ({ p, e: estados[i] })).filter((x) => x.e.bajo);
-  const ganancia = estados.reduce((s, e) => s + e.gananciaTotal, 0);
+  const hoyF = hoy();
+  const ganancia = gananciaVentas({ datos: d, desde: `${hoyF.slice(0, 7)}-01`, hasta: hoyF }).ganancia;
 
   const raiz = pintar(cont, html`
     <div class="pila pila--grande">
@@ -159,7 +161,7 @@ function renderInventario(cont) {
         <div class="ng-stats">
           <div class="ng-stat"><div class="ng-stat__valor">${activos.length}</div><div class="ng-stat__rotulo">productos</div></div>
           <div class="ng-stat"><div class="ng-stat__valor">${unidades}</div><div class="ng-stat__rotulo">unidades</div></div>
-          <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(ganancia)}</div><div class="ng-stat__rotulo">ganancia en ventas</div></div>
+          <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(ganancia)}</div><div class="ng-stat__rotulo">Gané en ventas este mes</div></div>
         </div>
       </div>
       ${bajos.map(({ p, e }) => html`<a class="banner banner--alerta" href="#/producto?id=${p.id}"><span class="banner__texto">${e.unidades <= 0 ? `Se te acabó ${p.nombre}` : `Te quedan ${unidadesTexto(e.unidades)} de ${p.nombre}`}. Toca para reponer.</span></a>`)}
@@ -491,7 +493,11 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
         return;
       }
       const anterior = editado && editado.cuentaId === v.cuentaId ? editado.valor : 0;
-      if (v.cuentaId && !(await confirmarSaldo({ cuentaId: v.cuentaId, valor, anterior }))) { mostrarErroresSeguro(form, { cuentaId: 'Elige otra cuenta' }); return; }
+      if (v.cuentaId) {
+        const elegida = await elegirCuenta({ cuentaId: v.cuentaId, valor, anterior });
+        if (!elegida) return;
+        if (elegida !== v.cuentaId) { v.cuentaId = elegida; const sel = form.querySelector('[name="cuentaId"]'); if (sel) sel.value = elegida; }
+      }
       const campos = { productoId: p.id, tipo: 'compra', unidades, valor, fecha: v.fecha, cuentaId: v.cuentaId || null, clienteId: null, prestamoId: null, negocioId: p.negocioId, nota: v.nota || '' };
       if (editado) { await store.actualizar('movInventario', id, campos); toast('Cambios guardados', { tipo: 'ok' }); cerrar(id); }
       else { const m = await store.crear('movInventario', campos); celebrar('¡Compra registrada!'); cerrar(m.id); }
@@ -501,7 +507,7 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
 
 // ---------- Venta con varios productos (contado, fiado o a cuotas) ----------
 
-export async function abrirVenta({ productoId = null, id = null } = {}) {
+export async function abrirVenta({ productoId = null, id = null, cobro = 'contado', clienteId = '' } = {}) {
   if (id) return abrirEditarVenta({ id });
   if (!(await asegurarCuenta())) return null;
   const d = store.datos();
@@ -535,9 +541,9 @@ export async function abrirVenta({ productoId = null, id = null } = {}) {
         <div class="pila" data-lineas></div>
         ${boton('+ Agregar otro producto', { variante: 'secundario', bloque: true, attrs: { 'data-agregar': '1' } })}
         <div class="ng-total" data-total aria-live="polite"></div>
-        ${segmentado({ nombre: 'cobro', etiqueta: '¿Cómo te pagan?', valor: 'contado', opciones: [{ valor: 'contado', texto: '💵 De contado' }, { valor: 'fiado', texto: tienda ? '📒 Fiado' : '🧾 A crédito sin cuotas' }, { valor: 'cuotas', texto: '🗓️ A cuotas' }] })}
+        ${segmentado({ nombre: 'cobro', etiqueta: '¿Cómo te pagan?', valor: ['contado', 'fiado', 'cuotas'].includes(cobro) ? cobro : 'contado', opciones: [{ valor: 'contado', texto: '💵 De contado' }, { valor: 'fiado', texto: tienda ? '📒 Fiado' : '🧾 A crédito sin cuotas' }, { valor: 'cuotas', texto: '🗓️ A cuotas' }] })}
         <div data-solo="contado">${selector({ nombre: 'cuentaId', etiqueta: 'Entra a la cuenta', valor: cuentaPorDefecto(d) || '', opciones: cuentas })}</div>
-        ${selector({ nombre: 'clienteId', etiqueta: 'Cliente (opcional)', valor: '', opciones: opcionesClientes(d, 'Sin cliente') })}
+        ${selector({ nombre: 'clienteId', etiqueta: 'Cliente (opcional)', valor: clienteId || '', opciones: opcionesClientes(d, 'Sin cliente') })}
         <p class="texto-3" data-solo="fiado" hidden>${tienda ? 'Queda en su cuenta de fiados: abona cuando pueda, sin cuotas ni recargo.' : 'Una sola cuota a 30 días, sin recargo.'}</p>
         <div class="ng-plan" data-solo="cuotas" hidden>
           <div class="ng-plan__titulo">Plan de cuotas ${ayuda('venta-credito')}</div>

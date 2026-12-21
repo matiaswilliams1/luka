@@ -1,11 +1,11 @@
 // Gastos e ingresos fijos (recurrentes): lista y formulario. Tipo 'servicio' (igualas) lo maneja Servicios.
 import * as store from '../data/store.js';
-import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
+import { mostrarNegocio, negocioAlGuardar, perfilesDe, PERFILES_GUIA } from '../core/perfil.js';
 import { html, $, toast, confirmar, mostrarErrores, boton, cifra, fila, listaVacia, campoTexto, campoDinero, campoFecha, campoArea, selector, segmentado, etiqueta } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { hoy, formatoCorto, sumarDias } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
-import { normalizarRecurrente, validarRecurrente, totalMensual, siguienteFecha } from '../core/recurrentes.js';
+import { normalizarRecurrente, validarRecurrente, totalMensual, siguienteFecha, categoriaPorNombre } from '../core/recurrentes.js';
 import { ultimosUsados } from '../core/anotar.js';
 import { pintar, hojaForm, alEnviar, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 
@@ -33,6 +33,9 @@ async function abrir(editado, tipoIni) {
     const u = ultimosUsados(d.movimientos, tipo)?.cuentaId;
     return u && d.cuentas.some((c) => c.id === u && !c.archivada) ? u : efectivo;
   };
+  const clientes = (d.clientes || []).filter((c) => !c.deleted).map((c) => ({ valor: c.id, texto: c.nombre }));
+  // Categorías del perfil primero (mismo criterio que al anotar).
+  const delPerfil = new Set(perfilesDe(d.ajustes).flatMap((id) => PERFILES_GUIA.find((p) => p.id === id)?.categorias || []));
   const cuentaIni = editado?.cuentaId || cuentaDe(tipoIni);
   return hojaForm({
     titulo: editado ? 'Editar gasto o ingreso fijo' : 'Gasto o ingreso fijo',
@@ -46,7 +49,8 @@ async function abrir(editado, tipoIni) {
         ${campoFecha({ nombre: 'fecha', etiqueta: editado ? 'Próxima fecha' : 'Primera fecha', valor: editado?.proximaFecha || hoy(), requerido: true })}
         ${selector({ nombre: 'cuentaId', etiqueta: 'Cuenta', valor: cuentaIni, opciones: cuentas, requerido: true })}
         <div class="campo"><label class="campo__etiqueta" for="rec-cat">Categoría</label><select class="campo__control" id="rec-cat" name="categoriaId"></select></div>
-        ${mostrarNegocio(d, editado) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: editado?.negocioId || 'neg-personal', opciones: negocios }) : ''}
+        ${clientes.length ? html`<div data-rec-cliente>${selector({ nombre: 'clienteId', etiqueta: 'Cliente (opcional)', valor: editado?.clienteId || '', opciones: [{ valor: '', texto: 'Ninguno' }, ...clientes] })}</div>` : ''}
+        ${mostrarNegocio(d, editado) ? selector({ nombre: 'negocioId', etiqueta: '¿De qué negocio es?', valor: editado?.negocioId || 'neg-personal', opciones: negocios }) : ''}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         ${boton(editado ? 'Guardar cambios' : 'Guardar', { tipo: 'submit', bloque: true })}
         ${editado ? html`<div class="rejilla-2">
@@ -59,20 +63,30 @@ async function abrir(editado, tipoIni) {
     const sel = form.elements.categoriaId;
     const llenar = (tipo) => {
       const previa = sel.value || editado?.categoriaId;
-      sel.replaceChildren(...d.categorias.filter((c) => c.tipo === tipo).map((c) => new Option(`${c.emoji} ${c.nombre}`, c.id)));
+      sel.replaceChildren(...d.categorias.filter((c) => c.tipo === tipo).sort((a, b) => delPerfil.has(b.id) - delPerfil.has(a.id)).map((c) => new Option(`${c.emoji} ${c.nombre}`, c.id)));
       // Sin categoría elegida: «Otros» (no la primera de la lista).
       const otros = tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso';
       if ([...sel.options].some((o) => o.value === previa)) sel.value = previa;
       else if ([...sel.options].some((o) => o.value === otros)) sel.value = otros;
     };
     const verCadaDias = () => { $('[name="cadaDias"]', form).closest('.campo').hidden = form.elements.frecuencia.value !== 'cada-n'; };
-    llenar(tipoIni); verCadaDias();
+    const verCliente = (tipo) => { const w = $('[data-rec-cliente]', form); if (w) w.hidden = tipo !== 'ingreso'; };
+    llenar(tipoIni); verCadaDias(); verCliente(tipoIni);
+    // C26: si no tocó la categoría, el nombre sugiere una (medicamentos → Salud).
+    let catTocada = !!editado;
+    form.addEventListener('input', (ev) => {
+      if (ev.target.name !== 'nombre' || catTocada) return;
+      const tipo = form.elements.tipo.value;
+      const id = categoriaPorNombre(ev.target.value, d.categorias.filter((c) => c.tipo === tipo));
+      if (id && [...sel.options].some((o) => o.value === id)) sel.value = id;
+    });
     if (!editado) form.elements.nombre?.focus({ preventScroll: true }); // T15: el primer campo es el nombre
     let cuentaTocada = false;
     form.addEventListener('change', (ev) => {
       if (ev.target.name === 'cuentaId') cuentaTocada = true;
+      if (ev.target.name === 'categoriaId') catTocada = true;
       if (ev.target.name === 'tipo') {
-        llenar(ev.target.value);
+        llenar(ev.target.value); verCliente(ev.target.value);
         if (!editado && !cuentaTocada) form.elements.cuentaId.value = cuentaDe(ev.target.value);
       }
       if (ev.target.name === 'frecuencia') verCadaDias();
@@ -93,7 +107,7 @@ async function abrir(editado, tipoIni) {
       const cambioFecha = !editado || v.fecha !== editado.proximaFecha;
       const campos = normalizarRecurrente({
         tipo: v.tipo, nombre: v.nombre, valor: Number.isInteger(v.valor) ? v.valor : 0, frecuencia: v.frecuencia,
-        cadaDias: v.cadaDias, cuentaId: v.cuentaId, categoriaId: v.categoriaId || null, negocioId: negocioAlGuardar(v.negocioId, editado), nota: v.nota || '',
+        cadaDias: v.cadaDias, cuentaId: v.cuentaId, categoriaId: v.categoriaId || null, clienteId: clientes.length ? (v.tipo === 'ingreso' ? (v.clienteId || null) : null) : (editado?.clienteId || null), negocioId: negocioAlGuardar(v.negocioId, editado), nota: v.nota || '',
         activo: editado ? editado.activo !== false : true,
         // Si se cambia la fecha, la serie arranca desde ahí (así los siguientes cobros caen el mismo día).
         fechaInicio: cambioFecha ? v.fecha : editado.fechaInicio, proximaFecha: v.fecha,

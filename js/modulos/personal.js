@@ -1,14 +1,15 @@
 // Módulo «personal» (siempre activo): gastos, ingresos, transferencias y gastos/ingresos fijos.
 import { registrarModulo } from './registro.js';
 import * as store from '../data/store.js';
-import { toast } from '../ui/ui.js';
+import { toast, abrirHoja, html, boton, $ } from '../ui/ui.js';
 import { hoy } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
-import { fechasRecurrentes, marcarHecho, omitir, fechaCubierta } from '../core/recurrentes.js';
+import { fechasRecurrentes, marcarHecho, omitir, fechaCubierta, deshacerSalto, textoAdelantado } from '../core/recurrentes.js';
 import { transaccionesMovimientos } from '../core/capital.js';
 import { abrirMovimiento } from '../screens/registrar.js';
 import { abrirFormRecurrente } from '../screens/recurrentes.js';
 import { elegirCuenta } from '../ui/saldo.js';
+import { formatoCorto } from '../core/fechas.js';
 
 // La cuenta del recurrente si aún existe; si no, efectivo o la primera cuenta activa.
 function cuentaPara(rec) {
@@ -17,19 +18,47 @@ function cuentaPara(rec) {
   return (d.cuentas.find((c) => !c.archivada && c.tipo === 'efectivo') || d.cuentas.find((c) => !c.archivada))?.id || null;
 }
 
-async function marcar(rec) {
+// C10: fecha futura → confirma el pago por adelantado y deja escoger la cuenta. Devuelve el id de cuenta o null.
+function confirmarAdelantado(rec, fecha, cuentaRec) {
+  const gasto = rec.tipo === 'gasto';
+  const cuentas = store.datos().cuentas.filter((c) => !c.archivada && !c.deleted);
+  return new Promise((resolver) => {
+    let res = null;
+    const { cerrada } = abrirHoja({
+      titulo: gasto ? '¿Pagar por adelantado?' : '¿Ya te pagaron por adelantado?',
+      contenido: html`<form class="pila" novalidate>
+        <p class="texto-2">${textoAdelantado(rec, fecha, hoy())}</p>
+        <label class="campo"><span class="campo__etiqueta">${gasto ? 'Sale de' : 'Entra a'}</span>
+          <select class="campo__control" name="cuenta">${cuentas.map((c) => html`<option value="${c.id}" ${c.id === cuentaRec ? 'selected' : ''}>${c.nombre}</option>`)}</select></label>
+        ${boton(gasto ? 'Sí, ya lo pagué' : 'Sí, ya me pagaron', { tipo: 'submit', bloque: true })}
+        ${boton('Cancelar', { variante: 'texto', bloque: true, attrs: { 'data-cerrar': true } })}
+      </form>`,
+      alAbrir: (el, cerrar) => {
+        $('form', el)?.addEventListener('submit', (ev) => { ev.preventDefault(); res = $('select', el)?.value || cuentaRec; cerrar(); });
+      },
+    });
+    cerrada.then(() => resolver(res));
+  });
+}
+
+async function marcar(rec, fecha) {
   const cuentaRec = cuentaPara(rec);
   if (!cuentaRec) { toast('Primero crea una cuenta para registrarlo', { tipo: 'error' }); return; }
   const gasto = rec.tipo === 'gasto';
+  let cuentaSel = cuentaRec;
+  if (fecha && fecha > hoy()) {
+    cuentaSel = await confirmarAdelantado(rec, fecha, cuentaRec);
+    if (!cuentaSel) return;
+  }
   // T6: si no alcanza, se escoge otra cuenta ahí mismo (el fijo conserva la suya).
-  const cuentaId = gasto ? await elegirCuenta({ cuentaId: cuentaRec, valor: rec.valor }) : cuentaRec;
+  const cuentaId = gasto ? await elegirCuenta({ cuentaId: cuentaSel, valor: rec.valor }) : cuentaSel;
   if (!cuentaId) return;
   const previa = rec.proximaFecha; // el objeto se muta al actualizar: guardar antes
   const { movimiento, cambios } = marcarHecho(rec, { fecha: hoy(), cuentaId });
   const m = await store.crear('movimientos', movimiento);
   await store.actualizar('recurrentes', rec.id, cambios);
-  const otra = cuentaId !== cuentaRec ? store.obtener('cuentas', cuentaId)?.nombre : null;
-  toast(otra ? `Pagado desde ${otra}: ${rec.nombre} ${formatoPesos(movimiento.valor)}` : `${gasto ? 'Pagado' : 'Recibido'}: ${rec.nombre} ${formatoPesos(movimiento.valor)}`, {
+  const nomCuenta = store.obtener('cuentas', cuentaId)?.nombre;
+  toast(`${gasto ? 'Pagado' : 'Recibido'}: ${rec.nombre} ${formatoPesos(movimiento.valor)}${nomCuenta ? ` · ${gasto ? 'de' : 'a'} ${nomCuenta}` : ''}`, {
     tipo: 'ok', duracion: 6000,
     accion: { texto: 'Deshacer', alTocar: async () => {
       try {
@@ -37,6 +66,20 @@ async function marcar(rec) {
         await store.actualizar('recurrentes', rec.id, { proximaFecha: previa });
         toast('Listo, se deshizo');
       } catch (e) { console.error('Deshacer recurrente:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
+    } },
+  });
+}
+
+// C19: salta este mes y deja una marca con Deshacer.
+async function saltar(rec) {
+  const desde = rec.proximaFecha;
+  const cambios = { ...omitir(rec), ultimoSalto: { fecha: hoy(), desde } };
+  await store.actualizar('recurrentes', rec.id, cambios);
+  toast(`Saltado este mes. Vuelve el ${formatoCorto(cambios.proximaFecha)}`, {
+    tipo: 'ok', duracion: 6000,
+    accion: { texto: 'Deshacer', alTocar: async () => {
+      try { await store.actualizar('recurrentes', rec.id, { proximaFecha: desde, ultimoSalto: null }); toast('Listo, se deshizo'); }
+      catch (e) { console.error('Deshacer salto:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
     } },
   });
 }
@@ -71,14 +114,18 @@ registrarModulo({
   async ejecutar(clave, item) {
     const rec = store.obtener('recurrentes', item.extra?.recId);
     if (!rec) return;
+    if (clave === 'deshacer' && String(item.clave || '').startsWith('rec-salto:')) {
+      if (rec.ultimoSalto) { await store.actualizar('recurrentes', rec.id, deshacerSalto(rec)); toast('Listo, se deshizo'); }
+      return;
+    }
     if (clave === 'deshacer') { await deshacer(rec, item.extra?.movId); return; }
     if (clave === 'editar') {
       const m = store.obtener('movimientos', item.extra?.movId);
       if (m) abrirMovimiento({ tipo: m.tipo, id: m.id });
       return;
     }
-    if (clave === 'omitir') { await store.actualizar('recurrentes', rec.id, omitir(rec)); toast('Listo, omitido por esta vez'); }
-    else if (clave === 'hecho') await marcar(rec);
+    if (clave === 'omitir') await saltar(rec);
+    else if (clave === 'hecho') await marcar(rec, item.fecha);
   },
   editar: {
     movimientos: (id) => { const m = store.obtener('movimientos', id); return m ? abrirMovimiento({ tipo: m.tipo, id }) : null; },

@@ -131,34 +131,57 @@ export function balancePorMes({ flujos = [], transacciones = [], desde, hasta } 
   return out;
 }
 
+/** Quita del inicio los meses sin entradas ni salidas; deja al menos el último. */
+export function recortarMesesVacios(meses) {
+  const l = meses || [];
+  let i = 0;
+  while (i < l.length - 1 && !l[i].entro && !l[i].salio) i++;
+  return l.slice(i);
+}
+
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
 const enRango = (f, desde, hasta) => f >= desde && f <= hasta;
 
-// «Vendiste − Costo − Gastos del negocio = Te dejó». sinCobrar es parte de vendiste (informativo, no se resta).
+// Ventas y pérdidas de inventario del rango, con su negocio: la fuente única de «vendido» y «costo».
+function ventasInventario(datos, desde, hasta) {
+  const movs = datos.movInventario || [];
+  const out = [];
+  for (const p of vivos(datos.productos)) {
+    const est = estadoProducto(p, movs);
+    const neg = (movId) => (vivos(movs).find((m) => m.id === movId) || {}).negocioId || p.negocioId || 'neg-personal';
+    for (const v of est.ventas) if (enRango(v.fecha, desde, hasta)) out.push({ negocioId: neg(v.movId), vendido: v.valor, costo: v.costo });
+    for (const l of est.perdidas) if (enRango(l.fecha, desde, hasta)) out.push({ negocioId: neg(l.movId), vendido: 0, costo: l.costo, perdida: true });
+  }
+  return out;
+}
+
+/** Ganancia de las ventas de inventario del rango: la misma cuenta de costo que usa gananciaNegocios. */
+export function gananciaVentas({ datos, desde, hasta } = {}) {
+  const l = ventasInventario(datos, desde, hasta);
+  const vendido = l.reduce((s, x) => s + x.vendido, 0), costo = l.reduce((s, x) => s + x.costo, 0);
+  return { vendido, costo, ganancia: vendido - costo };
+}
+
+// «Vendiste + Intereses − Costo − Gastos del negocio = Te dejó». sinCobrar es parte de vendiste (informativo, no se resta).
 export function gananciaNegocios({ datos, transacciones = [], desde, hasta, hoy, negocioId = null } = {}) {
   const filas = new Map();
   const fila = (id) => {
     const k = id || 'neg-personal';
-    if (!filas.has(k)) filas.set(k, { negocioId: k, vendiste: 0, costo: 0, gastos: 0, sinCobrar: 0, fiadoSinCosto: 0, conVentas: false });
+    if (!filas.has(k)) filas.set(k, { negocioId: k, vendiste: 0, intereses: 0, costo: 0, gastos: 0, sinCobrar: 0, fiadoSinCosto: 0, conVentas: false });
     return filas.get(k);
   };
-  const movs = datos.movInventario || [];
-  for (const p of vivos(datos.productos)) {
-    const est = estadoProducto(p, movs);
-    const neg = (movId) => (vivos(movs).find((m) => m.id === movId) || {}).negocioId || p.negocioId || 'neg-personal';
-    for (const v of est.ventas) {
-      if (!enRango(v.fecha, desde, hasta)) continue;
-      const f = fila(neg(v.movId));
-      f.vendiste += v.valor; f.costo += v.costo; f.conVentas = true;
-    }
-    for (const l of est.perdidas) if (enRango(l.fecha, desde, hasta)) fila(neg(l.movId)).costo += l.costo;
+  for (const v of ventasInventario(datos, desde, hasta)) {
+    const f = fila(v.negocioId);
+    f.vendiste += v.vendido; f.costo += v.costo;
+    if (!v.perdida) f.conVentas = true;
   }
   for (const t of transacciones) {
     if (!t || t.origen === 'movInventario' || esCompraTarjeta(t) || !enRango(t.fecha, desde, hasta)) continue;
     const id = t.negocioId || 'neg-personal';
     if (t.sinCosto) { fila(id).fiadoSinCosto += t.valor; continue; } // fiado rápido: sin producto ni costo, no entra en la ganancia
     // shortcut: sueldos e ingresos sueltos de la casa no son «ventas»; solo los de un negocio (o de servicios/intereses) cuentan.
-    if (t.tipo === 'ingreso' && !(id === 'neg-personal' && t.origen === 'movimientos')) fila(id).vendiste += t.valor;
+    if (t.tipo === 'ingreso' && t.categoriaId === 'cat-intereses') fila(id).intereses += t.valor; // C15: aparte de lo vendido
+    else if (t.tipo === 'ingreso' && !(id === 'neg-personal' && t.origen === 'movimientos')) fila(id).vendiste += t.valor;
     else if (t.tipo === 'gasto' && id !== 'neg-personal') fila(id).gastos += t.valor;
   }
   for (const s of vivos(datos.serviciosPrestados)) {
@@ -175,11 +198,11 @@ export function gananciaNegocios({ datos, transacciones = [], desde, hasta, hoy,
   const nombres = new Map(vivos(datos.negocios).map((n) => [n.id, n.nombre]));
   return [...filas.values()]
     .filter((f) => !negocioId || f.negocioId === negocioId)
-    .filter((f) => (f.fiadoSinCosto > 0 || (f.negocioId === 'neg-personal' ? f.vendiste > 0 : f.vendiste > 0 || f.costo > 0 || f.gastos > 0 || f.sinCobrar > 0)))
+    .filter((f) => (f.fiadoSinCosto > 0 || (f.negocioId === 'neg-personal' ? f.vendiste + f.intereses > 0 : f.vendiste > 0 || f.intereses > 0 || f.costo > 0 || f.gastos > 0 || f.sinCobrar > 0)))
     .map((f) => {
-      const teDejo = f.vendiste - f.costo - f.gastos;
+      const base = f.vendiste + f.intereses, teDejo = base - f.costo - f.gastos;
       return { ...f, nombre: f.negocioId === 'neg-personal' ? 'Sin negocio asignado' : nombres.get(f.negocioId) || 'Otro negocio',
-        teDejo, porcentaje: f.vendiste > 0 ? Math.round((teDejo * 100) / f.vendiste) : null };
+        teDejo, porcentaje: base > 0 ? Math.round((teDejo * 100) / base) : null };
     })
     .sort((a, b) => b.teDejo - a.teDejo);
 }

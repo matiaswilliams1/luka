@@ -233,13 +233,15 @@ export function itemsPlan(datos, hoy) {
     const saldo = capitalPendienteDeuda(d, datos.pagosDeuda || [], hoy);
     if (!(saldo > 0)) continue;
     const dias = DIAS_PERIODO[d.frecuencia] || 30;
-    out.push({ id: d.id, tipo: 'deuda', nombre: d.acreedor, saldo, tasaMensual: tasaDeuda(d).mensual || 0, minimo: Math.round(((d.valorCuota || 0) * 30) / dias) });
+    const sig = estadoDeuda(d, datos.pagosDeuda || [], hoy).cuotas.find((c) => c.faltante > 0);
+    out.push({ id: d.id, tipo: 'deuda', nombre: d.acreedor, saldo, tasaMensual: tasaDeuda(d).mensual || 0, minimo: Math.round(((d.valorCuota || 0) * 30) / dias), primeraFecha: sig?.fecha || null });
   }
   for (const t of vivos(datos.tarjetas).filter((x) => !x.archivada)) {
     const est = estadoTarjeta(t, datos.comprasTarjeta, datos.pagosTarjeta, datos.ajustesExtracto, hoy, { proyectarHasta: sumarDias(hoy, 62) });
     if (!(est.saldo > 0)) continue;
-    const m = proximoPagoMinimo(est).valor;
-    out.push({ id: t.id, tipo: 'tarjeta', nombre: t.nombre, saldo: est.saldo, tasaMensual: (t.tasaMensual || 0) / 100, minimo: m > 0 ? m : Math.round(est.saldo * 0.05) });
+    const pm = proximoPagoMinimo(est);
+    const m = pm.valor;
+    out.push({ id: t.id, tipo: 'tarjeta', nombre: t.nombre, saldo: est.saldo, tasaMensual: (t.tasaMensual || 0) / 100, minimo: m > 0 ? m : Math.round(est.saldo * 0.05), primeraFecha: pm.fechaLimite || null });
   }
   return out;
 }
@@ -250,19 +252,21 @@ function simular(items, presupuesto, estrategia, hoy, cascada) {
   const pequena = (a, b) => a.saldo0 - b.saldo0 || b.tasaMensual - a.tasaMensual;
   const est = items.filter((x) => x.saldo > 0).map((x) => ({ ...x, saldo0: x.saldo, pagoPrimerMes: 0, mesK: null }));
   est.sort(estrategia === 'pequena' ? pequena : cara);
-  const base = primerDiaMes(hoy);
+  // El mes 1 es el de la primera cuota real (la más temprana), sin irse antes del mes de hoy.
+  const f0 = est.map((x) => x.primeraFecha).filter((f) => f && esFechaValida(f)).sort()[0];
+  const base = primerDiaMes(f0 && primerDiaMes(f0) > primerDiaMes(hoy) ? f0 : hoy);
   let intereses = 0, k = 0;
   while (k < MAX_MESES && est.some((x) => x.saldo > 0)) {
     k++;
     for (const x of est) if (x.saldo > 0) { const i = Math.round(x.saldo * x.tasaMensual); x.saldo += i; intereses += i; }
     let sobra = presupuesto;
-    const pagar = (x, v) => { const p = Math.min(v, x.saldo); x.saldo -= p; sobra -= p; if (k === 1) x.pagoPrimerMes += p; };
+    const pagar = (x, v) => { const p = Math.max(0, Math.min(v, x.saldo, sobra)); x.saldo -= p; sobra -= p; if (k === 1) x.pagoPrimerMes += p; };
     for (const x of est) if (x.saldo > 0) pagar(x, x.minimo);
     if (cascada) for (const x of est) if (x.saldo > 0 && sobra > 0) pagar(x, sobra);
     for (const x of est) if (x.saldo <= 0 && x.mesK === null) x.mesK = k;
   }
   const termino = !est.some((x) => x.saldo > 0);
-  const nombre = (kk) => (kk === null ? null : sumarMeses(base, kk).slice(0, 7));
+  const nombre = (kk) => (kk === null ? null : sumarMeses(base, kk - 1).slice(0, 7));
   return { termino, meses: termino ? k : null, intereses, mes: termino ? nombre(k) : null, orden: est.map((x) => ({ id: x.id, nombre: x.nombre, pagoPrimerMes: x.pagoPrimerMes, mesLibre: nombre(x.mesK) })) };
 }
 
@@ -270,7 +274,11 @@ function simular(items, presupuesto, estrategia, hoy, cascada) {
 export function planDePago(items, presupuesto, estrategia, hoy) {
   const vivas = (items || []).filter((x) => x.saldo > 0);
   const minimos = vivas.reduce((s, x) => s + Math.min(x.minimo, x.saldo), 0);
-  if (presupuesto < minimos) return { alcanza: false, minimos, faltan: minimos - presupuesto, orden: [], mesLibre: null, meses: null, intereses: null, interesesSoloMinimos: null, ahorro: null };
+  if (presupuesto < minimos) {
+    // No alcanza: igual se reparte lo que hay, en el orden de la estrategia.
+    const s0 = simular(vivas, Math.max(0, presupuesto), estrategia, hoy, false);
+    return { alcanza: false, minimos, faltan: minimos - presupuesto, orden: s0.orden, mesLibre: s0.mes, meses: s0.meses, intereses: null, interesesSoloMinimos: null, ahorro: null };
+  }
   const r = simular(vivas, presupuesto, estrategia, hoy, true);
   const m = simular(vivas, minimos, estrategia, hoy, false);
   const soloMin = m.termino ? m.intereses : null;

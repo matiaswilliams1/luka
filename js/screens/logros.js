@@ -1,11 +1,13 @@
 // Luka$ — pantalla «Logros» y celebración al desbloquear (pieza M).
 import { registrarPantalla } from '../ui/router.js';
-import { html, montar, celebrar } from '../ui/ui.js';
+import { html, montar, celebrar, toast } from '../ui/ui.js';
 import * as store from '../data/store.js';
 import * as registro from '../modulos/registro.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import { calcularXP, nivelDe, NIVELES } from '../core/niveles.js';
-import { formatoCorto } from '../core/fechas.js';
+import { formatoCorto, hoy } from '../core/fechas.js';
+import { calcularRacha } from '../core/racha.js';
+import { perfilInicio, mostrarRacha } from '../core/inicio.js';
 import { ayuda } from '../ui/ayuda.js';
 
 const reducido = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -59,8 +61,15 @@ registrarPantalla('logros', {
       .filter(({ x, ok }) => ganados.has(x.id) || (x.modulo ? elegidos.has(x.modulo) : ok))
       .map(({ x }) => x);
     const obtenidos = defs.filter((x) => ganados.has(x.id)).length;
+    const racha = calcularRacha((d.actividad || []).map((a) => a.id), hoy());
+    const perfil = perfilInicio({ explicitos: elegidos, ajustes: d.ajustes, negocios: d.negocios });
     montar(cont, html`
       <div class="pila pila--grande">
+        <section class="tarjeta" aria-label="Tu racha">
+          <div class="fila__titulo">🔥 ${racha.actual} ${racha.actual === 1 ? 'día seguido' : 'días seguidos'}</div>
+          <div class="texto-2">Tu mejor racha: ${racha.record} ${(racha.record) === 1 ? 'día' : 'días'}</div>
+          <label class="fila in-interruptor"><input type="checkbox" role="switch" data-racha-inicio ${mostrarRacha(d.ajustes, perfil) ? 'checked' : ''}> <span>Mostrar la racha en Inicio</span></label>
+        </section>
         ${tarjetaNivel(d)}
         <section class="pila pila--chica" aria-label="Medallas">
           <h2 class="seccion-titulo">Medallas · ${obtenidos} de ${defs.length}</h2>
@@ -78,5 +87,12 @@ registrarPantalla('logros', {
         </section>
         <p class="texto-3 centro mo-pequeno">Cada día que registras suma 10 XP, cada registro 2 XP y cada medalla 50 XP.</p>
       </div>`);
+    const onCambio = async (ev) => {
+      if (!ev.target?.matches?.('[data-racha-inicio]')) return;
+      try { await store.guardarAjustes({ rachaEnInicio: ev.target.checked }); toast('Listo'); }
+      catch (e) { console.error('Racha en Inicio:', e?.message); toast('No se pudo guardar', { tipo: 'error' }); }
+    };
+    cont.addEventListener('change', onCambio);
+    return () => cont.removeEventListener('change', onCambio);
   },
 });

@@ -10,7 +10,7 @@ import { hoy, formatoCorto } from '../core/fechas.js';
 import { estadoPrestamo } from '../core/prestamos.js';
 import {
   loQueDebe, enlaceWhatsApp, textoRecordatorio, fechaDeCobro, cobrosDelCliente, quienMeDebe, historialCliente,
-  resumenAnualCliente, textoEstadoCuenta, textoCobroPersona, nombreSaludo,
+  resumenAnualCliente, textoEstadoCuenta, textoCobroPersona, nombreSaludo, lineaAlDia, formatoTelefono, enlaceWhatsAppLibre,
 } from '../core/clientes.js';
 import { palabrasCredito } from '../core/perfil.js';
 import { modulosEfectivos } from '../data/esquema.js';
@@ -142,12 +142,10 @@ function renderCliente(cont, { id } = {}) {
   const persona = quienMeDebe(d, hoyF).personas.find((x) => x.clienteId === id) || null;
   const wa = enlaceWhatsApp(c.telefono, persona ? textoCobroPersona(persona, hoyF) : `Hola ${nombreSaludo(c.nombre, c.trato)}`);
   const textoCuenta = textoEstadoCuenta(d, id, hoyF, { palabra: palabras.singular.toLowerCase() });
-  const waCuenta = enlaceWhatsApp(c.telefono, textoCuenta);
   const anual = resumenAnualCliente(d, id, hoyF);
   const historial = historialCliente(d, id, { palabra: palabras.singular.toLowerCase() });
   const hayFiado = conSaldo.some((x) => x.p.fiado);
-  const lineaDeuda = !persona ? '' : persona.items.every((i) => i.tipo === 'fiado') ? `cuenta abierta desde el ${formatoCorto(persona.fechaMasAntigua)}` : persona.diasAtraso > 0 ? `el más antiguo venció hace ${persona.diasAtraso} día${persona.diasAtraso === 1 ? '' : 's'}`
-    : persona.fechaMasAntigua && persona.fechaMasAntigua <= hoyF ? 'vence hoy' : persona.fechaMasAntigua ? `próximo cobro el ${formatoCorto(persona.fechaMasAntigua)}` : '';
+  const lineaDeuda = !persona ? '' : persona.diasAtraso > 0 ? `el más antiguo venció hace ${persona.diasAtraso} día${persona.diasAtraso === 1 ? '' : 's'}` : lineaAlDia(persona, hoyF).replace(/^Al día · /, '');
   // Llamar y WhatsApp de una sola deuda o servicio (null si el cliente no tiene teléfono).
   const contacto = (itemId) => {
     const it = persona?.items.find((x) => x.id === itemId);
@@ -177,8 +175,7 @@ function renderCliente(cont, { id } = {}) {
         <div class="hilera hilera--envolver cb-acciones">
           ${wa ? html`<a class="btn btn--primario btn--chico" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
           ${c.telefono ? html`<a class="btn btn--secundario btn--chico" href="tel:${c.telefono}">Llamar</a>` : ''}
-          ${waCuenta ? html`<a class="btn btn--secundario btn--chico" href="${waCuenta}" target="_blank" rel="noopener">Estado de cuenta</a>`
-    : boton('Estado de cuenta', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'copiar-cuenta' } })}
+          ${boton('Estado de cuenta', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'copiar-cuenta' } })}
           ${hayFiado ? boton('Abonar a la cuenta', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'abonar-fiado' } }) : ''}
           ${boton('Editar', { variante: 'secundario', chico: true, icono: 'editar', attrs: { 'data-accion': 'editar' } })}
         </div>
@@ -186,7 +183,7 @@ function renderCliente(cont, { id } = {}) {
 
       ${(c.telefono || (usaPrestamos && c.cedula) || c.direccion || c.notas || (usaPrestamos && c.fiador)) ? html`
         <div class="tarjeta pila">
-          ${dato('Teléfono', c.telefono)}
+          ${dato('Teléfono', formatoTelefono(c.telefono))}
           ${usaPrestamos ? dato('Cédula', c.cedula) : ''}
           ${dato('Dirección o barrio', c.direccion)}
           ${usaPrestamos && c.fiador ? dato('Fiador o codeudor', [c.fiador.nombre, c.fiador.telefono, c.fiador.cedula].filter(Boolean).join(' · ')) : ''}
@@ -214,6 +211,11 @@ function renderCliente(cont, { id } = {}) {
           </div>
           ${contacto(s.id)}
         </div>`)}</div>
+      </div>` : ''}
+
+      ${debe.fijos.length ? html`<div class="pila pila--chica">
+        <div class="seccion-titulo">Cobros fijos por recibir · ${formatoPesos(debe.totalFijos)}</div>
+        <div class="lista">${debe.fijos.map((f) => html`<div class="fila"><div class="fila__cuerpo"><div class="fila__titulo">${f.nombre}</div></div><div class="fila__der">${cifra(f.valor, { tam: 's' })}</div></div>`)}</div>
       </div>` : ''}
 
       ${usaPrestamos ? html`<div class="pila pila--chica">
@@ -245,10 +247,7 @@ function renderCliente(cont, { id } = {}) {
       <div>${boton('Borrar cliente', { variante: 'peligro', chico: true, icono: 'borrar', attrs: { 'data-accion': 'borrar' } })}</div>
     </div>`, {
     editar: () => abrirFormCliente({ id }),
-    'copiar-cuenta': async () => {
-      try { await navigator.clipboard.writeText(textoCuenta); toast('Copiado. Pégalo en WhatsApp', { tipo: 'ok' }); }
-      catch (e) { toast('No se pudo copiar el texto', { tipo: 'error' }); }
-    },
+    'copiar-cuenta': () => abrirHojaCuenta(textoCuenta, c.telefono),
     'abonar-fiado': async () => {
       try {
         const { abrirAbonoFiado } = await import('./fiado.js');
@@ -298,6 +297,33 @@ function renderCliente(cont, { id } = {}) {
       if (u) img.src = u; else img.replaceWith(Object.assign(document.createElement('span'), { textContent: '🖼️', className: 'p-foto-vacia' }));
     }).catch(() => {});
   }
+}
+
+/** C22: estado de cuenta en pantalla, con WhatsApp, Copiar e Imprimir. */
+export function abrirHojaCuenta(texto, telefono) {
+  return abrirHoja({
+    titulo: 'Estado de cuenta',
+    ancho: 'ancho',
+    contenido: html`<div class="pila cb-cuenta">
+      <textarea class="cb-cuenta__texto" readonly rows="${Math.min(24, String(texto).split('\n').length + 1)}" aria-label="Estado de cuenta">${texto}</textarea>
+      <a class="btn btn--primario btn--bloque" href="${enlaceWhatsAppLibre(telefono, texto)}" target="_blank" rel="noopener">Enviar por WhatsApp</a>
+      ${boton('Copiar', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'copiar' } })}
+      ${boton('Imprimir o guardar PDF', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'imprimir' } })}
+    </div>`,
+    alAbrir: (el) => {
+      const ta = el.querySelector('textarea');
+      delegar(el, 'click', '[data-accion]', async (ev, b) => {
+        if (b.dataset.accion === 'copiar') {
+          try { await navigator.clipboard.writeText(texto); toast('Copiado. Pégalo en WhatsApp', { tipo: 'ok' }); }
+          catch (e) { ta?.focus(); ta?.select(); toast('Ya está seleccionado: mantén presionado y elige Copiar'); }
+        } else if (b.dataset.accion === 'imprimir') {
+          document.body.classList.add('imprimiendo-cuenta');
+          window.addEventListener('afterprint', () => document.body.classList.remove('imprimiendo-cuenta'), { once: true });
+          try { window.print(); } catch (e) { document.body.classList.remove('imprimiendo-cuenta'); }
+        }
+      });
+    },
+  });
 }
 
 // T11: el cliente te debe cobros de servicios; se pregunta qué pasa con ellos antes de borrarlo.

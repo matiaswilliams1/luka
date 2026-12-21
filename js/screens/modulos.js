@@ -3,6 +3,7 @@ import * as store from '../data/store.js';
 import { MODULOS_ACTIVABLES, modulosEfectivos } from '../data/esquema.js';
 import { modulo } from '../modulos/registro.js';
 import { registrarPantalla } from '../ui/router.js';
+import { perfilesDe, nombresPerfiles } from '../core/perfil.js';
 import { html, delegar, montar, confirmar, toast } from '../ui/ui.js';
 
 // Texto de respaldo por si un módulo no cargó: así la pantalla nunca queda vacía.
@@ -29,8 +30,10 @@ registrarPantalla('modulos', {
   render(cont) {
     const d = store.datos();
     const activos = modulosEfectivos(d.ajustes, d);
+    const perfil = nombresPerfiles(perfilesDe(d.ajustes));
     montar(cont, html`
       <div class="pila pila--grande">
+        ${perfil ? html`<div class="tarjeta"><div class="negrita">Tu perfil: ${perfil}</div><p class="texto-2 pequeno">Así cambia la app: tus categorías salen primero al anotar y tu Inicio muestra lo de tu oficio.</p></div>` : ''}
         <p class="texto-2">Muestra solo lo que usas: Luka$ muestra únicamente esas secciones en el menú, en «+ Anotar» y en el inicio. Ocultar un módulo no borra nada.</p>
         <div class="lista">
           ${MODULOS_ACTIVABLES.map((id) => {

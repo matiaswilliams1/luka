@@ -1,5 +1,5 @@
 // Gastos e ingresos que se repiten (arriendo, Netflix, honorarios fijos…). Módulo puro.
-import { sumarDias, sumarMeses, diasEntre, esFechaValida } from './fechas.js';
+import { sumarDias, sumarMeses, diasEntre, esFechaValida, formatoCorto } from './fechas.js';
 import { formatoPesos } from './dinero.js';
 
 export const FRECUENCIAS_REC = ['semanal', 'quincenal', 'mensual', 'anual', 'cada-n'];
@@ -99,6 +99,48 @@ export function omitir(rec) {
   return { proximaFecha: siguienteFecha(rec, rec.proximaFecha) };
 }
 
+// C19: deshace «Saltar este mes»: vuelve a la fecha que tenía y borra la marca.
+export function deshacerSalto(rec) {
+  return { proximaFecha: rec.ultimoSalto.desde, ultimoSalto: null };
+}
+
+// C10: texto de la confirmación al marcar un fijo de un mes futuro.
+export function textoAdelantado(rec, fecha, hoy) {
+  const mes = new Date(`${fecha}T12:00:00Z`).toLocaleDateString('es-CO', { month: 'long', timeZone: 'UTC' });
+  return rec.tipo === 'ingreso'
+    ? `Esto registra ${rec.nombre} de ${mes} por adelantado. La plata entra hoy.`
+    : `Esto paga ${rec.nombre} de ${mes} por adelantado. La plata sale hoy.`;
+}
+
+const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const REGLAS_CAT = [
+  [/medicamento|droguer|eps|medic/, ['salud', 'medicamento']],
+  [/arriendo|alquiler/, ['vivienda', 'arriendo']],
+  [/\b(luz|agua|gas|internet|celular|plan)\b/, ['servicios']],
+  [/colegio|universidad|pension/, ['educa', 'colegio']],
+  [/gasolina|peaje|soat/, ['transporte', 'gasolina']],
+  [/mercado/, ['mercado', 'comida']],
+];
+// C26: sugiere una categoría por el nombre del fijo. Devuelve el id o null.
+export function categoriaPorNombre(nombre, categorias) {
+  const n = sinTildes(nombre);
+  const cats = (categorias || []).filter((c) => c && !c.deleted);
+  for (const [re, claves] of REGLAS_CAT) {
+    if (!re.test(n)) continue;
+    for (const k of claves) {
+      const c = cats.find((x) => sinTildes(x.nombre).includes(k));
+      if (c) return c.id;
+    }
+  }
+  return null;
+}
+
+// Nombre de la cuenta con que se marcaría el fijo: la suya o, si no tiene, efectivo.
+function cuentaNombreDe(datos, r) {
+  const act = (datos.cuentas || []).filter((c) => !c.deleted && !c.archivada);
+  return (act.find((c) => c.id === r.cuentaId) || act.find((c) => c.tipo === 'efectivo') || act[0])?.nombre || '';
+}
+
 // Ítems para Hoy, Próximos, Agenda y Calendar. Sin `desde`: solo la próxima fecha si ya llegó. Con `desde`: todas las del rango.
 export function fechasRecurrentes(datos, { desde, hasta, hoy }) {
   const out = [];
@@ -129,15 +171,26 @@ export function fechasRecurrentes(datos, { desde, hasta, hoy }) {
         });
       }
     }
+    if (desde == null && r.ultimoSalto?.fecha === hoy) {
+      out.push({
+        clave: `rec-salto:${r.id}:${hoy}`, modulo: 'personal', tipo: gasto ? 'pago' : 'cobro', fecha: hoy,
+        titulo: r.nombre, detalle: '', monto: r.valor, vencido: false, ruta: 'recurrentes', enCalendario: false, acciones: [],
+        marca: { texto: `Saltado este mes · vuelve el ${formatoCorto(r.proximaFecha)}`, tono: 'neutro', deshacer: 'deshacer' },
+        extra: { recId: r.id },
+      });
+    }
+    const cn = cuentaNombreDe(datos, r);
     for (const f of fechas) {
       out.push({
         clave: `rec:${r.id}:${f}`, modulo: 'personal', tipo: gasto ? 'pago' : 'cobro', fecha: f,
         titulo: `${gasto ? 'Pagar' : 'Recibir'}: ${r.nombre}`, detalle: '', monto: r.valor, vencido: f < hoy,
         ruta: 'recurrentes', enCalendario: true,
-        acciones: [
-          { clave: 'hecho', texto: gasto ? 'Pagado' : 'Recibido', variante: 'primario' },
-          { clave: 'omitir', texto: 'Omitir esta vez', variante: 'secundario' },
-        ],
+        // Solo la próxima repetición se paga o se salta; las de más adelante son informativas (la acción actuaría sobre otro mes).
+        acciones: f === r.proximaFecha ? [
+          { clave: 'hecho', texto: gasto ? 'Ya lo pagué' : 'Ya me pagaron', variante: 'primario' },
+          { clave: 'omitir', texto: 'Saltar este mes', variante: 'secundario' },
+        ] : [],
+        cuentaTexto: cn ? `${gasto ? 'de' : 'a'} ${cn}` : '',
         marca: null, extra: { recId: r.id },
       });
     }

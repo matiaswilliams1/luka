@@ -116,7 +116,7 @@ export function barrasMeses(filas, { formato = formatoPesos } = {}) {
     const w = Math.max((v || 0) * esc, v ? 3 : 0); const txt = compacto(v || 0); const tw = txt.length * 11.8 + 6;
     const dentro = ix + w + tw > W - ix && w >= tw + 6;
     return html`<rect class="${clase}" x="${ix}" y="${y}" width="${w.toFixed(1)}" height="24" rx="6"/>
-      ${v ? html`<text class="gr-texto gr-texto--valor${dentro ? ' gr-texto--blanco' : ''}" x="${dentro ? (ix + w - 6).toFixed(1) : Math.min(ix + w + 6, W - ix - tw + 6).toFixed(1)}" y="${y + 18}" ${dentro ? 'text-anchor="end"' : ''}>${txt}</text>` : ''}`;
+      ${v ? html`<text class="gr-texto gr-texto--valor${dentro ? ' gr-texto--blanco' : ''}" x="${dentro ? (ix + w - 6).toFixed(1) : Math.min(ix + w + 6, W - ix - tw + 6).toFixed(1)}" y="${y + 18}" text-anchor="${dentro ? 'end' : 'start'}">${txt}</text>` : ''}`;
   };
   return html`<svg class="gr gr--meses" viewBox="0 0 ${W} ${H}" role="group" aria-label="Entró y salió por mes">
     ${marcas.map((m, i) => html`<line class="gr-guia" x1="${(ix + m * esc).toFixed(1)}" x2="${(ix + m * esc).toFixed(1)}" y1="${sup}" y2="${yEje}"/>

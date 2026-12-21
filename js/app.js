@@ -81,7 +81,7 @@ function marcarNav() {
   if (el) {
     el.setAttribute('aria-current', 'page');
     if (el.classList.contains('n-solo-riel')) mas?.setAttribute('data-resalta', 'movil'); // T21: solo en el celular, donde ese ítem no se ve
-  } else if (pestanaActual) mas?.setAttribute('data-resalta', '1'); // sin pestaña visible: cuelga de «Más»
+  } else mas?.setAttribute('data-resalta', '1'); // sin pestaña (Logros, Resumen, Comisiones…) o colgada de «Más»: se resalta «Más» (C24)
 }
 
 function pintarNav() {
@@ -99,6 +99,8 @@ function pintarNav() {
 function pintarIndicador(est) {
   const b = $('#indicador');
   if (!b || !est) return;
+  const local = est.tipo === 'local'; // en modo local no se muestra la píldora: el texto vive en Ajustes
+  b.hidden = local; b.style.display = local ? 'none' : '';
   b.className = `pill pill--${CLASE_PILL[est.tipo] || 'off'}`;
   const mensaje = est.mensaje || '';
   // En celular solo cabe una palabra corta: el mensaje largo va en title y aria-label.

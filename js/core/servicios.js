@@ -116,6 +116,6 @@ export function transaccionesServicios(datos, desde, hasta) {
   return vivos(datos.serviciosPrestados).filter((s) => enRango(s.fecha, desde, hasta)).map((s) => ({
     fecha: s.fecha, tipo: 'ingreso', valor: s.valor, categoriaId: s.categoriaId || 'cat-honorarios',
     negocioId: s.negocioId || 'neg-servicios', origen: 'serviciosPrestados',
-    ref: { col: 'serviciosPrestados', id: s.id }, texto: `Servicio · ${s.descripcion || 'Servicio'}`,
+    ref: { col: 'serviciosPrestados', id: s.id }, texto: `${s.abonoDe ? 'Abono' : 'Servicio'} · ${s.descripcion || 'Servicio'}`,
   }));
 }

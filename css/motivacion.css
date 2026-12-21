@@ -70,7 +70,6 @@
 .mo-resumen__rejilla span { font-size: var(--t-xs); opacity: .85; }
 .mo-resumen__rejilla strong { font-size: var(--t-m); font-variant-numeric: tabular-nums; }
 .mo-resumen__pie { font-size: var(--t-s); display: flex; flex-direction: column; gap: var(--e-1); border-top: 1px solid rgba(255,255,255,.22); padding-top: var(--e-3); }
-.mo-resumen .di-ayuda { color: #fff; }
 .mo-semana-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); }
 .mo-semana-nav__vacio { visibility: hidden; }
 
@@ -79,4 +78,4 @@
   .mo-celebra, .mo-medalla, .mo-medalla__emoji { animation: none; }
 }
 
-.mo-resumen .di-ayuda { background: rgba(255,255,255,.22); color: #fff; }
+.mo-resumen .di-ayuda { background: rgba(255,255,255,.92); color: var(--luka-900); }

@@ -2,9 +2,9 @@
 import { modulosEfectivos } from '../data/esquema.js';
 
 export const PERFILES_GUIA = [
-  { id: 'conductor', emoji: '🚗', texto: 'Manejo carro o moto', sub: 'taxi, plataforma, domicilios', categorias: ['cat-carreras', 'cat-gasolina', 'cat-lavado', 'cat-peajes', 'cat-soat', 'cat-mantenimiento'], fijos: [{ emoji: '🚗', nombre: 'Cuota del carro o moto', categoriaId: 'cat-transporte' }] },
-  { id: 'empleado', emoji: '👔', texto: 'Soy empleado/a o pensionado/a', sub: 'sueldo o pensión', categorias: ['cat-sueldo', 'cat-pension', 'cat-mercado', 'cat-colegio', 'cat-medicamentos'], fijos: [] },
-  { id: 'gastos', emoji: '📒', texto: 'Solo quiero controlar mis gastos', sub: 'sin negocio ni préstamos', categorias: ['cat-mercado', 'cat-colegio', 'cat-medicamentos', 'cat-hormiga'], fijos: [] },
+  { id: 'conductor', nombre: 'Conductor', emoji: '🚗', texto: 'Manejo carro o moto', sub: 'taxi, plataforma, domicilios', categorias: ['cat-carreras', 'cat-gasolina', 'cat-lavado', 'cat-peajes', 'cat-soat', 'cat-mantenimiento'], fijos: [{ emoji: '🚗', nombre: 'Cuota del carro o moto', categoriaId: 'cat-transporte' }] },
+  { id: 'empleado', nombre: 'Empleado o pensionado', emoji: '👔', texto: 'Soy empleado/a o pensionado/a', sub: 'sueldo o pensión', categorias: ['cat-sueldo', 'cat-pension', 'cat-mercado', 'cat-colegio', 'cat-medicamentos'], fijos: [] },
+  { id: 'gastos', nombre: 'Gastos del hogar', emoji: '📒', texto: 'Solo quiero controlar mis gastos', sub: 'sin negocio ni préstamos', categorias: ['cat-mercado', 'cat-colegio', 'cat-medicamentos', 'cat-hormiga'], fijos: [] },
 ];
 
 export const CATEGORIAS_PERFIL = [
@@ -39,6 +39,22 @@ export function perfilDeGuia(ids) {
   const s = ids || [];
   return ['conductor', 'empleado', 'gastos'].find((p) => s.includes(p)) || null;
 }
+
+const ORDEN_PERFIL = ['conductor', 'empleado', 'gastos'];
+// C11: todos los perfiles marcados en la guía, en orden.
+export function perfilesDeGuia(ids) {
+  const s = ids || [];
+  return ORDEN_PERFIL.filter((p) => s.includes(p));
+}
+
+// Perfiles guardados: ajustes.perfiles, o el único ajustes.perfil de antes.
+export function perfilesDe(ajustes) {
+  if (Array.isArray(ajustes?.perfiles) && ajustes.perfiles.length) return ajustes.perfiles.filter(Boolean);
+  return [ajustes?.perfil].filter(Boolean);
+}
+
+// «Conductor · Gastos del hogar»
+export const nombresPerfiles = (ids) => perfilesDeGuia(ids).map((id) => PERFILES_GUIA.find((p) => p.id === id)?.nombre).filter(Boolean).join(' · ');
 
 export function usaNegocios(datos) {
   const mods = modulosEfectivos(datos?.ajustes, datos);

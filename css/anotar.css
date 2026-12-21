@@ -1,0 +1,10 @@
+/* Hoja «Anotar»: atajos de un toque, línea de categoría y cuenta, Guardar fijo abajo. */
+.p-anotar-atajos { display: flex; gap: var(--e-2); overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.p-anotar-atajos::-webkit-scrollbar { display: none; }
+.p-anotar-atajo { flex: none; min-height: 44px; white-space: nowrap; }
+.p-anotar-form .chips { gap: var(--e-2); }
+.p-anotar-eco { margin: calc(-1 * var(--e-2)) 0 0; min-height: 1.4em; font-weight: 600; color: var(--luka-700); }
+.p-anotar-linea { min-height: 44px; text-align: left; padding: var(--e-2) var(--e-3); border: 1px solid var(--borde); border-radius: 12px; background: var(--superficie); color: var(--texto); font: inherit; font-weight: 600; cursor: pointer; }
+.p-anotar-aviso { margin: 0; color: var(--texto-2); }
+.p-anotar-guardar { position: sticky; bottom: 0; z-index: 2; padding: var(--e-3) 0 calc(var(--e-1) + env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--superficie) 80%, transparent); }
+.p-anotar-guardar .btn { min-height: 48px; }

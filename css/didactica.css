@@ -29,7 +29,8 @@ a.di-consejo:hover { box-shadow: var(--sombra-1); }
 .di-consejo--peligro { background: var(--peligro-50); border-color: #F5C2C2; }
 
 /* Pantalla Reportes */
-.di-reportes .chips { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+.di-reportes .chips { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; border-bottom: 0; box-shadow: none; scrollbar-width: none; }
+.di-reportes .chips::-webkit-scrollbar { display: none; }
 .di-reportes .chip { white-space: nowrap; }
 .di-negocio { display: block; }
 .di-totales .rejilla-2 { margin-top: var(--e-2); }
@@ -60,6 +61,7 @@ a.di-consejo:hover { box-shadow: var(--sombra-1); }
 .gr-texto { font-family: var(--fuente); font-size: 16px; fill: var(--texto); }
 .gr-texto--valor { font-weight: 700; font-variant-numeric: tabular-nums; }
 .gr-texto--eje { font-size: 15px; fill: var(--texto-2); font-variant-numeric: tabular-nums; }
+.gr--meses { max-width: 400px; }
 .gr--meses .gr-texto { font-size: 19px; }
 .gr--meses .gr-texto--eje { font-size: 18px; }
 .gr-pista { fill: var(--luka-50); }

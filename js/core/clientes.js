@@ -42,8 +42,24 @@ export function loQueDebe(datos, clienteId, hoy) {
   const servicios = vivos(datos.serviciosPrestados)
     .filter((s) => s.clienteId === clienteId && s.estado === 'por-cobrar' && s.valor > 0)
     .map((s) => ({ id: s.id, valor: s.valor, descripcion: s.descripcion || 'Servicio', fechaVence: s.fechaVence || null }));
-  const totalPrestamos = suma(prestamos, 'saldo'); const totalVentas = suma(ventas, 'saldo'); const totalServicios = suma(servicios, 'valor');
-  return { prestamos, ventas, servicios, totalPrestamos, totalVentas, totalServicios, total: totalPrestamos + totalVentas + totalServicios };
+  // Cobros fijos de ingreso ya vencidos o de hoy: los mismos que cuenta quienMeDebe, para que ambas cifras cuadren.
+  const fijos = vivos(datos.recurrentes)
+    .filter((r) => r.clienteId === clienteId && (r.tipo === 'ingreso' || r.tipo === 'servicio') && r.activo !== false && r.valor > 0 && r.proximaFecha && r.proximaFecha <= hoy)
+    .map((r) => ({ id: r.id, valor: r.valor, nombre: r.nombre || 'Cobro fijo' }));
+  const totalPrestamos = suma(prestamos, 'saldo'); const totalVentas = suma(ventas, 'saldo'); const totalServicios = suma(servicios, 'valor'); const totalFijos = suma(fijos, 'valor');
+  return { prestamos, ventas, servicios, fijos, totalPrestamos, totalVentas, totalServicios, totalFijos, total: totalPrestamos + totalVentas + totalServicios + totalFijos };
+}
+
+/** '3005550142' -> '300 555 0142'; '+573005550142' -> '+57 300 555 0142'; otros formatos, sin cambio. */
+export function formatoTelefono(tel) {
+  const t = String(tel ?? '').trim();
+  if (!t) return '';
+  const d = t.replace(/\D/g, '');
+  if (/^\+?[\d\s]+$/.test(t)) {
+    if (d.length === 10 && d.startsWith('3') && !t.startsWith('+')) return `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`;
+    if (d.length === 12 && d.startsWith('57') && t.startsWith('+')) return `+57 ${d.slice(2, 5)} ${d.slice(5, 8)} ${d.slice(8)}`;
+  }
+  return t;
 }
 
 /** 'https://wa.me/57XXXXXXXXXX?text=...' o null si el número no sirve. */
@@ -53,6 +69,11 @@ export function enlaceWhatsApp(telefono, texto) {
   if (d.length === 10 && d.startsWith('3')) n = '57' + d;
   else if (d.length === 12 && d.startsWith('57')) n = d;
   return n ? `https://wa.me/${n}?text=${encodeURIComponent(texto || '')}` : null;
+}
+
+/** Igual, pero sin número válido abre wa.me para elegir el contacto. */
+export function enlaceWhatsAppLibre(telefono, texto) {
+  return enlaceWhatsApp(telefono, texto) || `https://wa.me/?text=${encodeURIComponent(texto || '')}`;
 }
 
 // Con trato (Don/Doña) se habla de usted; sin trato, de tú.
@@ -74,7 +95,7 @@ export function cobrosDelCliente(datos, clienteId) {
     .filter((s) => s.clienteId === clienteId && s.estado === 'por-cobrar' && s.valor > 0)
     .map((s) => ({ id: s.id, valor: s.valor, descripcion: s.descripcion || 'Servicio' }));
   const recurrentes = vivos(datos.recurrentes)
-    .filter((r) => r.tipo === 'servicio' && r.clienteId === clienteId && r.valor > 0 && r.activo !== false)
+    .filter((r) => (r.tipo === 'servicio' || r.tipo === 'ingreso') && r.clienteId === clienteId && r.valor > 0 && r.activo !== false)
     .map((r) => ({ id: r.id, nombre: r.nombre || 'Servicio mensual', valor: r.valor }));
   return { servicios, recurrentes, total: suma(servicios, 'valor') + suma(recurrentes, 'valor') };
 }
@@ -103,9 +124,23 @@ export function quienMeDebe(datos, hoy) {
     if (est.cerrado || !(est.saldo > 0)) continue;
     const tipo = p.fiado ? 'fiado' : p.origen === 'venta' ? 'venta' : 'prestamo';
     const cuota = est.aCobrarHoy > 0 ? est.aCobrarHoy : pagoSugerido(p, est);
+    const abierto = p.fiado === true || p.abierto === true; // cuenta abierta: solo se atrasa si tiene fecha de pago
+    const fcobro = abierto ? (p.fechaCobro || null) : null;
+    const atrasoAbierto = fcobro && fcobro < hoy ? Math.max(0, diasEntre(fcobro, hoy)) : 0;
     doCliente(p.clienteId).items.push({
       tipo, id: p.id, texto: tipo === 'prestamo' ? 'Préstamo' : textoVenta(p, movs, productos), saldo: est.saldo,
-      fecha: p.fiado ? p.fechaInicio : fechaDeCobro(est, hoy), diasAtraso: p.fiado ? 0 : est.diasAtraso || 0, vencido: p.fiado ? 0 : est.vencido || 0, cuota, // fiado: cuenta abierta, no se atrasa ruta: `prestamo?id=${p.id}`,
+      fecha: abierto ? fcobro : fechaDeCobro(est, hoy), diasAtraso: abierto ? atrasoAbierto : est.diasAtraso || 0,
+      vencido: abierto ? (atrasoAbierto > 0 ? est.saldo : 0) : est.vencido || 0, cuota, ruta: `prestamo?id=${p.id}`,
+    });
+  }
+  // Cobros fijos de ingreso (honorarios, arriendos) que ya tocaba recibir y no se han marcado.
+  for (const r of vivos(datos.recurrentes)) {
+    if ((r.tipo !== 'ingreso' && r.tipo !== 'servicio') || r.activo === false || !(r.valor > 0) || !r.proximaFecha || r.proximaFecha > hoy) continue;
+    const nombre = r.nombre || 'Cobro fijo';
+    const dias = Math.max(0, diasEntre(r.proximaFecha, hoy));
+    (r.clienteId ? doCliente(r.clienteId) : persona(`fijo:${normalizarNombre(nombre)}`, null, nombre, null)).items.push({
+      tipo: 'fijo', id: r.id, texto: nombre, saldo: r.valor, fecha: r.proximaFecha, diasAtraso: dias,
+      vencido: r.proximaFecha < hoy ? r.valor : 0, ruta: r.clienteId ? `cliente?id=${r.clienteId}` : 'agenda',
     });
   }
   for (const s of vivos(datos.serviciosPrestados)) {
@@ -135,7 +170,18 @@ export function quienMeDebe(datos, hoy) {
     x.fechaMasAntigua = x.items.map((i) => i.fecha).filter(Boolean).sort()[0] || null;
   }
   lista.sort((a, b) => b.diasAtraso - a.diasAtraso || b.total - a.total);
-  return { total: suma(lista, 'total'), vencido: suma(lista, 'vencido'), personas: lista };
+  return {
+    total: suma(lista, 'total'), vencido: suma(lista, 'vencido'), personas: lista,
+    nVencidos: lista.reduce((n, x) => n + x.items.filter((i) => i.vencido > 0).length, 0),
+  };
+}
+
+/** Línea de «al día» de una persona sin atraso. Nunca «próximo cobro» con la fecha en que se fió. */
+export function lineaAlDia(persona, hoyF) {
+  const prox = persona.items.map((i) => i.fecha).filter((f) => f && f >= hoyF).sort()[0] || null;
+  if (prox === hoyF) return 'Al día · vence hoy';
+  if (prox) return `Al día · próximo cobro ${formatoCorto(prox)}`;
+  return persona.items.some((i) => i.tipo === 'fiado' && !i.fecha) ? 'Fiado · sin fecha de pago' : 'Al día';
 }
 
 /** Texto de WhatsApp para cobrar lo más urgente de una persona de quienMeDebe. */
@@ -148,7 +194,7 @@ export function textoCobroPersona(persona, hoyF) {
     const masAtrasado = it.texto ? ` (lo más atrasado: ${it.texto} por ${formatoPesos(it.saldo)})` : '';
     return `Hola ${saludo}, ${u ? 'le recuerdo que su' : 'te recuerdo que tu'} saldo total es ${formatoPesos(total)}${masAtrasado}. ¡Gracias!`;
   }
-  if (it.tipo === 'servicio' || it.tipo === 'comision') {
+  if (it.tipo === 'servicio' || it.tipo === 'comision' || it.tipo === 'fijo') {
     return textoCobroServicio({ nombre: persona.nombre, trato: tr, descripcion: it.texto.replace(/^Servicio\s*/, '') || 'el servicio', valor: it.saldo, fecha: it.fecha, hoy: hoyF });
   }
   if (it.tipo === 'fiado') return `Hola ${saludo}, ${u ? 'le recuerdo su' : 'te recuerdo tu'} fiado pendiente: ${formatoPesos(it.saldo)}. ¡Gracias!`;

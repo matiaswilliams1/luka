@@ -47,8 +47,3 @@
 .di-linea { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 0; }
 
 /* Hoja «Anotar» */
-.p-anotar-atajos { display: flex; gap: var(--e-2); overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
-.p-anotar-atajos::-webkit-scrollbar { display: none; }
-.p-anotar-atajo { flex: none; min-height: 44px; white-space: nowrap; }
-.p-anotar-form .chips { gap: var(--e-2); }
-.p-anotar-guardar { position: sticky; bottom: 0; z-index: 2; padding: var(--e-3) 0 var(--e-1); background: linear-gradient(to top, var(--superficie) 80%, transparent); }

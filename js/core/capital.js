@@ -100,14 +100,18 @@ export function flujosCaja(datos, desde, hasta) {
 }
 
 export function carteraPorCobrar(datos, hoy) {
-  let total = 0, mora = 0;
+  let total = 0, mora = 0, intereses = 0;
   const prestamos = [];
   for (const p of vivos(datos.prestamos)) {
     if (p.estado !== 'activo') continue;
     const est = estadoPrestamo(p, datos.pagos, hoy);
-    if (est.saldo > 0) { total += est.saldo; mora += est.moraPendiente; prestamos.push({ id: p.id, saldo: est.saldo }); }
+    if (est.saldo > 0) {
+      total += est.saldo; mora += est.moraPendiente; prestamos.push({ id: p.id, saldo: est.saldo });
+      // Parte del saldo que es ganancia aún no cobrada (proporcional, como interesesCobrados).
+      if (p.entregado > 0 && p.totalDevolver > p.entregado) intereses += Math.round(est.saldoSinMora * (p.totalDevolver - p.entregado) / p.totalDevolver);
+    }
   }
-  return { total, mora, prestamos };
+  return { total, mora, intereses, prestamos };
 }
 
 export function capitalTotal(datos, hoy) {
@@ -118,7 +122,7 @@ export function capitalTotal(datos, hoy) {
     total: totalCuentas + cartera.total,
     cuentas: { total: totalCuentas, detalle },
     inversiones: detalle.filter((c) => c.tipo === 'inversion').reduce((s, c) => s + c.saldo, 0),
-    cartera: { total: cartera.total, mora: cartera.mora },
+    cartera: { total: cartera.total, mora: cartera.mora, intereses: cartera.intereses },
   };
 }
 

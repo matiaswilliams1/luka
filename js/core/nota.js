@@ -203,12 +203,13 @@ export function analizarNota(texto, { hoy }) {
   return res;
 }
 
-export function prestamoDesdeFila(fila, { hoy, clienteId, ajustes = {} }) {
-  const frecuencia = fila.frecuencia || 'mensual';
+export function prestamoDesdeFila(fila, { hoy, clienteId, ajustes = {}, ...resto }, extra = {}) {
+  const { fechaDefecto, frecuenciaDefecto } = { ...resto, ...extra }; // C17: valores para todas las filas que no los traen
+  const frecuencia = fila.frecuencia || frecuenciaDefecto || 'mensual';
   const valorCuota = fila.cuota || fila.saldo;
   let primera = fila.fechaProxima;
   if (!primera) {
-    primera = hoy;
+    primera = fechaDefecto || hoy;
     if (fila.pagadoHoy) primera = frecuencia === 'mensual' ? sumarMeses(hoy, 1) : sumarDias(hoy, { diaria: 1, semanal: 7, quincenal: 15 }[frecuencia]);
   }
   // Una fecha ya pasada se corre al siguiente periodo futuro: si no, nace vencido y con mora el día de la importación.

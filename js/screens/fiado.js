@@ -3,13 +3,14 @@ import * as store from '../data/store.js';
 import { html, $, toast, celebrar, boton, campoTexto, campoDinero, campoFecha, selector } from '../ui/ui.js';
 import { formatoPesos, formatoMiles } from '../core/dinero.js';
 import { hoy } from '../core/fechas.js';
-import { nuevoId } from '../data/esquema.js';
+import { nuevoId, modulosEfectivos } from '../data/esquema.js';
 import { crearPago } from '../core/prestamos.js';
 import { nombreSaludo } from '../core/clientes.js';
 import { crearFiadoRapido, validarFiado, fiadosAbiertos, repartirAbono } from '../core/fiado.js';
 import { negocioAlGuardar } from '../core/perfil.js';
 import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { opcionesClientes, conectarNuevoCliente, cuentaPorDefecto } from './inventario.js';
+import * as inventario from './inventario.js';
 
 const totalDe = (abiertos) => abiertos.reduce((s, x) => s + x.saldo, 0);
 
@@ -17,6 +18,7 @@ export async function abrirFiadoRapido({ clienteId = null } = {}) {
   const d = store.datos();
   const hoyF = hoy();
   const negocioId = negocioAlGuardar('', null, (d.negocios.find((n) => n.id === 'neg-compraventa') || d.negocios.find((n) => n.id !== 'neg-personal') || { id: 'neg-personal' }).id);
+  const conInventario = modulosEfectivos(d.ajustes, d).has('compraventa') && (d.productos || []).some((x) => !x.deleted);
   return hojaForm({
     titulo: 'Fiado rápido',
     contenido: html`
@@ -25,19 +27,27 @@ export async function abrirFiadoRapido({ clienteId = null } = {}) {
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: null, requerido: true })}
         ${campoTexto({ nombre: 'nota', etiqueta: '¿Qué se llevó? (opcional)', placeholder: 'Ej: Mercado de la semana' })}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoyF, requerido: true, max: hoyF })}
+        ${campoFecha({ nombre: 'fechaCobro', etiqueta: '¿Cuándo te paga? (opcional)', valor: '' })}
+        ${conInventario ? boton('Escoger productos del inventario', { variante: 'secundario', bloque: true, attrs: { 'data-inventario': '1' } }) : ''}
         <p class="texto-3">Se suma a su cuenta abierta. Sin cuotas ni recargo: te abona cuando pueda.</p>
         ${boton('Anotar fiado', { tipo: 'submit', bloque: true })}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
     conectarNuevoCliente(form);
+    $('[data-inventario]', form)?.addEventListener('click', () => {
+      const cid = form.elements.namedItem('clienteId')?.value;
+      cerrar(null);
+      if (typeof inventario.abrirVenta === 'function') inventario.abrirVenta({ cobro: 'fiado', clienteId: cid && cid !== '__nuevo' ? cid : null });
+      else toast('Abre Inventario › Vender para escoger productos', { tipo: 'info' });
+    });
     alEnviar(form, async (v) => {
       const cid = v.clienteId === '__nuevo' ? '' : (v.clienteId || '');
       const valor = Number.isInteger(v.valor) ? v.valor : 0;
       const r = validarFiado({ clienteId: cid, valor, fecha: v.fecha });
       mostrarErroresSeguro(form, r.errores);
       if (!r.ok) return;
-      const p = await store.crear('prestamos', crearFiadoRapido({ id: nuevoId(), clienteId: cid, valor, fecha: v.fecha, negocioId, nota: String(v.nota || '').trim(), ajustes: store.ajustes() }));
+      const p = await store.crear('prestamos', crearFiadoRapido({ id: nuevoId(), clienteId: cid, valor, fecha: v.fecha, negocioId, nota: String(v.nota || '').trim(), fechaCobro: v.fechaCobro || null, ajustes: store.ajustes() }));
       const cli = store.obtener('clientes', cid);
       const debe = totalDe(fiadosAbiertos(store.datos(), cid, hoy()));
       toast(`Anotado: ${nombreSaludo(cli?.nombre) || 'Tu cliente'} te debe ${formatoPesos(debe)} en total`, { tipo: 'ok', duracion: 5000 });

@@ -45,9 +45,9 @@ export const EXPLICACIONES = {
   'ganado-negocios': { titulo: 'Lo ganado en tus negocios', texto: 'Lo que ganaron tus negocios en el periodo: ventas y servicios menos sus gastos, aunque todavía no te hayan pagado. Lo que de verdad llegó a tus cuentas está en «Entró».' },
   'otros-movimientos': { titulo: 'Otros movimientos de plata', texto: 'Plata que se movió sin ser gasto ni ingreso: lo que prestaste, lo que abonaste a deudas, lo que pagaste de tarjetas, la mercancía que compraste para vender y lo que te prestaron.' },
   'cuentas-cambio': { titulo: 'Tus cuentas subieron o bajaron', texto: 'Cuánto subió o bajó la plata de todas tus cuentas, sumando todo lo que entró y todo lo que salió: gastos, mercancía, plata prestada y pagos de deudas y tarjetas.' },
-  'capital-total': { titulo: 'Capital total', texto: 'La plata de tus cuentas más lo que te deben de préstamos y ventas a crédito. Es todo lo que tienes trabajando, esté en tu bolsillo o en la calle.' },
+  'capital-total': { titulo: 'Capital total', texto: 'La plata de tus cuentas más lo que te deben de préstamos, con sus intereses. No incluye mercancía.' },
   'libre-semana': { titulo: 'Libre después de los pagos', texto: 'La plata de tus cuentas menos los pagos que vencen de hoy a 7 días. No cuenta lo que te van a pagar a ti.' },
-  'limpio-hoy': { titulo: 'Hoy te quedó limpio', texto: 'Lo que entró hoy menos lo que gastaste hoy.' },
+  'limpio-hoy': { titulo: 'Hoy te quedó limpio', texto: 'Lo que entró hoy menos lo que gastaste hoy. Lo que apartas para la cuota se muestra aparte.' },
   'intereses-dias': { titulo: 'Intereses de los días', texto: 'Los intereses corren cada día: por eso lo que debes hoy es un poco más que ayer.' },
 };
 

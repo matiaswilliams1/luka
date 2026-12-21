@@ -1,7 +1,7 @@
 /* Inicio (prefijo in-). Usa las variables de luka.css. */
 .in-columnas { display: flex; flex-direction: column; gap: var(--e-5); }
 .in-col { min-width: 0; }
-@media (min-width: 1000px) {
+@media (min-width: 900px) {
   body[data-pantalla='inicio'] .pantalla { max-width: 1100px; font-size: var(--t-m); }
   .in-columnas { display: grid; grid-template-columns: 3fr 2fr; align-items: start; gap: var(--e-6); }
 }
@@ -17,9 +17,11 @@
 .in-restado summary { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; cursor: pointer; font-weight: 700; color: var(--luka); }
 .in-restado__lista { margin-top: var(--e-2); }
 .in-cabecera { font-weight: 700; font-size: var(--t-m); }
-.in-completo { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.in-completo { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
+.in-etiq { margin-top: 4px; }
 .in-fila { display: flex; align-items: center; gap: var(--e-2); }
 .in-fila .cobro__cabeza { flex: 1; min-width: 0; }
+.in-fila .fila__der { flex: 0 1 auto; min-width: 0; max-width: 50%; }
 .in-casilla { display: grid; place-items: center; min-width: 44px; min-height: 44px; }
 .in-casilla input { width: 26px; height: 26px; }
 .in-acciones { flex-wrap: wrap; align-items: center; }
@@ -38,3 +40,17 @@ a.in-dato--enlace { display: block; min-height: 44px; color: inherit; text-decor
 a.in-dato--enlace:hover .in-dato__rotulo, a.in-dato--enlace:focus-visible .in-dato__rotulo { text-decoration: underline; }
 .in-acabando { display: flex; align-items: center; min-height: 44px; margin-top: var(--e-2); color: #8A5A00; font-weight: 700; font-size: var(--t-s); text-decoration: none; overflow-wrap: anywhere; }
 .in-acabando:hover, .in-acabando:focus-visible { text-decoration: underline; }
+
+/* Inicio limpio (tanda C) */
+.in-dato__aviso { font-weight: 700; font-size: var(--t-m); color: var(--texto); overflow-wrap: anywhere; }
+.in-vacio { color: var(--texto-2); font-weight: 600; padding: var(--e-1) 0; }
+.in-linea { margin-top: var(--e-2); }
+.in-botones-rapidos { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e-3); margin-top: var(--e-4); }
+.in-botones-rapidos .btn { min-height: 52px; font-size: var(--t-m); }
+.in-pregunta { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: 0; background: none; cursor: pointer; font-weight: 700; color: var(--luka); font-size: inherit; }
+.in-nada { margin: 0; padding: var(--e-3) var(--e-1); color: var(--texto-2); font-weight: 600; }
+.in-item--vencido { border-left: 4px solid var(--peligro); }
+.in-cuenta { display: block; padding: 0 var(--e-2) var(--e-2); color: var(--texto-2); font-size: var(--t-s); }
+.in-roja { justify-content: space-between; gap: var(--e-3); }
+.in-roja a { display: inline-flex; align-items: center; min-height: 44px; color: #A12B2B; font-weight: 700; white-space: nowrap; }
+.desglose--total { border-top: 1px solid var(--borde, #ddd); margin-top: var(--e-2); padding-top: var(--e-2); }

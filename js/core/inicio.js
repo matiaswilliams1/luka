@@ -1,6 +1,7 @@
 // Luka$ — cifras del Inicio por perfil (puro, sin DOM).
 import { estadoDeuda } from './deudas.js';
 import { sumarDias, diasEntre } from './fechas.js';
+import { capitalTotal } from './capital.js';
 import { estadoProducto } from './inventario.js';
 
 // perfil.js (pieza C) trae esTienda; si aún no está, un respaldo sencillo: «tienda» puesta a mano o un negocio propio.
@@ -56,7 +57,7 @@ export function limpioHoy(movimientos, hoy, aparta = 0) {
     if (m.tipo === 'ingreso') entro += m.valor || 0;
     else if (m.tipo === 'gasto') salio += m.valor || 0;
   }
-  return { entro, salio, aparta, limpio: entro - salio - aparta };
+  return { entro, salio, aparta, limpio: entro - salio }; // lo apartado se muestra aparte, nunca se resta (C9)
 }
 
 // Cuánto apartar cada día para llegar a la cuota (redondeado hacia arriba a miles).
@@ -140,4 +141,34 @@ export function ordenarHoy(items, orden) {
   let n = previo.size ? Math.max(...previo.values()) + 1 : 0;
   for (const i of nuevos) nuevo.set(i.clave, n++);
   return { lista: [...conocidos, ...nuevos], orden: nuevo };
+}
+
+// «Vencido hace 16 días» (C28); vacío si no está vencido.
+export function textoVencido(fecha, hoy) {
+  if (!fecha || !hoy || fecha >= hoy) return '';
+  const n = diasEntre(fecha, hoy);
+  return n === 1 ? 'Vencido ayer' : `Vencido hace ${n} días`;
+}
+
+// Lo ya marcado hoy: cuántos y cuánta plata.
+export function resumenHecho(items) {
+  let n = 0, total = 0;
+  for (const it of items || []) {
+    if (!it.marca) continue;
+    n++;
+    if (String(it.clave || '').startsWith('rec-salto:')) continue; // saltar no movió plata
+    total += it.extra?.pagadoHoy ?? it.monto ?? 0;
+  }
+  return { n, total };
+}
+
+// La racha en Inicio: lo que eligió la persona; si no eligió, solo para el prestamista.
+export function mostrarRacha(ajustes, perfil) {
+  return typeof ajustes?.rachaEnInicio === 'boolean' ? ajustes.rachaEnInicio : perfil === 'prestamista';
+}
+
+// Capital total en sus partes: en cuentas + en la calle = total siempre (C13).
+export function partesCapital(datos, hoy) {
+  const c = capitalTotal(datos, hoy);
+  return { enCuentas: c.cuentas.total, enLaCalle: c.cartera.total, interesesPorCobrar: c.cartera.intereses || 0, total: c.total };
 }

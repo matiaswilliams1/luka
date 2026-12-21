@@ -7,13 +7,14 @@ import { toast } from '../ui/ui.js';
 import { formatoPesos } from '../core/dinero.js';
 import { diasEntre } from '../core/fechas.js';
 import { enlaceWhatsApp, textoRecordatorio, fechaDeCobro } from '../core/clientes.js';
-import { cobrosDeHoy, cuotasQueDebe, estadoPrestamo, cobrosDiariosFuturos, marcaPagoHoy } from '../core/prestamos.js';
+import { cobrosDeHoy, cuotasQueDebe, estadoPrestamo, cobrosDiariosFuturos, marcaPagoHoy, cuentaParaCobro } from '../core/prestamos.js';
 import { carteraPorCobrar, interesesCobrados } from '../core/capital.js';
 import { transaccionesFiado } from '../core/fiado.js';
 import { palabrasCredito } from '../core/perfil.js';
 import { abrirCobro } from '../screens/registrar.js';
 import { abrirFormPrestamo } from '../screens/prestamo-form.js';
 import { pagoRapido, noPago, abrirPagar } from '../screens/prestamo-acciones.js';
+import { abrirAbonoFiado } from '../screens/fiado.js';
 
 // Los préstamos «venta» solo se ven con Compraventa; los demás, solo con Préstamos.
 function visible(datos, p) {
@@ -37,6 +38,24 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
     acciones: [], marca: null, extra: { prestamoId: p.id, esVenta: p.origen === 'venta', debia: sugerido, pagadoHoy },
   };
   if (recargo > 0) item.recargo = recargo;
+  const nomCta = (datos.cuentas || []).find((c) => c.id === cuentaParaCobro(datos, p))?.nombre;
+  if (nomCta) item.cuentaTexto = `a ${nomCta}`;
+  // C1: si el abono no deja al día, la fila sigue en Hoy como vencida y con sus botones.
+  if (marcaHoy && marcaHoy.tipo === 'pago' && !futura && (est.cuotasVencidas > 0 || est.vencido > 0)) {
+    const m = marcaPagoHoy(p, datos.pagos, hoy);
+    const n = cuotasQueDebe(est);
+    const debe = est.aCobrarHoy > 0 ? est.aCobrarHoy : est.vencido;
+    item.vencido = true; item.marca = null; item.monto = debe;
+    item.detalle = `Abonó ${$(pagadoHoy)} hoy · aún debe ${n} cuota${plural(n, '', 's')} · ${$(debe)}`;
+    item.extra.pagoId = marcaHoy.pagoId; item.extra.debia = m.debia; item.extra.pagadoHoy = pagadoHoy;
+    item.acciones = [
+      { clave: 'pago', texto: `Pagó ${$(debe)}`, variante: 'primario' },
+      { clave: 'otro', texto: 'Otro valor', variante: 'secundario' },
+      { clave: 'nopago', texto: 'No pagó', variante: 'texto' },
+      { clave: 'deshacer', texto: 'Deshacer abono', variante: 'texto' },
+    ];
+    return item;
+  }
   if (marcaHoy) {
     item.extra.pagoId = marcaHoy.pagoId;
     item.detalle = ''; // nunca «Cuota 1 de 10» después de pagar
@@ -83,7 +102,7 @@ function fechas(datos, { desde, hasta, hoy }) {
   const dentro = (f) => f <= hasta && (desde == null || f >= desde);
   for (const it of cobrosDeHoy(datos, hoy)) {
     const { prestamo: p, est, sugerido, marcaHoy } = it;
-    if (p.fiado === true || !visible(datos, p)) continue; // el fiado no tiene día fijo de cobro
+    if (p.fiado === true || p.abierto === true || !visible(datos, p)) continue; // el fiado no tiene día fijo de cobro
     const cuota = est.cuotaHoy || est.cuotas.find((c) => c.estado === 'vencida') || est.proximaCuota || est.cuotas[est.cuotas.length - 1];
     if (!cuota) continue;
     const f = marcaHoy || est.cuotaHoy ? hoy : cuota.fecha; // atrasado sin cuota de hoy: la fecha de su cuota vencida
@@ -92,7 +111,7 @@ function fechas(datos, { desde, hasta, hoy }) {
   }
   // Cuotas que vienen (no diarias): una por cuota pendiente en el rango.
   for (const p of datos.prestamos) {
-    if (p.deleted || p.estado !== 'activo' || p.frecuencia === 'diaria' || p.fiado === true || !visible(datos, p)) continue;
+    if (p.deleted || p.estado !== 'activo' || p.frecuencia === 'diaria' || p.fiado === true || p.abierto === true || !visible(datos, p)) continue;
     const est = estadoPrestamo(p, datos.pagos, hoy);
     if (est.cerrado) continue;
     for (const c of est.cuotas) {
@@ -101,8 +120,20 @@ function fechas(datos, { desde, hasta, hoy }) {
       }
     }
   }
+  // C12: fiados y préstamos abiertos con fecha de pago opcional.
+  for (const p of datos.prestamos) {
+    if (p.deleted || p.estado !== 'activo' || !(p.fiado === true || p.abierto === true) || !p.fechaCobro || !visible(datos, p)) continue;
+    if (!dentro(p.fechaCobro)) continue;
+    const { saldo, cerrado } = estadoPrestamo(p, datos.pagos, hoy);
+    if (cerrado || !(saldo > 0)) continue;
+    items.push({
+      clave: `fiado:${p.id}`, modulo: 'prestamos', tipo: 'cobro', fecha: p.fechaCobro, titulo: `Cobrar fiado: ${nombreDe(datos, p)}`,
+      detalle: `Debe ${$(saldo)}`, monto: saldo, vencido: p.fechaCobro < hoy, acciones: [{ clave: 'abonar', texto: 'Abonar' }],
+      extra: { prestamoId: p.id, clienteId: p.clienteId },
+    });
+  }
   // Próximos 7 días: una sola fila para todos los diarios; Agenda y recordatorios, por día.
-  if (desde != null) items.push(...cobrosDiariosFuturos(datos, { desde, hasta, hoy }, (p) => p.fiado !== true && visible(datos, p), { agrupar: diasEntre(desde, hasta) <= 7 }));
+  if (desde != null) items.push(...cobrosDiariosFuturos(datos, { desde, hasta, hoy }, (p) => p.fiado !== true && p.abierto !== true && visible(datos, p), { agrupar: diasEntre(desde, hasta) <= 7 }));
   const vistos = new Set(); // una misma clave no puede salir dos veces
   return items.filter((i) => !vistos.has(i.clave) && vistos.add(i.clave));
 }
@@ -137,6 +168,7 @@ registrarModulo({
     else if (clave === 'pago') await pagoRapido(id);
     else if (clave === 'otro') await abrirPagar(id);
     else if (clave === 'nopago') await noPago(id);
+    else if (clave === 'abonar') await abrirAbonoFiado(item.extra?.clienteId);
     else if (clave === 'deshacer' && item.extra?.pagoId) { await store.borrar('pagos', item.extra.pagoId); toast('Listo, se deshizo'); }
   },
   editar: {

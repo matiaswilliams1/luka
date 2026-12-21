@@ -10,6 +10,7 @@ import { ayuda } from '../ui/ayuda.js';
 import { formatoPesos, formatoPorcentaje, formatoMiles, revisarPesos } from '../core/dinero.js';
 import { hoy, sumarMeses, sumarDias, formatoFecha, formatoCorto, formatoRelativo, MESES_CORTOS } from '../core/fechas.js';
 import { FRECUENCIAS } from '../core/prestamos.js';
+import { totalMensual } from '../core/recurrentes.js';
 import { tasaReal, tasaVisible } from '../core/tasa.js';
 import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import {
@@ -17,7 +18,7 @@ import {
   pagoSugeridoDeuda, capitalDeuda, gastoFijoParecido, capitalPendienteDeuda, comoPrestamo,
   pagosDelMes, itemsPlan, planDePago, pagadoTotal,
 } from '../core/deudas.js';
-import { confirmarSaldo } from '../ui/saldo.js';
+import { elegirCuenta } from '../ui/saldo.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { abrirFormTarjeta, estadoDe as estadoTarjetaDe } from './tarjetas.js';
 
@@ -47,13 +48,22 @@ function barraPagado(pagado, total) {
 }
 
 const redondeoArriba = (n) => Math.ceil(n / 10000) * 10000;
+// C4: con lo que sobra de los fijos (ingresos − gastos) se arranca; si no hay, con los mínimos.
+function presupuestoInicial(d, minimos) {
+  // La cuota de una deuda viva que ya está como gasto fijo no se resta otra vez.
+  const yaEnDeuda = new Set((d.deudas || []).filter((x) => !x.deleted && x.estado !== 'cerrada').map((x) => gastoFijoParecido(x, d.recurrentes || [])?.id).filter(Boolean));
+  const fijos = (d.recurrentes || []).filter((r) => !yaEnDeuda.has(r.id));
+  const libre = totalMensual(fijos, 'ingreso') - totalMensual(fijos, 'gasto');
+  return libre > 0 ? Math.round(libre) : redondeoArriba(minimos);
+}
 
 // Resultado del plan para un presupuesto: orden, mes libre y ahorro.
 function resultadoPlan(items, presupuesto, h) {
   const r = planDePago(items, presupuesto, estrategia === 'bola-de-nieve' ? 'pequena' : 'cara', h);
-  if (!r.alcanza) return html`<div class="banner banner--alerta">Con ${formatoPesos(presupuesto)} no cubres los mínimos (${formatoPesos(r.minimos)}). Necesitas al menos ${formatoPesos(r.minimos)}.</div>`;
   const por = new Map(items.map((x) => [x.id, x]));
+  const intro = r.alcanza ? `Con ${formatoPesos(presupuesto)} al mes puedes empezar así:` : `Te faltan ${formatoPesos(r.faltan)} al mes para cubrir todos los mínimos. Así repartes lo que tienes:`;
   return html`
+    <p class="${r.alcanza ? 'texto-2' : 'banner banner--alerta'}">${intro}</p>
     <div class="lista">${r.orden.map((o, i) => fila({
       titulo: `${i + 1}. ${o.nombre}`,
       subtitulo: `paga ${formatoPesos(o.pagoPrimerMes)} este mes · ${o.mesLibre ? `libre en ${mesCorto(o.mesLibre)}` : 'con este pago no termina de pagarse'}`,
@@ -83,7 +93,7 @@ async function renderDeudas(cont) {
   const items = itemsPlan(d, h);
   const minimos = items.reduce((s, x) => s + Math.min(x.minimo, x.saldo), 0);
   const guardado = store.ajustes()?.presupuestoDeudas;
-  const presupuesto = Number.isInteger(guardado) && guardado > 0 ? guardado : redondeoArriba(minimos);
+  const presupuesto = Number.isInteger(guardado) && guardado > 0 ? guardado : presupuestoInicial(d, minimos);
   const mes = pagosDelMes(d, h);
   const pag = pagadoTotal(d, h);
 
@@ -520,8 +530,11 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
       mostrarErrores(form, {});
       if (!r.ok) { mostrarErroresSeguro(form, r.errores); return; }
       const anterior = editado && editado.cuentaId === v.cuentaId ? editado.valor : 0;
-      if (!(await confirmarSaldo({ cuentaId: v.cuentaId, valor: v.valor, anterior }))) { mostrarErroresSeguro(form, { cuentaId: 'Elige otra cuenta' }); return; }
-      const campos = { deudaId: y.id, tipo: pago.tipo, valor: v.valor, fecha: v.fecha, cuentaId: v.cuentaId, nota: String(v.nota || '').trim() };
+      const cuentaElegida = await elegirCuenta({ cuentaId: v.cuentaId, valor: v.valor, anterior });
+      if (!cuentaElegida) return;
+      const selCuenta = form.querySelector('[name="cuentaId"]');
+      if (selCuenta) selCuenta.value = cuentaElegida;
+      const campos = { deudaId: y.id, tipo: pago.tipo, valor: v.valor, fecha: v.fecha, cuentaId: cuentaElegida, nota: String(v.nota || '').trim() };
       if (editado) { await store.actualizar('pagosDeuda', editado.id, campos); toast('Pago actualizado', { tipo: 'ok' }); cerrar(editado.id); return; }
       const c = await store.crear('pagosDeuda', campos);
       const quedo = estadoDeuda(y, store.datos().pagosDeuda.filter((p) => p.deudaId === y.id), h).saldo;
@@ -543,8 +556,9 @@ export async function pagueRapido(deudaId, valor) {
   if (!cuentaId || monto < 1) return abrirPagarDeuda(deudaId);
   const v = validarPagoDeuda({ deuda: y, pagos, pago: { valor: monto, fecha: h, cuentaId }, hoy: h });
   if (!v.ok) return abrirPagarDeuda(deudaId);
-  if (!(await confirmarSaldo({ cuentaId, valor: monto }))) return abrirPagarDeuda(deudaId);
-  const c = await store.crear('pagosDeuda', { deudaId, tipo: 'pago', valor: monto, fecha: h, cuentaId, nota: '' });
+  const cuentaElegida = await elegirCuenta({ cuentaId, valor: monto });
+  if (!cuentaElegida) return null;
+  const c = await store.crear('pagosDeuda', { deudaId, tipo: 'pago', valor: monto, fecha: h, cuentaId: cuentaElegida, nota: '' });
   celebrar('¡Pago registrado!');
   toast(`Pagaste ${formatoPesos(monto)} a ${y.acreedor}`, { tipo: 'ok', duracion: 5000, accion: { texto: 'Editar', alTocar: () => abrirPagarDeuda(deudaId, { pagoId: c.id }) } });
   return c;

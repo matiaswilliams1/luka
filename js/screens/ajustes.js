@@ -111,7 +111,7 @@ registrarPantalla('ajustes', {
               ${modo === 'google'
                 ? html`<div><div class="negrita">Cuenta de Google</div><div class="texto-2">${sesion?.email || ''}</div><div class="campo__ayuda">Tus datos se guardan en tu Google Drive.</div><div class="texto-2 rc-ultima">Funciona sin internet · ${ultimaCopia()}</div></div>
                        ${boton('Cerrar sesión', { variante: 'secundario', attrs: { 'data-accion': 'cerrar-sesion' } })}`
-                : html`<div><div class="negrita">Modo de prueba</div><div class="texto-2">Solo en este celular o computador</div><div class="texto-2 rc-ultima">Funciona sin internet · Solo en este equipo</div><div class="campo__ayuda">Nada se sube a internet. Instala la app en tu pantalla de inicio y descarga una copia de vez en cuando, así no se pierde nada. Para pasar tus datos a una cuenta, descarga una copia y cárgala allá (la copia no incluye las fotos).</div></div>
+                : html`<div><div class="negrita">Modo de prueba</div><div class="texto-2">Tus datos se guardan solo en este celular o computador. Para no perderlos, conecta tu Google Drive.</div><div class="campo__ayuda">Nada se sube a internet. Instala la app en tu pantalla de inicio y descarga una copia de vez en cuando, así no se pierde nada. Para pasar tus datos a una cuenta, descarga una copia y cárgala allá (la copia no incluye las fotos).</div></div>
                        ${boton('Salir del modo de prueba', { variante: 'secundario', attrs: { 'data-accion': 'salir-prueba' } })}`}
             </div>
           </section>

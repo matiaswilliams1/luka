@@ -6,7 +6,7 @@ import {
 import { formatoPesos, leerPesos, revisarPesos } from '../core/dinero.js';
 import { esFechaValida, hoy } from '../core/fechas.js';
 import {
-  estadoPrestamo, pagoSugerido, cuotasQueDebe, validarPago, vistaPreviaPago, marcarPerdida,
+  estadoPrestamo, pagoSugerido, cuotasQueDebe, validarPago, vistaPreviaPago, textoVistaPago, marcarPerdida, cuentaParaCobro as cuentaCobroDe,
   crearPago, crearNoPago, crearDescuento,
 } from '../core/prestamos.js';
 import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
@@ -26,12 +26,8 @@ function contexto(prestamoId) {
   return { d, p, pagos: d.pagos.filter((x) => x.prestamoId === prestamoId), hoyF: hoy() };
 }
 
-/** Cuenta para un pago rápido: la del préstamo, si no la primera de efectivo, si no la primera. */
-function cuentaParaCobro(d, p) {
-  const activas = d.cuentas.filter((c) => !c.archivada);
-  if (p.cuentaId && activas.some((c) => c.id === p.cuentaId)) return p.cuentaId;
-  return (activas.find((c) => c.tipo === 'efectivo') || activas[0])?.id || null;
-}
+/** C16: cuenta del último pago del cliente, si no la del préstamo, si no efectivo. */
+const cuentaParaCobro = (d, p) => cuentaCobroDe(d, p);
 
 // Núcleo del pago rápido, sin celebrar ni toast. Devuelve { pago } o { motivo } si no se pudo.
 async function pagarSugerido(prestamoId, { preguntar }) {
@@ -51,7 +47,7 @@ async function pagarSugerido(prestamoId, { preguntar }) {
   const marca = await marcaNoPago(pagos, hoyF);
   if (marca === false) return { motivo: 'Cancelado', silencio: true };
   if (marca) await store.borrar('pagos', marca.id);
-  return { pago: await store.crear('pagos', crearPago(pago)), valor };
+  return { pago: await store.crear('pagos', crearPago(pago)), valor, cuentaId };
 }
 
 export async function pagoRapido(prestamoId) {
@@ -59,7 +55,8 @@ export async function pagoRapido(prestamoId) {
     const r = await pagarSugerido(prestamoId, { preguntar: true });
     if (!r.pago) { if (!r.silencio) toast(r.motivo, { tipo: r.motivo.startsWith('Este préstamo') ? 'info' : 'error' }); return null; }
     celebrar('¡Pago registrado!');
-    toast(`Pago de ${formatoPesos(r.valor)} registrado`, { tipo: 'ok', duracion: 5000, accion: { texto: 'Editar', alTocar: () => abrirPagar(prestamoId, { pagoId: r.pago.id }) } });
+    const nomCta = store.datos().cuentas.find((c) => c.id === r.cuentaId)?.nombre;
+    toast(`Cobrado ${formatoPesos(r.valor)}${nomCta ? ` · a ${nomCta}` : ''}`, { tipo: 'ok', duracion: 5000, accion: { texto: 'Editar', alTocar: () => abrirPagar(prestamoId, { pagoId: r.pago.id }) } });
     return r.pago;
   } catch (e) {
     toast('No se pudo registrar el pago', { tipo: 'error' });
@@ -123,7 +120,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
     titulo: editado ? 'Editar pago' : 'Registrar pago',
     contenido: html`
       <form class="pila" novalidate>
-        <p class="texto-2">${cliente?.nombre || 'Cliente'} · Saldo ${formatoPesos(est.saldo)}</p>
+        <p class="texto-2">${cliente?.nombre || 'Cliente'} · ${editado ? html`Saldo antes de este pago: ${formatoPesos(est.saldo)} · Hoy debe: ${formatoPesos(estadoPrestamo(p, store.datos().pagos.filter((x) => x.prestamoId === prestamoId), hoyF).saldo)}` : html`Saldo ${formatoPesos(est.saldo)}`}</p>
         ${est.cuotasVencidas > 0 ? (() => { const n = cuotasQueDebe(est); return html`<p class="hilera">${etiqueta(`Debe ${n} cuota${n === 1 ? '' : 's'}`, 'peligro')}<span class="texto-2">Atrasado ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}</span></p>`; })() : ''}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor recibido', valor: valorIni || null, requerido: true })}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado ? editado.fecha : (fecha || hoyF), requerido: true, min: p.fechaInicio, max: hoyF })}
@@ -150,14 +147,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
       if (v.valor >= 1 && esFechaValida(v.fecha)) {
         try {
           const r = vistaPreviaPago(p, otros(), { valor: v.valor, fecha: v.fecha }, hoyF);
-          const partes = [];
-          if (r.moraCubierta > 0) partes.push(`Paga ${formatoPesos(r.moraCubierta)} de mora`);
-          const falta = r.saldoDespues > 0 ? estadoPrestamo(p, [...otros(), { prestamoId, tipo: 'pago', fecha: v.fecha, valor: v.valor, createdAt: '9999' }], hoyF) : null;
-          const sig = falta?.cuotas.find((c) => c.faltante > 0);
-          partes.push(r.cuotasCubiertas === 0 && sig ? `Abona a la cuota ${sig.n} · faltan ${formatoPesos(sig.faltante)}`
-            : r.cuotasCubiertas === 1 ? 'Cubre 1 cuota' : `Cubre ${r.cuotasCubiertas} cuotas`);
-          partes.push(r.saldoDespues > 0 ? `Queda debiendo ${formatoPesos(r.saldoDespues)}` : 'Queda pagado por completo');
-          texto = partes.join(' · ');
+          texto = textoVistaPago(r, v.valor);
         } catch (e) { texto = ''; }
       }
       vista.textContent = texto;

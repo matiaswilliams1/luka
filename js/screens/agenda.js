@@ -3,6 +3,8 @@ import * as store from '../data/store.js';
 import { registrarPantalla } from '../ui/router.js';
 import { html, montar, delegar, $, toast, boton, cifra, etiqueta, listaVacia } from '../ui/ui.js';
 import { itemsFecha, ejecutar } from '../modulos/registro.js';
+import * as tarjetas from '../core/tarjetas.js';
+import { formatoPesos } from '../core/dinero.js';
 import { hoy, sumarDias, formatoCorto, formatoRelativo, diaSemana, NOMBRES_DIAS } from '../core/fechas.js';
 
 // T8: dos líneas, el título completo (se parte, no se corta) y el monto a la derecha; el botón de la primera acción va aparte.
@@ -17,7 +19,8 @@ const filaItem = (it, h, n) => {
     </span>`;
   return html`<div class="cb-fila">
     ${it.ruta ? html`<a class="cb-fila__enlace" href="#/${it.ruta}">${cuerpo}</a>` : html`<div class="cb-fila__enlace">${cuerpo}</div>`}
-    ${accion ? boton(accion.texto, { variante: 'secundario', chico: true, attrs: { 'data-ag-accion': String(n) } }) : ''}
+    ${accion ? html`<span class="n-ag-accion">${boton(accion.texto, { variante: 'secundario', chico: true, attrs: { 'data-ag-accion': String(n) } })}${it.cuentaTexto ? html`<small class="texto-3">${it.cuentaTexto}</small>` : ''}</span>` : ''}
+    ${it.marca?.deshacer ? boton('Deshacer', { variante: 'texto', chico: true, attrs: { 'data-ag-accion': String(n), 'data-ag-clave': 'deshacer' } }) : ''}
   </div>`;
 };
 
@@ -33,6 +36,12 @@ registrarPantalla('agenda', {
     const dias = [...new Set(proximos.map((i) => i.fecha))];
     const todos = [...vencidos, ...proximos];
     const fi = (i) => filaItem(i, h, todos.indexOf(i));
+    // C6: el próximo pago de cada tarjeta aunque caiga fuera de los 45 días.
+    let lejanas = [];
+    try {
+      const conItem = new Set(todos.map((i) => i.extra?.tarjetaId).filter(Boolean));
+      lejanas = (tarjetas.proximoPagoTarjetas?.(d, h) || []).filter((t) => t.fecha > sumarDias(h, 45) && !conItem.has(t.tarjetaId));
+    } catch (e) { console.error('Agenda: próximo pago de tarjetas:', e?.message); }
     montar(cont, html`
       <div class="pila pila--grande n-agenda">
         ${boton('📅 Descargar recordatorios (.ics)', { variante: 'secundario', bloque: true, attrs: { 'data-ag-ics': '1' } })}
@@ -46,7 +55,12 @@ registrarPantalla('agenda', {
             <h2 class="seccion-titulo">${f === h ? 'Hoy' : `${NOMBRES_DIAS[diaSemana(f)]} ${formatoCorto(f)}`}</h2>
             <div class="lista">${proximos.filter((i) => i.fecha === f).map(fi)}</div>
           </section>`)}
-        ${!vencidos.length && !dias.length ? listaVacia({ icono: '📅', titulo: 'Agenda libre', texto: 'No tienes cobros ni pagos en los próximos 45 días.' }) : ''}
+        ${lejanas.length ? html`
+          <section class="pila pila--chica">
+            <h2 class="seccion-titulo">Más adelante</h2>
+            <div class="lista">${lejanas.map((t) => html`<div class="cb-fila"><a class="cb-fila__enlace" href="#/tarjeta?id=${t.tarjetaId}"><span class="cb-fila__texto"><span class="cb-fila__l1"><span class="cb-fila__titulo">💳 ${t.nombre} · paga antes del ${formatoCorto(t.fecha)} · mínimo ${formatoPesos(t.minimo)}${t.estimado ? ' (aprox.)' : ''}</span></span></span></a></div>`)}</div>
+          </section>` : ''}
+        ${!vencidos.length && !dias.length && !lejanas.length ? listaVacia({ icono: '📅', titulo: 'Agenda libre', texto: 'No tienes cobros ni pagos en los próximos 45 días.' }) : ''}
       </div>`);
     const raiz = $('.n-agenda', cont);
     if (!raiz) return;
@@ -59,10 +73,10 @@ registrarPantalla('agenda', {
     });
     delegar(raiz, 'click', '[data-ag-accion]', async (ev, btn) => {
       const it = todos[Number(btn.dataset.agAccion)];
-      const ac = it?.acciones?.[0];
-      if (!ac || btn.disabled) return;
+      const clave = btn.dataset.agClave || it?.acciones?.[0]?.clave;
+      if (!it || !clave || btn.disabled) return;
       btn.disabled = true;
-      try { await ejecutar(it, ac.clave); } catch (e) { toast('No se pudo completar. Intenta de nuevo.', { tipo: 'error' }); }
+      try { await ejecutar(it, clave); } catch (e) { toast('No se pudo completar. Intenta de nuevo.', { tipo: 'error' }); }
       finally { btn.disabled = false; }
     });
   },

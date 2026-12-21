@@ -3,7 +3,7 @@ import * as store from '../data/store.js';
 import { html, $, montar, toast, celebrar, boton, campoArea, crudo } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos, formatoMiles, leerPesos } from '../core/dinero.js';
-import { hoy } from '../core/fechas.js';
+import { hoy, esFechaValida } from '../core/fechas.js';
 import { analizarNota, prestamoDesdeFila, cuentaDesdeFila, normalizarNombre } from '../core/nota.js';
 import { pintar, TIPOS_CUENTA } from './cuentas.js';
 
@@ -59,6 +59,7 @@ function paso2(cont, res, texto) {
   const d = store.datos();
   const existentes = new Set(d.cuentas.map((c) => normalizarNombre(c.nombre)));
   const ver = res.verificacion;
+  const freqDefecto = store.ajustes().frecuenciaDefecto || 'mensual';
 
   const raiz = pintar(cont, html`
     <div class="pila pila--grande">
@@ -67,6 +68,11 @@ function paso2(cont, res, texto) {
         <p class="texto-2">Corrige lo que haga falta. Solo se guarda lo marcado y cuando toques «Guardar todo».</p>
       </div>
       <div data-verificacion class="pila pila--chica"></div>
+
+      <div class="rejilla-2 im-todos">
+        <label class="campo"><span class="campo__etiqueta">¿Cuándo cobras la próxima?</span><input type="date" class="campo__control" data-todos="fecha" value="${hoy()}" aria-label="¿Cuándo cobras la próxima? (para todos)"></label>
+        <label class="campo"><span class="campo__etiqueta">Frecuencia (para todos)</span><select class="campo__control" data-todos="frecuencia" aria-label="Frecuencia para todos">${opciones(FRECUENCIAS.slice(1), freqDefecto)}</select></label>
+      </div>
 
       <div class="pila pila--chica">
         <div class="seccion-titulo">Cuentas (${res.cuentas.length})</div>
@@ -93,7 +99,7 @@ function paso2(cont, res, texto) {
             <td data-etiqueta="Saldo"><input class="${cl('saldo')}" ${inv('saldo')} data-c="saldo" data-dinero inputmode="numeric" value="${formatoMiles(f.saldo)}" aria-label="Saldo"></td>
             <td data-etiqueta="Frecuencia"><select class="campo__control" data-c="frecuencia" aria-label="Frecuencia">${opciones(FRECUENCIAS, f.frecuencia || '')}</select></td>
             <td data-etiqueta="Cuota"><input class="${cl('cuota')}" ${inv('cuota')} data-c="cuota" data-dinero inputmode="numeric" value="${f.cuota ? formatoMiles(f.cuota) : ''}" aria-label="Cuota"></td>
-            <td data-etiqueta="Próxima fecha"><input type="date" class="${cl('fecha')}" ${inv('fecha')} data-c="fecha" value="${f.fechaProxima || ''}" aria-label="Próxima fecha"></td>
+            <td data-etiqueta="Próxima fecha"><input type="date" class="${cl('fecha')}" ${inv('fecha')} data-c="fecha" value="${f.fechaProxima || ''}" aria-label="Próxima fecha" data-vacia="1"></td>
             <td data-etiqueta="Observaciones" class="texto-3">${[...f.avisos.map(textoAviso), f.pagadoHoy ? 'Pagó hoy' : ''].filter(Boolean).map((x, k) => (k < f.avisos.length && (du.cuota || du.fecha || du.saldo) && x !== 'Sin frecuencia' ? html`<div class="im-aviso" role="alert">${x}</div>` : html`<div>${x}</div>`))}</td>
           </tr>`; })}</tbody></table></div>` : html`<p class="texto-2">No encontré préstamos.</p>`}
       </div>
@@ -130,10 +136,23 @@ function paso2(cont, res, texto) {
   };
   raiz.firstElementChild.addEventListener('input', verificar);
   verificar();
+  // Fecha que se usa en las filas que no traen la suya: se avisa bajo cada una.
+  const pintarDefecto = () => {
+    const f = raiz.querySelector('[data-todos="fecha"]')?.value || hoy();
+    for (const td of raiz.querySelectorAll('td[data-etiqueta="Próxima fecha"]')) {
+      let nota = td.querySelector('.im-defecto');
+      if (!nota) { nota = document.createElement('div'); nota.className = 'texto-3 im-defecto'; td.appendChild(nota); }
+      nota.textContent = td.querySelector('input')?.value ? '' : `Se usará ${f.split('-').reverse().join('/')}`;
+    }
+  };
+  raiz.addEventListener('input', pintarDefecto);
+  pintarDefecto();
 }
 
 async function guardar(raiz, res, btn) {
   if (btn.disabled) return;
+  const fd = raiz.querySelector('[data-todos="fecha"]')?.value;
+  const extra = { fechaDefecto: esFechaValida(fd) ? fd : undefined, frecuenciaDefecto: raiz.querySelector('[data-todos="frecuencia"]')?.value || undefined };
   const filasC = [...raiz.querySelectorAll('tr[data-fila="cuenta"]')].map((tr) => ({ ...res.cuentas[+tr.dataset.i], ...leerFila(tr) })).filter((x) => x.incluir);
   const filasP = [...raiz.querySelectorAll('tr[data-fila="prestamo"]')].map((tr) => ({ base: res.prestamos[+tr.dataset.i], ...leerFila(tr) })).filter((x) => x.incluir);
   if (!filasC.length && !filasP.length) { toast('No hay nada marcado para guardar.', { tipo: 'info' }); return; }
@@ -159,7 +178,7 @@ async function guardar(raiz, res, btn) {
         clienteId = c.id; mapa.set(clave, clienteId); nClientes++;
       }
       const fila = { ...f.base, nombreCliente: f.nombre, saldo: f.saldo, frecuencia: f.frecuencia, cuota: f.cuota, fechaProxima: f.fechaProxima };
-      await store.crear('prestamos', prestamoDesdeFila(fila, { hoy: hoyF, clienteId, ajustes }));
+      await store.crear('prestamos', prestamoDesdeFila(fila, { hoy: hoyF, clienteId, ajustes }, extra));
       nPrestamos++;
     }
   } catch (e) {

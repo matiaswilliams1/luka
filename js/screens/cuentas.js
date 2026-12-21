@@ -109,7 +109,7 @@ function filaCuenta({ cuenta, saldo }) {
   return fila({
     titulo: cuenta.nombre,
     subtitulo: textoTipo(cuenta),
-    derecha: cifra(saldo, { tam: 's' }),
+    derecha: saldo < 0 ? html`${cifra(saldo, { tam: 's', signo: true })} ${etiqueta('En negativo', 'alerta')}` : cifra(saldo, { tam: 's' }),
     ruta: `cuenta?id=${cuenta.id}`,
     avatar: emojiCuenta(cuenta.tipo),
   });
@@ -124,7 +124,7 @@ function renderCuentas(cont) {
     <div class="pila pila--grande">
       <div class="tarjeta">
         <div class="texto-2">Total en cuentas</div>
-        ${cifra(total, { tam: 'xl' })}
+        ${cifra(total, { tam: 'xl', signo: total < 0 })}
       </div>
       ${activas.length
         ? html`<div class="lista">${activas.map(filaCuenta)}</div>`
@@ -158,7 +158,8 @@ function renderCuenta(cont, { id } = {}) {
           ${c.archivada ? etiqueta('Archivada', 'neutro') : ''}
         </div>
         <h2>${c.nombre}</h2>
-        ${cifra(saldo, { tam: 'xl' })}
+        ${cifra(saldo, { tam: 'xl', signo: saldo < 0 })}
+        ${saldo < 0 ? etiqueta('En negativo', 'alerta') : ''}
       </div>
       <div class="hilera hilera--envolver">
         ${boton('Transferir', { variante: 'primario', attrs: { 'data-accion': 'transferir' } })}
@@ -178,7 +179,7 @@ function renderCuenta(cont, { id } = {}) {
           : listaVacia({ icono: '🧾', titulo: 'Sin movimientos todavía' })}
       </div>
     </div>`, {
-    transferir: () => abrirMovimiento({ tipo: 'transferencia' }),
+    transferir: () => abrirMovimiento({ tipo: 'transferencia', cuentaId: id }),
     editar: () => abrirFormCuenta({ id }),
     archivar: async () => {
       await store.actualizar('cuentas', id, { archivada: !c.archivada });
