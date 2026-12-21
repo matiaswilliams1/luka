@@ -39,6 +39,17 @@ export const BANCOS = [
   { nombre: 'Ualá', sigla: 'UA', color: '#3E6BFD', alias: ['uala'] },
 ];
 
+// Logos oficiales bajados de la web de cada banco (icons/bancos). El que no tiene logo usa la sigla.
+const LOGOS = {
+  'Bancolombia': 'bancolombia', 'Banco de Bogotá': 'banco-de-bogota', 'Davivienda': 'davivienda', 'BBVA': 'bbva',
+  'Banco Popular': 'banco-popular', 'Banco AV Villas': 'banco-av-villas', 'Davibank': 'davibank',
+  'Banco GNB Sudameris': 'banco-gnb-sudameris', 'Banco Falabella': 'banco-falabella', 'Banco Pichincha': 'banco-pichincha',
+  'Bancoomeva': 'bancoomeva', 'Banco Finandina': 'banco-finandina', 'Banco Coopcentral': 'banco-coopcentral',
+  'Banco W': 'banco-w', 'Banco Santander': 'banco-santander', 'Mibanco': 'mibanco', 'Coltefinanciera': 'coltefinanciera',
+  'Lulo Bank': 'lulo-bank', 'Nu': 'nu', 'Pibank': 'pibank', 'Nequi': 'nequi', 'Movii': 'movii', 'RappiPay': 'rappipay', 'Ualá': 'uala',
+};
+for (const b of BANCOS) if (LOGOS[b.nombre]) b.logo = `./icons/bancos/${LOGOS[b.nombre]}.png`;
+
 const norm = (s) => ` ${String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
 
 // «Tarjeta Nu», «Nubank», «Banco de Bogotá» → su banco. Alias cortos (nu, gnb) solo como palabra entera.

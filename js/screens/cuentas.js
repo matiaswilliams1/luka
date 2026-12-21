@@ -16,7 +16,9 @@ import { BANCOS, bancoDe } from '../core/bancos.js';
 // Sigla del banco sobre su color («NU» morado); null si el nombre no es de un banco conocido.
 export function iconoBanco(...textos) {
   const b = bancoDe(...textos);
-  return b ? html`<span class="banco-ico${b.claro ? ' banco-ico--claro' : ''}" style="background:${b.color}" title="${b.nombre}">${b.sigla}</span>` : null;
+  if (!b) return null;
+  if (b.logo) return html`<img class="banco-logo" src="${b.logo}" alt="" title="${b.nombre}" loading="lazy">`;
+  return html`<span class="banco-ico${b.claro ? ' banco-ico--claro' : ''}" style="background:${b.color}" title="${b.nombre}">${b.sigla}</span>`;
 }
 // Sugerencias al escribir el nombre: se puede elegir de la lista o escribir otro.
 export const listaBancos = () => html`<datalist id="bancos-co">${BANCOS.map((b) => html`<option value="${b.nombre}"></option>`)}</datalist>`;
