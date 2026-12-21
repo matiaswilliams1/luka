@@ -2,17 +2,27 @@
 
 /* ---------- Navegación dinámica ---------- */
 .n-solo-riel { display: none; }
+/* T21: nunca dos ítems resaltados. «movil» = la pestaña solo existe en el riel; «1» = la pantalla no tiene pestaña visible. */
+.nav__item[data-resalta="1"] { color: var(--luka); }
+.nav__item[data-resalta="1"] svg { transform: translateY(-1px) scale(1.08); }
+.nav__item[data-resalta="1"]::before { content: ""; position: absolute; top: 0; width: 28px; height: 3px; border-radius: 0 0 4px 4px; background: var(--luka); }
 @media (max-width: 899px) {
-  /* Una pantalla que no tiene pestaña visible en el celular resalta «Más». */
-  .nav__item[data-resalta="1"] { color: var(--luka); }
-  .nav__item[data-resalta="1"] svg { transform: translateY(-1px) scale(1.08); }
-  .nav__item[data-resalta="1"]::before { content: ""; position: absolute; top: 0; width: 28px; height: 3px; border-radius: 0 0 4px 4px; background: var(--luka); }
+  .nav__item[data-resalta="movil"] { color: var(--luka); }
+  .nav__item[data-resalta="movil"] svg { transform: translateY(-1px) scale(1.08); }
+  .nav__item[data-resalta="movil"]::before { content: ""; position: absolute; top: 0; width: 28px; height: 3px; border-radius: 0 0 4px 4px; background: var(--luka); }
 }
+/* Botón central «+ Anotar» (celular). */
+.nav__anotar { border: 0; background: none; font: inherit; font-size: var(--t-xs); font-weight: 700; color: var(--luka-700); min-width: 44px; min-height: 44px; }
+.nav__anotar svg { width: 36px; height: 36px; padding: 6px; border-radius: 50%; background: var(--luka); color: #fff; box-shadow: 0 3px 10px rgba(0,135,95,.35); }
+#btn-anotar { display: none; }
 @media (min-width: 900px) {
   .n-solo-riel { display: flex; }
   .nav { overflow-y: auto; scrollbar-width: none; }
   .nav::-webkit-scrollbar { display: none; }
   .nav__item[data-resalta="1"] { background: var(--luka-50); color: var(--luka); }
+  .nav__item[data-resalta="1"]::before { display: none; }
+  .nav__anotar { display: none; }
+  #btn-anotar { display: inline-flex; }
 }
 
 /* ---------- Inicio: patrimonio neto ---------- */

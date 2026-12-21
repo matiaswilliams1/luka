@@ -8,7 +8,9 @@ import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos } from '../core/dinero.js';
 import { hoy, formatoCorto } from '../core/fechas.js';
 import { estadoPrestamo, pagoSugerido } from '../core/prestamos.js';
-import { loQueDebe, nombreSaludo } from '../core/clientes.js';
+import { loQueDebe, enlaceWhatsApp, textoRecordatorio, fechaDeCobro, cobrosDelCliente } from '../core/clientes.js';
+
+export { enlaceWhatsApp, textoRecordatorio, fechaDeCobro };
 import { modulosEfectivos } from '../data/esquema.js';
 import { normalizarNombre } from '../core/nota.js';
 import { pintar, hojaForm, alEnviar, iniciales, pausa } from './cuentas.js';
@@ -25,26 +27,6 @@ const TIPOS_FOTO = [
   { valor: 'cedula', texto: 'Cédula' }, { valor: 'pagare', texto: 'Pagaré' },
   { valor: 'letra', texto: 'Letra' }, { valor: 'articulo', texto: 'Artículo' }, { valor: 'otra', texto: 'Otra' },
 ];
-
-/** 'https://wa.me/57XXXXXXXXXX?text=...' o null si el número no sirve. */
-export function enlaceWhatsApp(telefono, texto) {
-  const d = String(telefono || '').replace(/\D/g, '');
-  let n = null;
-  if (d.length === 10 && d.startsWith('3')) n = '57' + d;
-  else if (d.length === 12 && d.startsWith('57')) n = d;
-  return n ? `https://wa.me/${n}?text=${encodeURIComponent(texto || '')}` : null;
-}
-
-export function textoRecordatorio({ nombre, cuota, saldo, fecha, hoy: hoyF }) {
-  const primero = nombreSaludo(nombre);
-  const cuando = !fecha || !hoyF || fecha === hoyF ? 'de hoy' : fecha < hoyF ? `que venció el ${formatoCorto(fecha)}` : `que vence el ${formatoCorto(fecha)}`;
-  return `Hola ${primero}, te recuerdo tu cuota de ${formatoPesos(cuota)} ${cuando}. Saldo pendiente: ${formatoPesos(saldo)}. ¡Gracias!`;
-}
-
-/** Fecha de la cuota que se cobra: la más vieja sin pagar, o la próxima. */
-export function fechaDeCobro(est, hoyF) {
-  return est.cuotas.find((q) => q.estado === 'vencida' || q.estado === 'hoy')?.fecha || est.proximaCuota?.fecha || hoyF;
-}
 
 const urlCache = new Map();
 async function urlDeFoto(id) {
@@ -200,7 +182,7 @@ function renderCliente(cont, { id } = {}) {
 
       ${debe.servicios.length ? html`<div class="pila pila--chica">
         <div class="seccion-titulo">Servicios por cobrar · ${formatoPesos(debe.totalServicios)}</div>
-        <div class="lista">${debe.servicios.map((s) => html`<div class="hilera hilera--entre">
+        <div class="lista">${debe.servicios.map((s) => html`<div class="hilera hilera--entre cb-servicio">
           <div><div class="negrita">${s.descripcion}</div><div class="texto-3">${formatoPesos(s.valor)} · ${s.fechaVence ? 'vence el ' + formatoCorto(s.fechaVence) : 'sin fecha de cobro'}</div></div>
           ${boton('Cobrar', { chico: true, attrs: { 'data-accion': 'cobrar-servicio', 'data-id': s.id } })}
         </div>`)}</div>
@@ -208,7 +190,7 @@ function renderCliente(cont, { id } = {}) {
 
       ${usaPrestamos ? html`<div class="pila pila--chica">
         <div class="hilera hilera--entre">
-          <div class="seccion-titulo">${cerrados.length ? 'Préstamos pagados o cerrados' : 'Préstamos'}</div>
+          ${cerrados.length ? html`<div class="seccion-titulo">Préstamos pagados o cerrados</div>` : ''}
           ${boton('Nuevo préstamo', { variante: 'texto', chico: true, icono: 'mas', attrs: { 'data-accion': 'prestamo' } })}
         </div>
         ${cerrados.length ? html`<div class="lista">${cerrados.map((x) => filaDeuda(x, formatoPesos(x.p.totalDevolver) + ' · ' + x.p.frecuencia))}</div>` : ''}
@@ -234,16 +216,20 @@ function renderCliente(cont, { id } = {}) {
     foto: (el) => el.closest('.pantalla')?.querySelector('[data-subir]')?.click(),
     'ver-foto': (el) => verFoto(el.dataset.id),
     borrar: async () => {
-      if (store.datos().prestamos.some((p) => p.clienteId === id)) {
+      const ahora = store.datos();
+      if (ahora.prestamos.some((p) => p.clienteId === id && !p.deleted)) {
         toast('Este cliente tiene préstamos o ventas a crédito. Bórralos primero.', { tipo: 'error' });
         return;
       }
-      if (await confirmar({ titulo: 'Borrar cliente', mensaje: `¿Borrar a ${c.nombre} y sus fotos?`, aceptar: 'Borrar', peligro: true })) {
+      const borrarCliente = async () => {
         for (const f of fotos) await store.borrar('fotos', f.id);
         await store.borrar('clientes', id);
         await pausa();
         ir('clientes');
-      }
+      };
+      const cobros = cobrosDelCliente(ahora, id);
+      if (cobros.total > 0) { abrirHojaCobros(c.nombre, cobros, borrarCliente); return; }
+      if (await confirmar({ titulo: 'Borrar cliente', mensaje: `¿Borrar a ${c.nombre} y sus fotos?`, aceptar: 'Borrar', peligro: true })) await borrarCliente();
     },
   });
 
@@ -266,6 +252,33 @@ function renderCliente(cont, { id } = {}) {
       if (u) img.src = u; else img.replaceWith(Object.assign(document.createElement('span'), { textContent: '🖼️', className: 'p-foto-vacia' }));
     }).catch(() => {});
   }
+}
+
+// T11: el cliente te debe cobros de servicios; se pregunta qué pasa con ellos antes de borrarlo.
+function abrirHojaCobros(nombre, cobros, borrarCliente) {
+  return abrirHoja({
+    titulo: 'Este cliente tiene cobros pendientes',
+    contenido: html`<div class="pila">
+      <p>${nombre} te debe ${formatoPesos(cobros.total)}. ¿Qué hago con esos cobros?</p>
+      ${boton('Conservar los cobros', { bloque: true, attrs: { 'data-accion': 'conservar' } })}
+      ${boton('Borrar también los cobros', { variante: 'peligro', bloque: true, attrs: { 'data-accion': 'borrar-todo' } })}
+      ${boton('Cancelar', { variante: 'texto', bloque: true, attrs: { 'data-accion': 'cancelar' } })}
+    </div>`,
+    alAbrir: (el, cerrar) => {
+      delegar(el, 'click', '[data-accion]', async (ev, b) => {
+        const a = b.dataset.accion;
+        if (a === 'cancelar') { cerrar(); return; }
+        try {
+          if (a === 'borrar-todo') {
+            for (const s of cobros.servicios) await store.borrar('serviciosPrestados', s.id);
+            for (const r of cobros.recurrentes) await store.borrar('recurrentes', r.id);
+          }
+          cerrar();
+          await borrarCliente();
+        } catch (e) { toast('No se pudo borrar', { tipo: 'error' }); }
+      });
+    },
+  });
 }
 
 async function verFoto(fotoId) {

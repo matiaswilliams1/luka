@@ -4,7 +4,7 @@ import * as sync from './data/sync.js';
 import * as auth from './data/auth.js';
 import * as registro from './modulos/registro.js';
 import { iniciarRouter, alCambiarRuta, repintar, atras } from './ui/router.js';
-import { html, montar, icono, $, $$, toast } from './ui/ui.js';
+import { html, montar, icono, $, $$, toast, delegar } from './ui/ui.js';
 
 // Pantallas y módulos se cargan por separado con import(): si uno falla, el resto de la app sigue.
 const PANTALLAS = [
@@ -40,22 +40,37 @@ function pintarEsqueleto(conIndicador) {
       <button type="button" class="btn btn--texto btn--icono" id="btn-atras" aria-label="Volver" hidden>${icono('atras')}</button>
       <span class="logo" id="logo" aria-label="Luka$">Luka<b>$</b></span>
       <h1 class="barra__titulo" id="titulo-barra"></h1>
+      ${conIndicador ? html`<button type="button" class="btn btn--primario btn--chico" id="btn-anotar">+ Anotar</button>` : ''}
       ${conIndicador ? html`<button type="button" class="pill pill--off" id="indicador"></button>` : ''}
     </div>`);
   $('#btn-atras').addEventListener('click', () => atras());
+  $('#btn-anotar')?.addEventListener('click', abrirAnotar);
 }
 
-// Navegación: móvil = Inicio · 2 primeras pestañas · Cuentas · Más. Computador (riel) = todo.
+// La hoja «Anotar» se carga al tocar: si falla, la app sigue y se avisa.
+async function abrirAnotar() {
+  try { await (await import('./screens/registrar.js')).abrirRegistrar(); }
+  catch (e) { console.error('Anotar:', e?.message); toast('No se pudo abrir «Anotar». Intenta de nuevo', { tipo: 'error' }); }
+}
+
+// Navegación: móvil = Inicio · 1.ª pestaña · «+ Anotar» al centro · Cuentas · Más. Computador (riel) = todo, y «+ Anotar» va en la barra de arriba.
 function itemsNav(d) {
   const pests = registro.pestanas(d);
-  return [
+  const items = [
     { id: 'inicio', texto: 'Inicio', icono: 'inicio', ruta: 'inicio' },
-    ...pests.map((p, i) => ({ id: p.id, texto: p.texto, icono: p.icono, ruta: p.ruta, soloRiel: i >= 2 })),
+    ...pests.map((p, i) => ({ id: p.id, texto: p.texto, icono: p.icono, ruta: p.ruta, soloRiel: i >= 1 })),
     { id: 'cuentas', texto: 'Cuentas', icono: 'cuentas', ruta: 'cuentas' },
     ...(registro.modulo('didactica') ? [{ id: 'reportes', texto: 'Reportes', icono: 'reportes', ruta: 'reportes', soloRiel: true }] : []),
     { id: 'mas', texto: 'Más', icono: 'menu', ruta: 'mas' },
     { id: 'ajustes', texto: 'Ajustes', icono: 'ajustes', ruta: 'ajustes', soloRiel: true },
   ];
+  // El botón central va después de ceil(k/2) ítems visibles en el celular.
+  const k = items.filter((i) => !i.soloRiel).length;
+  const tras = Math.ceil(k / 2);
+  let vistos = 0, pos = items.length;
+  for (let i = 0; i < items.length; i++) { if (!items[i].soloRiel && ++vistos === tras) { pos = i + 1; break; } }
+  items.splice(pos, 0, { id: 'anotar', texto: 'Anotar', icono: 'mas', anotar: true });
+  return items;
 }
 
 function marcarNav() {
@@ -65,8 +80,8 @@ function marcarNav() {
   const el = items.find((a) => a.dataset.pestana === pestanaActual);
   if (el) {
     el.setAttribute('aria-current', 'page');
-    if (el.classList.contains('n-solo-riel')) mas?.setAttribute('data-resalta', '1'); // en el celular ese ítem no se ve
-  } else if (pestanaActual) mas?.setAttribute('data-resalta', '1'); // su pestaña está apagada: cuelga de «Más»
+    if (el.classList.contains('n-solo-riel')) mas?.setAttribute('data-resalta', 'movil'); // T21: solo en el celular, donde ese ítem no se ve
+  } else if (pestanaActual) mas?.setAttribute('data-resalta', '1'); // sin pestaña visible: cuelga de «Más»
 }
 
 function pintarNav() {
@@ -75,7 +90,8 @@ function pintarNav() {
   const firma = JSON.stringify(items);
   if (firma === firmaNav) return; // nada cambió: no se repinta
   firmaNav = firma;
-  montar($('#nav'), html`${items.map((p) => html`
+  montar($('#nav'), html`${items.map((p) => p.anotar ? html`
+    <button type="button" class="nav__item nav__anotar" data-anotar>${icono('mas')}<span>Anotar</span></button>` : html`
     <a class="nav__item${p.soloRiel ? ' n-solo-riel' : ''}" href="#/${p.ruta}" data-pestana="${p.id}">${icono(p.icono)}<span>${p.texto}</span></a>`)}`);
   marcarNav();
 }
@@ -98,6 +114,7 @@ function pintarIndicador(est) {
 
 function conectarRutas() {
   alCambiarRuta(({ nombre, def, titulo }) => {
+    document.body.dataset.pantalla = nombre;
     document.body.classList.toggle('sin-shell', SIN_MARCO.has(nombre));
     const tieneAtras = !!def.atras;
     const atrasBtn = $('#btn-atras'); const logo = $('#logo'); const tit = $('#titulo-barra');
@@ -173,9 +190,13 @@ async function arrancar() {
     try { m.iniciar?.(); } catch (e) { console.error(`No arrancó el módulo «${m.id}»:`, e?.message); }
   }
 
+  const aplicarLetra = () => document.documentElement.classList.toggle('letra-grande', !!store.ajustes()?.letraGrande);
+  aplicarLetra();
+  delegar($('#nav'), 'click', '[data-anotar]', abrirAnotar);
   pintarNav();
   let pendiente = null;
   store.suscribir(() => {
+    aplicarLetra();
     clearTimeout(pendiente);
     pendiente = setTimeout(() => { pintarNav(); repintar(); }, 120);
   });

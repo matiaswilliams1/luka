@@ -78,7 +78,7 @@ function cuotaCapital(c) {
   return c.cuotasFact + 1 >= c.cuotas ? c.restante : Math.min(Math.round(c.valor / c.cuotas), c.restante);
 }
 
-export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, hoy, { proyectarHasta = null } = {}) {
+export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, hoy, { proyectarHasta = null, sinPagosNuevos = null } = {}) {
   const tasa = tarjeta.tasaMensual || 0;
   const manejo = tarjeta.cuotaManejo || 0;
   const compras = vivos(comprasTodas).filter((c) => c.tarjetaId === tarjeta.id && c.fecha <= hoy)
@@ -180,6 +180,27 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
       : hoy > x.fechaLimite ? 'vencido' : 'pendiente';
   }
 
+  // Mínimo propio de cada extracto proyectado (sin volver a sumar lo atrasado, que ya se cuenta en el anterior).
+  // El primero, si no hay un mínimo real pendiente, descuenta lo pagado desde el último corte (sinPagosNuevos evita repetir la simulación).
+  const ult0 = extractos.filter((x) => !x.proyectado).pop() || null;
+  const hayPrevio = !!ult0 && ult0.pagado < ult0.pagoMinimo;
+  let primero = true;
+  for (const x of extractos) {
+    if (!x.proyectado) continue;
+    x.minimoPropio = x.pagoMinimo - x.vencidoAnterior;
+    if (primero && !hayPrevio) {
+      x.minimoPropio = x.pagoMinimo;
+      const base = ult0 ? ult0.fechaCorte : '';
+      const pagadoDesde = pagos.filter((p) => p.fecha > base).reduce((s, p) => s + p.valor, 0);
+      if (pagadoDesde > 0 && sinPagosNuevos === null) {
+        const sin = estadoTarjeta(tarjeta, comprasTodas, vivos(pagosTodos).filter((p) => p.tarjetaId !== tarjeta.id || p.fecha <= base), ajustesTodos, hoy, { proyectarHasta, sinPagosNuevos: true });
+        const x0 = sin.extractos.find((y) => y.fechaCorte === x.fechaCorte);
+        if (x0) x.minimoPropio = Math.max(0, x0.pagoMinimo - pagadoDesde);
+      }
+    }
+    primero = false;
+  }
+
   // Costo de pagar solo el mínimo: intereses de lo que aún se debe (restante + facturado); el mínimo paga lo facturado.
   let costoSoloMinimo = 0;
   if (tasa > 0) {
@@ -210,6 +231,22 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
   };
 }
 
+// Un solo «próximo pago mínimo» para la hoja de pago, el detalle, la Agenda y los avisos.
+// Con mínimo pendiente del último extracto: ese. Si no, el primer extracto proyectado (estimado). Para ver proyectados, `est` debe calcularse con proyectarHasta.
+export function proximoPagoMinimo(est) {
+  const u = est?.ultimo;
+  if (u && est.pendienteMinimo > 0) {
+    return { valor: est.pendienteMinimo, fechaLimite: u.fechaLimite, fechaCorte: u.fechaCorte, estimado: false, anteriores: anteriorSinPagar(u, est) };
+  }
+  const x = (est?.extractos || []).find((y) => y.proyectado && (y.minimoPropio ?? y.pagoMinimo) > 0);
+  if (x) return { valor: x.minimoPropio ?? x.pagoMinimo, fechaLimite: x.fechaLimite, fechaCorte: x.fechaCorte, estimado: true, anteriores: 0 };
+  return { valor: 0, fechaLimite: null, fechaCorte: null, estimado: false, anteriores: 0 };
+}
+
+export function textoPagoMinimo(m) {
+  return `Pago mínimo ${formatoPesos(m.valor)}${m.anteriores > 0 ? ` · incluye ${formatoPesos(m.anteriores)} de extractos anteriores` : ''}${m.estimado ? ' (estimado)' : ''}`;
+}
+
 // ---------- conexión con el resto de la app ----------
 const tarjetasActivas = (datos) => vivos(datos.tarjetas).filter((t) => !t.archivada);
 const estadoDe = (datos, t, hoy, opciones) =>
@@ -222,12 +259,14 @@ export function fechasTarjetas(datos, { desde = null, hasta, hoy }) {
     const est = estadoDe(datos, t, hoy, { proyectarHasta: hasta > hoy ? hasta : null });
     const base = { modulo: 'tarjetas', tipo: 'pago', titulo: `Pagar tarjeta: ${t.nombre}`, ruta: `tarjeta?id=${t.id}`, enCalendario: true, marca: null, acciones: [{ clave: 'pagar', texto: 'Pagar', variante: 'primario' }] };
     const u = est.ultimo;
+    const minimo = proximoPagoMinimo(est);
     if (u && est.pendienteMinimo > 0 && dentro(u.fechaLimite)) {
-      items.push({ ...base, clave: `tarjeta:${t.id}:${u.fechaCorte}`, fecha: u.fechaLimite, detalle: `Pago total ${formatoPesos(u.pagoTotal - u.pagado)}`, monto: est.pendienteMinimo, vencido: u.fechaLimite < hoy, extra: { tarjetaId: t.id, fechaCorte: u.fechaCorte } });
+      items.push({ ...base, clave: `tarjeta:${t.id}:${u.fechaCorte}`, fecha: u.fechaLimite, detalle: `Pago total ${formatoPesos(u.pagoTotal - u.pagado)}${minimo.anteriores > 0 ? ` · incluye ${formatoPesos(minimo.anteriores)} de extractos anteriores` : ''}`, monto: minimo.valor, vencido: u.fechaLimite < hoy, extra: { tarjetaId: t.id, fechaCorte: u.fechaCorte } });
     }
     for (const x of est.extractos) {
-      if (!x.proyectado || x.pagoMinimo <= 0 || !dentro(x.fechaLimite)) continue;
-      items.push({ ...base, clave: `tarjeta:${t.id}:${x.fechaCorte}`, fecha: x.fechaLimite, detalle: `Pago total ${formatoPesos(x.pagoTotal)}`, monto: x.pagoMinimo, vencido: false, extra: { tarjetaId: t.id, fechaCorte: x.fechaCorte } });
+      const propio = x.minimoPropio ?? x.pagoMinimo;
+      if (!x.proyectado || propio <= 0 || !dentro(x.fechaLimite)) continue;
+      items.push({ ...base, clave: `tarjeta:${t.id}:${x.fechaCorte}`, fecha: x.fechaLimite, detalle: `Pago total ${formatoPesos(x.pagoTotal)}`, monto: propio, vencido: false, extra: { tarjetaId: t.id, fechaCorte: x.fechaCorte } });
     }
   }
   return items.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.titulo.localeCompare(b.titulo, 'es'));
@@ -264,16 +303,17 @@ export function alertasTarjetas(datos, hoy) {
   for (const t of tarjetasActivas(datos)) {
     const est = estadoDe(datos, t, hoy);
     const u = est.ultimo;
+    const minimo = proximoPagoMinimo(est);
     if (u && est.pendienteMinimo > 0) {
       const dias = diasEntre(hoy, u.fechaLimite);
       if (dias >= 0 && dias <= 3) {
-        out.push({ id: `tarjeta-vence-${t.id}`, tono: 'peligro', emoji: '💳', texto: `Tu tarjeta ${t.nombre} vence ${cuando(dias)}: pago mínimo ${formatoPesos(est.pendienteMinimo)}`, ruta: `tarjeta?id=${t.id}`, prioridad: 3 });
+        out.push({ id: `tarjeta-vence-${t.id}`, tono: 'peligro', emoji: '💳', texto: `Tu tarjeta ${t.nombre} vence ${cuando(dias)}: pago mínimo ${formatoPesos(minimo.valor)}`, ruta: `tarjeta?id=${t.id}`, prioridad: 3 });
       } else if (dias < 0) {
-        out.push({ id: `tarjeta-vencida-${t.id}`, tono: 'peligro', emoji: '⏰', texto: `El pago mínimo de tu tarjeta ${t.nombre} ya venció: ${formatoPesos(est.pendienteMinimo)}`, ruta: `tarjeta?id=${t.id}`, prioridad: 3 });
+        out.push({ id: `tarjeta-vencida-${t.id}`, tono: 'peligro', emoji: '⏰', texto: `El pago mínimo de tu tarjeta ${t.nombre} ya venció: ${formatoPesos(minimo.valor)}`, ruta: `tarjeta?id=${t.id}`, prioridad: 3 });
       }
     }
     if (est.costoSoloMinimo > 0) {
-      out.push({ id: `tarjeta-minimo-${t.id}`, tono: 'alerta', emoji: '🧮', texto: `Si pagas solo el mínimo de ${t.nombre}, te cuesta ${formatoPesos(est.costoSoloMinimo)} en intereses`, ruta: `tarjeta?id=${t.id}`, prioridad: 2 });
+      out.push({ id: `tarjeta-minimo-${t.id}`, tono: 'alerta', emoji: '🧮', texto: `Si pagas solo el mínimo de ${t.nombre}, en total pagarías ${formatoPesos(est.costoSoloMinimo)} de intereses`, ruta: `tarjeta?id=${t.id}`, prioridad: 2 });
     }
   }
   return out;

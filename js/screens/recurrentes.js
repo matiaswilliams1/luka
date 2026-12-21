@@ -2,9 +2,10 @@
 import * as store from '../data/store.js';
 import { html, $, toast, confirmar, mostrarErrores, boton, cifra, fila, listaVacia, campoTexto, campoDinero, campoFecha, campoArea, selector, segmentado, etiqueta } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
-import { hoy, formatoCorto } from '../core/fechas.js';
+import { hoy, formatoCorto, sumarDias } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
-import { normalizarRecurrente, validarRecurrente, totalMensual } from '../core/recurrentes.js';
+import { normalizarRecurrente, validarRecurrente, totalMensual, siguienteFecha } from '../core/recurrentes.js';
+import { ultimosUsados } from '../core/anotar.js';
 import { pintar, hojaForm, alEnviar, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 
 // El botón «?» es de otra pieza: si no está, la pantalla funciona igual.
@@ -25,13 +26,19 @@ async function abrir(editado, tipoIni) {
   const d = store.datos();
   const cuentas = opcionesCuentas(d);
   const negocios = d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
-  const cuentaIni = editado?.cuentaId || (d.cuentas.find((c) => !c.archivada && c.tipo === 'efectivo') || d.cuentas.find((c) => !c.archivada)).id;
+  const efectivo = (d.cuentas.find((c) => !c.archivada && c.tipo === 'efectivo') || d.cuentas.find((c) => !c.archivada)).id;
+  // T12: un fijo nuevo propone la cuenta del último gasto o ingreso de ese tipo.
+  const cuentaDe = (tipo) => {
+    const u = ultimosUsados(d.movimientos, tipo)?.cuentaId;
+    return u && d.cuentas.some((c) => c.id === u && !c.archivada) ? u : efectivo;
+  };
+  const cuentaIni = editado?.cuentaId || cuentaDe(tipoIni);
   return hojaForm({
     titulo: editado ? 'Editar gasto o ingreso fijo' : 'Gasto o ingreso fijo',
     contenido: html`
       <form class="pila" novalidate>
         ${segmentado({ nombre: 'tipo', etiqueta: 'Es un', valor: tipoIni, opciones: [{ valor: 'gasto', texto: '💸 Gasto' }, { valor: 'ingreso', texto: '💰 Ingreso' }] })}
-        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: editado?.nombre || '', requerido: true, placeholder: 'Ej. Arriendo', attrs: { maxlength: '60', autocomplete: 'off' } })}
+        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: editado?.nombre || '', requerido: true, placeholder: 'Ej. Arriendo', attrs: { maxlength: '60', autocomplete: 'off', autofocus: true } })}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: editado?.valor || null, requerido: true })}
         ${selector({ nombre: 'frecuencia', etiqueta: 'Se repite', valor: editado?.frecuencia || 'mensual', opciones: Object.entries(TEXTO_FRECUENCIA).map(([valor, texto]) => ({ valor, texto })) })}
         ${campoTexto({ nombre: 'cadaDias', etiqueta: 'Cada cuántos días', tipo: 'number', valor: editado?.cadaDias || '', attrs: { min: '1', step: '1', inputmode: 'numeric' } })}
@@ -59,8 +66,14 @@ async function abrir(editado, tipoIni) {
     };
     const verCadaDias = () => { $('[name="cadaDias"]', form).closest('.campo').hidden = form.elements.frecuencia.value !== 'cada-n'; };
     llenar(tipoIni); verCadaDias();
+    if (!editado) form.elements.nombre?.focus({ preventScroll: true }); // T15: el primer campo es el nombre
+    let cuentaTocada = false;
     form.addEventListener('change', (ev) => {
-      if (ev.target.name === 'tipo') llenar(ev.target.value);
+      if (ev.target.name === 'cuentaId') cuentaTocada = true;
+      if (ev.target.name === 'tipo') {
+        llenar(ev.target.value);
+        if (!editado && !cuentaTocada) form.elements.cuentaId.value = cuentaDe(ev.target.value);
+      }
       if (ev.target.name === 'frecuencia') verCadaDias();
     });
     $('[data-pausar]', form)?.addEventListener('click', async () => {
@@ -92,8 +105,14 @@ async function abrir(editado, tipoIni) {
         mostrarErrores(form, { ...resto, ...(fechaInicio || proximaFecha ? { fecha: fechaInicio || proximaFecha } : {}) });
         return;
       }
+      // T13: fecha ya pasada al crear → ¿ya lo pagaste? Si sí, arranca en la siguiente; si no, sale en Hoy como atrasado.
+      let yaPagado = false;
+      if (!editado && v.fecha < hoy()) {
+        yaPagado = await confirmar({ titulo: v.fecha.slice(0, 7) === hoy().slice(0, 7) ? (campos.tipo === 'gasto' ? '¿Ya lo pagaste este mes?' : '¿Ya lo recibiste este mes?') : (campos.tipo === 'gasto' ? '¿Ya lo pagaste?' : '¿Ya lo recibiste?'), mensaje: `La fecha que pusiste (${formatoCorto(v.fecha)}) ya pasó. Si ya lo ${campos.tipo === 'gasto' ? 'pagaste' : 'recibiste'}, lo dejamos para la próxima vez; si no, saldrá en Hoy como atrasado.`, aceptar: campos.tipo === 'gasto' ? 'Sí, ya lo pagué' : 'Sí, ya lo recibí', cancelar: 'Todavía no' });
+        if (yaPagado) campos.proximaFecha = siguienteFecha(campos, sumarDias(hoy(), -1)); // primera ocurrencia desde hoy, aunque la fecha sea de meses atrás
+      }
       const r = editado ? await store.actualizar('recurrentes', editado.id, campos) : await store.crear('recurrentes', campos);
-      toast(editado ? 'Cambios guardados' : (r.proximaFecha <= hoy() ? 'Listo: ya está en Hoy' : 'Listo: aparecerá en Hoy cuando llegue su fecha'), { tipo: 'ok' });
+      toast(editado ? 'Cambios guardados' : (yaPagado ? `Listo: aparecerá en Hoy el ${formatoCorto(r.proximaFecha)}` : (r.proximaFecha <= hoy() ? 'Listo: ya está en Hoy' : 'Listo: aparecerá en Hoy cuando llegue su fecha')), { tipo: 'ok' });
       cerrar(r.id);
     });
   });

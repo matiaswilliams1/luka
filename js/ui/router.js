@@ -72,7 +72,8 @@ async function pintar(esRepintado = false) {
     defActual = def;
     avisar(nombre, params, def);
     raiz.replaceChildren(cont);
-    window.scrollTo(0, 0);
+    // T33: html tiene scroll-behavior: smooth; 'instant' sube sin animación.
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }
 
   let limpiar = null;
@@ -94,6 +95,7 @@ async function pintar(esRepintado = false) {
     window.scrollTo(0, y);
   } else {
     raiz.focus({ preventScroll: true });
+    requestAnimationFrame(() => { if (mia === ficha) window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); });
   }
   limpiarActual = typeof limpiar === 'function' ? limpiar : null;
   defActual = def;

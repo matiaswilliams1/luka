@@ -76,7 +76,8 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
           ${campoFecha({ nombre: 'fechaPrimeraCuota', etiqueta: 'Primera cuota', valor: v.fechaPrimeraCuota, requerido: true })}
         </div>
         ${existente?.importado || existente?.origen === 'venta' ? '' : selector({ nombre: 'cuentaId', etiqueta: 'Cuenta de donde salió la plata', valor: cuentaIni, opciones: [{ valor: '', texto: 'Elige una cuenta' }, ...cuentas] })}
-        <label class="hilera"><input type="checkbox" name="sinMora" ${(v.mora?.porcentaje ?? 0) === 0 ? crudo('checked') : ''}> <span>Sin mora (no cobrar recargo si se atrasa)</span></label>
+        <label class="hilera"><input type="checkbox" name="cobrarRecargo" ${(v.mora?.porcentaje ?? 0) > 0 ? crudo('checked') : ''}> <span>Cobrar recargo si se atrasa</span></label>
+        <div class="texto-2" data-recargo-linea></div>
         <div class="tarjeta tarjeta--plana p-resumen-vivo" data-resumen aria-live="polite"></div>
         <details class="detalles">
           <summary>Opciones avanzadas</summary>
@@ -179,13 +180,19 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
       } else if (origen !== 'totalDevolver' && pct != null && base > 0) {
         ponerDinero('totalDevolver', calcularTotal({ entregado: entr, arrastre, porcentaje: pct }));
       }
-      if (origen === 'moraPorcentaje' || origen === 'sinMora') moraTocada = true;
+      if (origen === 'moraPorcentaje' || origen === 'cobrarRecargo') moraTocada = true;
       if (!moraTocada && total > 0 && base > 0) {
         const sin = total <= base;
         F('moraPorcentaje').value = sin ? '0' : fmtPct(aj.moraDefecto?.porcentaje ?? 0);
       }
-      if (origen === 'sinMora') F('moraPorcentaje').value = F('sinMora').checked ? '0' : fmtPct(aj.moraDefecto?.porcentaje || 5);
-      F('sinMora').checked = (num(F('moraPorcentaje').value) || 0) === 0;
+      if (origen === 'cobrarRecargo') F('moraPorcentaje').value = F('cobrarRecargo').checked ? fmtPct(aj.moraDefecto?.porcentaje || 5) : '0';
+      F('cobrarRecargo').checked = (num(F('moraPorcentaje').value) || 0) > 0;
+      const linea = $('[data-recargo-linea]', form);
+      if (linea) {
+        const m = armar().mora;
+        linea.hidden = !F('cobrarRecargo').checked;
+        linea.textContent = `${fmtPct(m.porcentaje)} % · ${NOM_PERIODO[m.periodicidad] || 'cada mes'} · sobre ${m.base === 'total' ? 'el total' : 'el saldo'}`;
+      }
       if (origen === 'valorCuota') cuotaManual = !!F('valorCuota').value.trim();
       if (origen === 'fechaPrimeraCuota') primeraManual = !!F('fechaPrimeraCuota').value;
       if (!cuotaManual && origen !== 'valorCuota') {

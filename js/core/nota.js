@@ -36,16 +36,29 @@ function fechaReal(a, m, d) { // m: 1..12; null si no existe (31 feb)
   return t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? aTexto(t.getTime()) : null;
 }
 
-// Primer monto "$..." de un texto. Devuelve { valor, fin } o null. "$50k" = 50.000; "$ 436.000" = 436000.
-function leerMonto(texto) {
-  const m = /\$\s*(\d{1,3}(?:[.,\s]\d{3})+|\d[\d.,]*)\s*(k\b)?/i.exec(texto);
-  if (!m) return null;
-  let valor;
-  if (m[2]) valor = Math.round(parseFloat(m[1].replace(/\s/g, '').replace(/\./g, '').replace(',', '.')) * 1000); // shortcut: "1.5k" = 1500
-  else valor = parseInt(m[1].replace(/[.,\s]/g, ''), 10);
-  if (!Number.isFinite(valor)) return null;
-  return { valor, fin: m.index + m[0].length };
+// Montos de un texto, en orden: [{ valor, ini, fin }]. Es monto si lleva $, sufijo k/mil/m, puntos de miles o 4+ dígitos.
+// El espacio NUNCA separa miles. "$50k" = 50.000; "1.5k" = 1.500; "2m" = 2.000.000; "15 dic" no es monto.
+const RE_MONTO = /(\$\s*)?(\d{1,3}(?:[.,]\d{3})+|\d[\d.,]*)(?:\s*(mil|k|m)\b)?/gi;
+const RE_MES_ANTES = /(?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)[a-z]*\.?\s*(?:de\s+)?$/i;
+function leerMontos(texto) {
+  const out = [];
+  for (const m of String(texto).matchAll(RE_MONTO)) {
+    const [crudo, signo, num, suf] = m;
+    const miles = /^\d{1,3}(?:[.,]\d{3})+$/.test(num);
+    if (!signo && !suf && !miles && !/^\d{4,}$/.test(num)) continue;
+    const antes = texto[m.index - 1], despues = texto[m.index + crudo.length];
+    if (!signo && !suf && (/[\/:\-]/.test(antes || '') || /[\/:\-]/.test(despues || ''))) continue; // fecha 15/12/2026, hora
+    if (!signo && !suf && /^(19|20)\d\d$/.test(num) && RE_MES_ANTES.test(texto.slice(0, m.index))) continue; // año de una fecha
+    let valor;
+    const base = miles ? parseInt(num.replace(/[.,]/g, ''), 10) : parseFloat(num.replace(/\./g, (x, i, t) => (t.indexOf(',') >= 0 ? '' : x)).replace(',', '.'));
+    if (suf) valor = Math.round(base * (suf.toLowerCase() === 'm' ? 1e6 : 1000));
+    else valor = miles || /^\d+$/.test(num) ? Math.round(base) : parseInt(num.replace(/[.,]/g, ''), 10);
+    if (!Number.isFinite(valor)) continue;
+    out.push({ valor, ini: m.index, fin: m.index + crudo.length });
+  }
+  return out;
 }
+const leerMonto = (texto) => leerMontos(texto)[0] || null;
 
 // Quita "Préstamo", "Prestam", "Présta", "Préstm", "Prés"... solo si va pegado a una mayúscula/dígito o separado.
 function quitarPrefijo(nombre) {
@@ -95,6 +108,16 @@ function fechaDeTexto(rest, hoy, pagadoHoy) {
   return out;
 }
 
+// Primer pedazo con dígitos que no es monto, fecha, día ni emoji: { texto, pos } o null.
+function sinEntender(resto, montos) {
+  let r = resto;
+  for (const m of [...montos].reverse()) r = r.slice(0, m.ini) + ' '.repeat(m.fin - m.ini) + r.slice(m.fin);
+  r = quitarTildes(sinEmojis(r)).toLowerCase()
+    .replace(new RegExp(`\\b\\d{1,2}\\s*(?:de\\s+)?(?:${MESES.join('|')})[a-z]*\\.?(?:\\s*(?:de\\s+)?\\d{4})?`, 'g'), (x) => ' '.repeat(x.length));
+  const m = /\S*\d\S*/.exec(r);
+  return m ? { texto: resto.slice(m.index, m.index + m[0].length), pos: m.index } : null;
+}
+
 // ---- analizador ----
 export function analizarNota(texto, { hoy }) {
   const res = {
@@ -125,8 +148,19 @@ export function analizarNota(texto, { hoy }) {
 
     // Línea con monto
     const dp = t.indexOf(':');
-    const monto = dp >= 0 ? leerMonto(t.slice(dp + 1)) : null;
-    if (!monto) return ignorar();
+    const monto = dp >= 0 ? leerMonto(t.slice(dp + 1)) : null; // el saldo es el primer monto tras «:»
+    if (!monto) {
+      // En la zona de préstamos, una línea con nombre y algún número que no se entendió sale como fila marcada en rojo, no se pierde en «ignoradas».
+      const nom = sinEmojis(t.split(':')[0].replace(/\d.*$/, '')).replace(/^[\s\-•*]+/, '').trim();
+      const nnom = norm(nom);
+      if (zona !== 'prestamos' || nom.length < 2 || !/\p{L}/u.test(nom) || !/\d/.test(t) || nnom === 'clientes' || nnom.startsWith('total')) return ignorar();
+      const primero = leerMontos(t)[0];
+      res.prestamos.push({
+        nombreCliente: quitarPrefijo(nom), saldo: primero ? primero.valor : 0, frecuencia, cuota: null, diaSemana: null, fechaProxima: null,
+        pagadoHoy: false, linea, texto: t, avisos: [`No entendí: «${t}»`], dudoso: { saldo: true, cuota: true }, incluir: false,
+      });
+      return;
+    }
     const nombreCrudo = sinEmojis(t.slice(0, dp)).replace(/^[\s\-•*]+/, '').trim();
     const nn = norm(nombreCrudo);
 
@@ -143,18 +177,21 @@ export function analizarNota(texto, { hoy }) {
     }
 
     const pagadoHoy = /⬅/u.test(t);
-    const tras = resto.includes('📅') ? resto.slice(resto.indexOf('📅') + 2) : resto.slice(monto.fin);
-    const cuotaM = leerMonto(tras);
-    const f = fechaDeTexto(tras, hoy, pagadoHoy);
+    const montos = leerMontos(resto);
+    const cuotaM = montos[1] || null;
+    const f = fechaDeTexto(resto.slice(montos[0].fin), hoy, pagadoHoy);
     const avisos = [];
+    const dudoso = {};
     if (!frecuencia) avisos.push('Sin frecuencia');
-    if (monto.valor > 0 && !cuotaM) avisos.push('Falta la cuota');
-    if (f.aviso) avisos.push(f.aviso);
+    if (monto.valor > 0 && !cuotaM) { avisos.push('Falta la cuota'); dudoso.cuota = true; }
+    if (f.aviso) { avisos.push(f.aviso); dudoso.fecha = true; }
+    const raro = sinEntender(resto, montos);
+    if (raro) { avisos.push(`No entendí: «${raro.texto}»`); if (cuotaM && raro.pos >= cuotaM.fin) dudoso.cuota = true; else if (!cuotaM && montos[0] && raro.pos >= montos[0].fin) dudoso.cuota = true; else dudoso.saldo = true; }
     if (monto.valor === 0) avisos.push('Saldo en $0: revisa si ya terminó');
     res.prestamos.push({
       nombreCliente: quitarPrefijo(nombreCrudo), saldo: monto.valor, frecuencia,
       cuota: cuotaM ? cuotaM.valor : null, diaSemana: f.diaSemana, fechaProxima: f.fechaProxima,
-      pagadoHoy, linea, texto: t, avisos, incluir: monto.valor > 0
+      pagadoHoy, linea, texto: t, avisos, dudoso, incluir: monto.valor > 0
     });
   });
 

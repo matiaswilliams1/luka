@@ -36,6 +36,13 @@ export function siguienteFecha(rec, despuesDe) {
   return ocurrencia(rec, primerK(rec, despuesDe));
 }
 
+// T13: el día `dia` de este mes (o el último día si el mes es más corto).
+export function fechaEsteMes(dia, hoy) {
+  const [y, m] = hoy.split('-').map(Number);
+  const ultimo = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${y}-${String(m).padStart(2, '0')}-${String(Math.min(dia, ultimo)).padStart(2, '0')}`;
+}
+
 export function normalizarRecurrente(campos) {
   const c = { ...campos };
   c.activo = c.activo === undefined ? true : !!c.activo;

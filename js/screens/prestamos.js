@@ -144,7 +144,7 @@ function renderDetalle(cont, { id } = {}) {
           ${cifra(est.saldo, { tam: 'xl' })}
         </div>
         <div class="texto-2">
-          ${NOMBRE_FRECUENCIA[p.frecuencia]} · ${est.cuotasPagadas} de ${est.cuotas.length} cuotas pagadas
+          ${NOMBRE_FRECUENCIA[p.frecuencia]} · ${est.cuotasPagadas} de ${est.cuotas.length} cuota${est.cuotas.length === 1 ? '' : 's'} pagada${est.cuotas.length === 1 ? '' : 's'}
           ${est.moraCausada > 0 ? html` · Mora causada ${formatoPesos(est.moraCausada)}` : ''}
           ${est.descontado > 0 ? html` · Descuento ${formatoPesos(est.descontado)}` : ''}
         </div>
@@ -192,7 +192,7 @@ function renderDetalle(cont, { id } = {}) {
       </div>
 
       <details class="detalles">
-        <summary>Cronograma (${est.cuotas.length} cuotas)</summary>
+        <summary>Cronograma (${est.cuotas.length} cuota${est.cuotas.length === 1 ? '' : 's'})</summary>
         <div class="p-cronograma">
           ${est.cuotas.map((q) => html`
             <div class="p-cuota">

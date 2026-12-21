@@ -1,12 +1,14 @@
-// Luka$ — inicio genérico por bloques: patrimonio neto, Hoy, próximos 7 días y los bloques de los módulos activos.
-import { registrarPantalla, ir, repintar } from '../ui/router.js';
+// Luka$ — Inicio: franja de dos cifras por perfil, Hoy, Esta semana, patrimonio plegado y racha.
+import { registrarPantalla, ir, repintar, alCambiarRuta } from '../ui/router.js';
 import { html, montar, delegar, boton, cifra, etiqueta, fila, listaVacia, icono, toast } from '../ui/ui.js';
 import * as store from '../data/store.js';
 import * as sync from '../data/sync.js';
 import { estadoGuia, MODULOS_ACTIVABLES, modulosEfectivos } from '../data/esquema.js';
-import { hoy, horaBogota, formatoRelativo, sumarDias, diasEntre } from '../core/fechas.js';
+import { hoy, horaBogota, formatoRelativo, formatoCorto, sumarDias, diasEntre } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
-import { patrimonioNeto } from '../core/capital.js';
+import { patrimonioNeto, capitalTotal, saldosCuentas } from '../core/capital.js';
+import { calcularXP, nivelDe } from '../core/niveles.js';
+import { perfilInicio, resumenCobros, libreSemana, limpioHoy, cuotaCarro, cuentasNegativas, ordenarHoy } from '../core/inicio.js';
 import { calcularRacha } from '../core/racha.js';
 import { activos as modulosActivos, bloquesInicio, itemsFecha, aportesPatrimonio, ejecutar } from '../modulos/registro.js';
 
@@ -31,6 +33,15 @@ const puedeMostrarGuia = () => localStorage.getItem('luka.modo') === 'local' || 
 
 const todosLosModulos = (d) => { const e = modulosEfectivos(d.ajustes, d); return Object.fromEntries(MODULOS_ACTIVABLES.map((k) => [k, e.has(k)])); };
 
+
+// Estado de la visita: las filas no se reordenan al marcar (T18) y se borra al salir de Inicio.
+let ordenVisita = null, pendientesVisita = new Set(), diaVisita = '';
+let modoVarios = false; const seleccion = new Set();
+const limpiarVisita = () => { ordenVisita = null; pendientesVisita = new Set(); modoVarios = false; seleccion.clear(); };
+alCambiarRuta(({ nombre }) => { if (nombre !== 'inicio') limpiarVisita(); });
+
+const seguro = (nombre, fn) => { try { return fn() || ''; } catch (e) { console.error(`Inicio «${nombre}»:`, e?.message); return ''; } };
+
 function lineaPatrimonio(l) {
   const cuerpo = html`<span>${l.emoji} ${l.texto}${l.ayuda ? ayuda(l.ayuda) : ''}</span><strong>${formatoPesos(l.valor)}</strong>`;
   const detalle = l.detalle?.length ? html`<div class="n-patrimonio__cuentas">${l.detalle.map((c) => html`
@@ -38,51 +49,80 @@ function lineaPatrimonio(l) {
   return html`${l.ruta ? html`<a class="desglose n-patrimonio__linea" href="#/${l.ruta}">${cuerpo}</a>` : html`<div class="desglose">${cuerpo}</div>`}${detalle}`;
 }
 
-function tarjetaPatrimonio(p) {
+function patrimonioPlegado(p) {
   return html`
-    <section class="tarjeta tarjeta--luka n-patrimonio" aria-label="Patrimonio neto">
-      <div class="capital__etiqueta">Patrimonio neto ${ayuda('patrimonio')}</div>
-      <div class="n-patrimonio__cifra">${cifra(p.neto, { tam: 'xl' })}</div>
-      <div class="n-patrimonio__dos">
-        <div><span class="n-patrimonio__rotulo">Lo que tienes ${ayuda('lo-que-tienes')}</span><strong>${formatoPesos(p.tienes.total)}</strong></div>
-        <div><span class="n-patrimonio__rotulo">Lo que debes ${ayuda('lo-que-debes')}</span><strong>${formatoPesos(p.debes.total)}</strong></div>
+    <details class="tarjeta in-patrimonio">
+      <summary>Lo que tengo menos lo que debo ${formatoPesos(p.neto)} ▸</summary>
+      <div class="detalles__cuerpo">
+        <div class="n-patrimonio__grupo">Lo que tienes ${ayuda('lo-que-tienes')}</div>
+        ${p.tienes.lineas.map(lineaPatrimonio)}
+        <div class="n-patrimonio__grupo">Lo que debes ${ayuda('lo-que-debes')}</div>
+        ${p.debes.lineas.length ? p.debes.lineas.map(lineaPatrimonio) : html`<div class="desglose"><span>Nada por ahora 🎉</span></div>`}
       </div>
-      <details class="detalles">
-        <summary>Ver desglose</summary>
-        <div class="detalles__cuerpo">
-          <div class="n-patrimonio__grupo">Lo que tienes</div>
-          ${p.tienes.lineas.map(lineaPatrimonio)}
-          <div class="n-patrimonio__grupo">Lo que debes</div>
-          ${p.debes.lineas.length ? p.debes.lineas.map(lineaPatrimonio) : html`<div class="desglose"><span>Nada por ahora 🎉</span></div>`}
-        </div>
-      </details>
-    </section>`;
+    </details>`;
 }
 
-// Dos cifras claras arriba: plata en cuentas (sin tarjetas) y lo que te deben en total.
 const POR_COBRAR = ['prestamos', 'ventas-credito', 'servicios', 'comisiones'];
-function tarjetaTuPlata(p, activos) {
-  const disponible = p.tienes.lineas.find((l) => l.id === 'cuentas')?.valor || 0;
-  const teDeben = p.tienes.lineas.filter((l) => POR_COBRAR.includes(l.id)).reduce((s, l) => s + (l.valor || 0), 0);
-  const mostrarDeben = teDeben > 0 || ['prestamos', 'compraventa', 'servicios', 'comisiones'].some((m) => activos.has(m));
-  return html`
-    <section class="tarjeta" aria-label="Tu plata hoy">
-      <div class="rejilla-2">
-        <div><div class="texto-2">Disponible hoy ${ayuda('disponible-hoy')}</div>${cifra(disponible, { tam: 'l' })}</div>
-        ${mostrarDeben ? html`<div><div class="texto-2">Te deben en total ${ayuda('te-deben')}</div>${cifra(teDeben, { tam: 'l' })}</div>` : ''}
-      </div>
-    </section>`;
+const dato = (rotulo, valor, sub) => html`<div class="in-dato"><div class="in-dato__rotulo">${rotulo}</div>${cifra(valor, { tam: 'l' })}${sub ? html`<div class="in-dato__sub">${sub}</div>` : ''}</div>`;
+
+function franja(perfil, { d, h, p, hoyItems, proximos }) {
+  const enCuentas = p.tienes.lineas.find((l) => l.id === 'cuentas')?.valor || 0;
+  let a, b;
+  if (perfil === 'prestamista') {
+    const r = resumenCobros(hoyItems);
+    a = dato(html`Capital total ${ayuda('capital-total')}`, capitalTotal(d, h).total);
+    b = dato('Hoy cobras', r.total, `llevas ${formatoPesos(r.llevas)}`);
+  } else if (perfil === 'negocio') {
+    const teDeben = p.tienes.lineas.filter((l) => POR_COBRAR.includes(l.id)).reduce((s, l) => s + (l.valor || 0), 0);
+    const venc = hoyItems.filter((it) => it.tipo === 'cobro' && it.vencido && !it.marca).length;
+    a = dato(html`Te deben ${ayuda('te-deben')}`, teDeben, venc ? `(${venc} ${venc === 1 ? 'vencido' : 'vencidos'})` : '');
+    b = dato('Plata en tus cuentas', enCuentas);
+  } else if (perfil === 'conductor') {
+    a = dato(html`Hoy te quedó limpio ${ayuda('limpio-hoy')}`, limpioHoy(d.movimientos, h).limpio);
+    const c = cuotaCarro(d, h);
+    if (c) {
+      const pct = Math.round(100 * c.llevas / c.cuota);
+      b = html`<div class="in-dato"><div class="in-dato__rotulo">Cuota del carro</div>
+        <div class="in-dato__sub">llevas ${formatoPesos(c.llevas)} de ${formatoPesos(c.cuota)}</div>
+        <div class="in-barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div></div>`;
+    } else b = dato('Plata en tus cuentas', enCuentas);
+  } else {
+    const { libre, restados } = libreSemana(enCuentas, [...hoyItems, ...proximos]);
+    a = dato('Plata en tus cuentas', enCuentas);
+    b = dato(html`Libre después de los pagos de esta semana
+      <details class="in-restado"><summary aria-label="¿Qué se restó?">?</summary>
+        <div class="in-restado__lista">${restados.length ? restados.map((r) => html`<div class="desglose"><span>${r.titulo} · ${formatoCorto(r.fecha)}</span><span>${formatoPesos(r.monto)}</span></div>`) : html`<div class="texto-2">No tienes pagos esta semana</div>`}</div>
+      </details>`, libre);
+  }
+  return html`<section class="tarjeta in-franja" aria-label="Resumen"><div class="in-franja__dos">${a}${b}</div></section>`;
 }
 
-function itemHoy(it, h) {
-  const etiq = it.vencido ? etiqueta(`Atrasado · ${dias(Math.max(1, it.diasAtraso || diasEntre(it.fecha, h)))}`, 'peligro') : etiqueta('Hoy', 'luka');
+function lineasRojas(d) {
+  const neg = cuentasNegativas(saldosCuentas(d));
+  return neg.length ? html`<div class="pila pila--chica">${neg.map((c) => html`<a class="in-roja" href="#/cuenta?id=${encodeURIComponent(c.id)}">⚠️ ${c.nombre} quedó en ${formatoPesos(c.saldo)}</a>`)}</div>` : '';
+}
+
+const telLimpio = (t) => String(t || '').replace(/[^\d+]/g, '');
+function itemHoy(it, h, { varios = false } = {}) {
+  const cobro = it.tipo === 'cobro';
+  const dd = it.vencido ? Math.max(1, it.diasAtraso || diasEntre(it.fecha, h)) : 0;
+  const etiq = it.vencido
+    ? etiqueta(`${dias(dd)}${it.recargo ? ` · recargo ${formatoPesos(it.recargo)}` : ''}`, 'peligro')
+    : etiqueta('Hoy', 'luka');
+  // La etiqueta roja ya dice los días y el recargo: no se repiten en el detalle.
+  const detalle = it.vencido && !it.marca ? String(it.detalle || '').replace(/ · \d+ días?( · recargo .*)?$/, '') : it.detalle;
+  const sub = detalle || (it.marca ? '' : cobro ? 'Te lo deben' : 'Lo debes pagar');
   const cabeza = html`
-    <span class="n-item__emoji" aria-hidden="true">${it.tipo === 'cobro' ? '💰' : '💸'}</span>
+    <span class="n-item__emoji" aria-hidden="true">${cobro ? '💰' : '💸'}</span>
     <div class="fila__cuerpo">
-      <div class="fila__titulo">${it.titulo}</div>
-      <div class="fila__sub">${it.detalle || (it.tipo === 'cobro' ? 'Te lo deben' : 'Lo debes pagar')}</div>
+      <div class="fila__titulo in-completo">${it.titulo}</div>
+      ${sub ? html`<div class="fila__sub">${sub}</div>` : ''}
     </div>
     <div class="fila__der">${cifra(it.monto, { tam: 's' })}${it.marca ? '' : etiq}</div>`;
+  const tel = telLimpio(it.extra?.tel);
+  const contacto = !it.marca && (tel || it.extra?.wa) ? html`
+    ${tel ? html`<a class="in-icono" href="tel:${tel}" aria-label="Llamar a ${it.titulo}">📞</a>` : ''}
+    ${it.extra?.wa ? html`<a class="in-icono" href="${it.extra.wa}" target="_blank" rel="noopener" aria-label="WhatsApp a ${it.titulo}">💬</a>` : ''}` : '';
   let pie = '';
   if (it.marca) {
     pie = html`
@@ -91,61 +131,76 @@ function itemHoy(it, h) {
         ${boton('Deshacer', { variante: 'texto', chico: true, attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': it.marca.deshacer } })}
         ${it.marca.editar ? boton('Editar', { variante: 'texto', chico: true, attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': it.marca.editar } }) : ''}
       </div>`;
-  } else if (it.acciones?.length) {
-    pie = html`<div class="cobro__acciones">${it.acciones.map((a) => boton(a.texto, {
+  } else if (it.acciones?.length || contacto) {
+    const largo = it.acciones?.some((a) => a.clave === 'otro');
+    pie = html`<div class="cobro__acciones in-acciones">${(it.acciones || []).map((a) => boton(a.texto, {
       variante: a.variante || 'primario', icono: a.clave === 'hecho' || a.clave === 'pago' ? 'check' : undefined,
-      attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': a.clave },
-    }))}</div>`;
+      attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': a.clave, ...(largo && a.clave === 'pago' ? { 'data-largo': '1' } : {}) },
+    }))}${contacto}</div>`;
   }
+  const sel = varios && !it.marca && it.acciones?.some((a) => a.clave === 'pago') && it.extra?.prestamoId;
   return html`
-    <div class="cobro n-item ${it.vencido ? 'n-item--vencido' : ''}">
-      ${it.ruta ? html`<a class="cobro__cabeza" href="#/${it.ruta}">${cabeza}</a>` : html`<div class="cobro__cabeza">${cabeza}</div>`}
-      ${pie}
+    <div class="cobro n-item ${it.vencido && !it.marca ? 'n-item--vencido' : ''}">
+      <div class="in-fila">
+        ${sel ? html`<label class="in-casilla"><input type="checkbox" data-sel="${it.clave}" ${seleccion.has(it.clave) ? 'checked' : ''} aria-label="Seleccionar a ${it.titulo}"></label>` : ''}
+        ${it.ruta ? html`<a class="cobro__cabeza" href="#/${it.ruta}">${cabeza}</a>` : html`<div class="cobro__cabeza">${cabeza}</div>`}
+      </div>
+      ${varios ? '' : pie}
     </div>`;
 }
 
-const ordenHoy = (a, b) => (!!a.marca - !!b.marca) || (b.vencido - a.vencido) || a.fecha.localeCompare(b.fecha) || String(a.titulo).localeCompare(String(b.titulo), 'es');
+const sePuedePagar = (it) => it.modulo === 'prestamos' && it.extra?.prestamoId && !it.marca && it.acciones?.some((a) => a.clave === 'pago');
 
-function seccionHoy(items, h) {
-  const lista = [...items].sort(ordenHoy);
+function seccionHoy(hoyItems, h) {
+  const principales = hoyItems.filter((it) => !it.marca || pendientesVisita.has(it.clave));
+  const hechos = hoyItems.filter((it) => !principales.includes(it));
+  const r = ordenarHoy(principales, ordenVisita);
+  ordenVisita = r.orden;
+  const lista = r.lista;
+  const candidatos = lista.filter(sePuedePagar);
+  const varios = modoVarios && candidatos.length >= 2;
+  const hayCobros = hoyItems.some((it) => it.modulo === 'prestamos' && it.extra?.prestamoId);
+  const c = resumenCobros(hoyItems);
+  const suma = candidatos.filter((it) => seleccion.has(it.clave)).reduce((s, it) => s + (it.monto || 0), 0);
   return html`
     <section class="pila pila--chica n-hoy" aria-label="Hoy">
-      <h2 class="seccion-titulo">Hoy${lista.length ? ` · ${lista.length}` : ''}</h2>
+      <h2 class="seccion-titulo">Hoy</h2>
+      ${hayCobros ? html`<div class="in-cabecera">Hoy cobras ${formatoPesos(c.total)} a ${c.clientes} · llevas ${formatoPesos(c.llevas)} · faltan ${c.faltan}</div>` : ''}
+      ${candidatos.length >= 2 && !varios ? boton('Marcar varios', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'varios-entrar' } }) : ''}
       ${lista.length
-        ? html`<div class="tarjeta">${lista.map((it) => itemHoy(it, h))}</div>`
-        : html`<div class="tarjeta">${listaVacia({ icono: '🎉', titulo: 'Hoy no tienes cobros ni pagos 🎉', texto: 'Disfruta el día. Si algo se mueve, regístralo con el botón de abajo.' })}</div>`}
+        ? html`<div class="tarjeta">${lista.map((it) => itemHoy(it, h, { varios }))}</div>`
+        : html`<div class="tarjeta">${listaVacia({ icono: '🎉', titulo: 'Hoy no tienes cobros ni pagos 🎉', texto: 'Disfruta el día. Si algo se mueve, anótalo con «+ Anotar».' })}</div>`}
+      ${hechos.length ? html`<details class="in-hecho"><summary>Hoy anotaste (${hechos.length}) ▸</summary><div class="tarjeta">${hechos.map((it) => itemHoy(it, h))}</div></details>` : ''}
+      ${varios ? html`<div class="in-varios" role="region" aria-label="Marcar varios">
+        ${boton(`Pagó a los seleccionados (${[...seleccion].filter((k) => candidatos.some((x) => x.clave === k)).length}) · ${formatoPesos(suma)}`, { attrs: { 'data-accion': 'varios-pagar', id: 'in-varios-pagar' } })}
+        ${boton('Cancelar', { variante: 'secundario', attrs: { 'data-accion': 'varios-cancelar' } })}
+      </div>` : ''}
     </section>`;
 }
 
-function seccionProximos(items, h) {
+function seccionSemana(items, h) {
   return html`
-    <section class="pila pila--chica" aria-label="Próximos 7 días">
-      <h2 class="seccion-titulo">Próximos 7 días</h2>
-      ${items.length
-        ? html`<div class="lista">${items.map((it) => fila({
-          avatar: it.tipo === 'cobro' ? '💰' : '💸',
-          titulo: it.titulo,
-          subtitulo: [formatoRelativo(it.fecha, h), it.detalle].filter(Boolean).join(' · '),
-          derecha: cifra(it.monto, { tam: 's' }),
-          ruta: it.ruta || undefined,
-        }))}</div>`
+    <section class="pila pila--chica" aria-label="Esta semana">
+      <h2 class="seccion-titulo">Esta semana</h2>
+      ${items.length ? html`<div class="tarjeta">${items.map((it) => {
+        const a = !it.marca && it.acciones?.[0];
+        const cuerpo = html`
+          <span class="n-item__emoji" aria-hidden="true">${it.tipo === 'cobro' ? '💰' : '💸'}</span>
+          <div class="fila__cuerpo"><div class="fila__titulo in-completo">${it.titulo}</div>
+            <div class="fila__sub">${[formatoRelativo(it.fecha, h), it.detalle].filter(Boolean).join(' · ')}</div></div>
+          <div class="fila__der">${cifra(it.monto, { tam: 's' })}</div>`;
+        return html`<div class="cobro n-item"><div class="in-fila">${it.ruta ? html`<a class="cobro__cabeza" href="#/${it.ruta}">${cuerpo}</a>` : html`<div class="cobro__cabeza">${cuerpo}</div>`}</div>
+          ${a ? html`<div class="cobro__acciones in-acciones">${boton(a.texto, { variante: a.variante || 'secundario', attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': a.clave } })}</div>` : ''}</div>`;
+      })}</div>`
         : html`<div class="tarjeta"><p class="texto-2 centro">Nada vence en los próximos 7 días.</p></div>`}
     </section>`;
 }
 
-// Respaldo por si el módulo de motivación no cargó: la racha simple de la v1.
-function rachaSimple(racha) {
-  return html`
-    <section class="tarjeta racha ${racha.actual > 0 ? 'racha--viva' : ''}" aria-label="Racha">
-      <div class="racha__llama">${icono('fuego', { tam: 28 })}</div>
-      <div>
-        ${racha.actual > 0
-          ? html`<div class="negrita">${dias(racha.actual)} ${racha.actual === 1 ? 'seguido' : 'seguidos'}</div>
-                 <div class="texto-2 pequeno">${racha.hoyRegistrado ? '¡Hoy ya cuenta!' : 'Registra algo hoy para mantenerla'} · Récord ${racha.record}</div>`
-          : html`<div class="negrita">Empieza tu racha</div>
-                 <div class="texto-2 pequeno">Registra algo hoy${racha.record ? ` · Récord ${racha.record}` : ''}</div>`}
-      </div>
-    </section>`;
+function lineaRacha(d, h) {
+  const racha = calcularRacha(d.actividad.map((a) => a.id), h);
+  const n = nivelDe(calcularXP(d));
+  const fuego = racha.actual > 0 ? `${dias(racha.actual)} ${racha.actual === 1 ? 'seguido' : 'seguidos'}` : 'Empieza tu racha hoy';
+  return html`<a class="in-racha" href="#/logros">🔥 ${fuego} · ${n.emoji} Nivel ${n.nivel} ${n.nombre}</a>`;
 }
 
 function estadoVacio(prestamosActivo) {
@@ -191,6 +246,7 @@ registrarPantalla('inicio', {
     const items = new Map();
     let ctx = { datos: d, hoy: h, ajustes: aj, activos };
     let bloques = [];
+    if (diaVisita !== h) { limpiarVisita(); diaVisita = h; }
 
     if (sinCuentas) {
       if (guia === 'mostrar') {
@@ -203,24 +259,12 @@ registrarPantalla('inicio', {
       const patrimonio = patrimonioNeto(d, h, aportesPatrimonio(d, h));
       const hoyItems = itemsFecha(d, { desde: null, hasta: h, hoy: h });
       const proximos = itemsFecha(d, { desde: sumarDias(h, 1), hasta: sumarDias(h, 7), hoy: h });
-      for (const it of hoyItems) items.set(it.clave, it);
-      const porCompletar = activos.has('prestamos') ? d.prestamos.filter((p) => p.porCompletar && p.estado === 'activo').length : 0;
+      for (const it of [...hoyItems, ...proximos]) items.set(it.clave, it);
+      for (const it of hoyItems) if (!it.marca) pendientesVisita.add(it.clave);
       const recordar = !!aj.horaRecordatorio && horaBogota() >= aj.horaRecordatorio && !racha.hoyRegistrado;
       bloques = bloquesInicio(d);
-      const hayRacha = bloques.some((b) => b.id === 'racha-nivel');
-
-      // Secciones del núcleo (orden 10, 20, 30) mezcladas con los bloques de los módulos por su `orden`.
-      const secciones = [
-        { orden: 5, html: () => tarjetaTuPlata(patrimonio, activos) },
-        { orden: 10, html: () => tarjetaPatrimonio(patrimonio) },
-        { orden: 20, html: () => seccionHoy(hoyItems, h) },
-        { orden: 30, html: () => seccionProximos(proximos, h) },
-        ...(hayRacha ? [] : [{ orden: 40, html: () => rachaSimple(racha) }]),
-        ...bloques.map((b) => ({
-          orden: b.orden,
-          html: () => { try { return b.pintar(ctx) || ''; } catch (e) { console.error(`Bloque «${b.id}»:`, e?.message); return ''; } },
-        })),
-      ].sort((a, b) => a.orden - b.orden);
+      const perfil = perfilInicio({ explicitos: modulosEfectivos(aj, d), ajustes: aj, negocios: d.negocios });
+      const bloque = (id) => seguro(`bloque ${id}`, () => bloques.find((b) => b.id === id)?.pintar(ctx));
 
       montar(cont, html`
         <div class="pila pila--grande">
@@ -232,19 +276,61 @@ registrarPantalla('inicio', {
           ${recordar ? html`
             <div class="banner banner--info" role="status">
               <span class="banner__texto"><strong>¿Ya registraste lo de hoy?</strong><br>Anota tus gastos y cobros para no perder la racha.</span>
-              ${boton('Registrar', { chico: true, attrs: { 'data-accion': 'registrar' } })}
+              ${boton('Anotar', { chico: true, attrs: { 'data-accion': 'registrar' } })}
             </div>` : ''}
-          ${porCompletar ? html`
-            <a class="banner banner--alerta" href="#/prestamos">
-              <span class="banner__texto">Tienes ${porCompletar} ${porCompletar === 1 ? 'préstamo' : 'préstamos'} por completar</span>
-              ${icono('flecha', { tam: 20 })}
-            </a>` : ''}
-          ${secciones.map((s) => s.html())}
-        </div>
-        <button type="button" class="fab" data-accion="registrar">${icono('mas', { tam: 22 })}<span>Registrar</span></button>`);
+          <div class="in-columnas">
+            <div class="in-col pila pila--grande">
+              ${seguro('franja', () => franja(perfil, { d, h, p: patrimonio, hoyItems, proximos }))}
+              ${seguro('rojas', () => lineasRojas(d))}
+              ${seguro('hoy', () => seccionHoy(hoyItems, h))}
+            </div>
+            <div class="in-col pila pila--grande">
+              ${seguro('semana', () => seccionSemana(proximos, h))}
+              ${bloque('resumen-lunes')}
+              ${bloque('meta-destacada')}
+              ${seguro('patrimonio', () => patrimonioPlegado(patrimonio))}
+              ${seguro('racha', () => lineaRacha(d, h))}
+            </div>
+          </div>
+        </div>`);
 
       guardarHistorial(d, h, patrimonio);
     }
+
+    const actualizarBarra = () => {
+      const marcados = [...seleccion].map((k) => items.get(k)).filter(Boolean);
+      const b = cont.querySelector('#in-varios-pagar');
+      if (b) b.textContent = `Pagó a los seleccionados (${marcados.length}) · ${formatoPesos(marcados.reduce((s, it) => s + (it.monto || 0), 0))}`;
+    };
+    const onCambio = (ev) => {
+      const k = ev.target?.dataset?.sel;
+      if (!k) return;
+      if (ev.target.checked) seleccion.add(k); else seleccion.delete(k);
+      actualizarBarra();
+    };
+    cont.addEventListener('change', onCambio);
+
+    // Mantener presionado el botón de pago = «Otro valor» (pago parcial).
+    let suprimirHasta = 0, timer = null, inicio = null;
+    const cancelarLargo = () => { clearTimeout(timer); timer = null; };
+    const onDown = (ev) => {
+      const btn = ev.target?.closest?.('[data-largo]');
+      if (!btn) return;
+      inicio = { x: ev.clientX, y: ev.clientY };
+      cancelarLargo();
+      timer = setTimeout(async () => {
+        timer = null; suprimirHasta = Date.now() + 800;
+        const item = items.get(btn.dataset.item);
+        if (item) { try { await ejecutar(item, 'otro'); } catch (e) { console.error('Otro valor:', e?.message); toast('No se pudo abrir. Intenta de nuevo', { tipo: 'error' }); } }
+      }, 500);
+    };
+    const onMove = (ev) => { if (timer && inicio && Math.hypot(ev.clientX - inicio.x, ev.clientY - inicio.y) > 10) cancelarLargo(); };
+    const onMenu = (ev) => { if (ev.target?.closest?.('[data-largo]')) ev.preventDefault(); };
+    cont.addEventListener('pointerdown', onDown);
+    cont.addEventListener('pointermove', onMove);
+    cont.addEventListener('pointerup', cancelarLargo);
+    cont.addEventListener('pointercancel', cancelarLargo);
+    cont.addEventListener('contextmenu', onMenu);
 
     const quitarClics = delegar(cont, 'click', '[data-accion]', async (ev, el) => {
       const accion = el.dataset.accion;
@@ -262,7 +348,22 @@ registrarPantalla('inicio', {
         try { await store.guardarAjustes({ guia: 'descartada', modulos: todosLosModulos(store.datos()) }); } catch { toast('No se pudo guardar', { tipo: 'error' }); }
         return;
       }
+      if (accion === 'varios-entrar') { modoVarios = true; seleccion.clear(); repintar(); return; }
+      if (accion === 'varios-cancelar') { modoVarios = false; seleccion.clear(); repintar(); return; }
+      if (accion === 'varios-pagar') {
+        const ids = [...seleccion].map((k) => items.get(k)?.extra?.prestamoId).filter(Boolean);
+        if (!ids.length || el.disabled) { if (!ids.length) toast('Marca a quién te pagó', { tipo: 'error' }); return; }
+        el.disabled = true;
+        try {
+          const m = await import('./prestamo-acciones.js');
+          await m.pagarVarios(ids);
+          modoVarios = false; seleccion.clear();
+        } catch (e) { console.error('Pagar varios:', e?.message); toast('No se pudo guardar. Intenta de nuevo', { tipo: 'error' }); }
+        finally { el.disabled = false; repintar(); }
+        return;
+      }
       if (accion === 'hoy') {
+        if (Date.now() < suprimirHasta) return; // el clic que sigue a un «mantener presionado»
         const item = items.get(el.dataset.item);
         if (!item || el.disabled) return;
         el.disabled = true; // evita doble toque mientras se guarda
@@ -271,6 +372,9 @@ registrarPantalla('inicio', {
         finally { el.disabled = false; }
       }
     });
-    return () => { quitarClics(); quitarSync?.(); };
+    return () => {
+      quitarClics(); quitarSync?.(); cancelarLargo();
+      for (const [ev, f] of [['change', onCambio], ['pointerdown', onDown], ['pointermove', onMove], ['pointerup', cancelarLargo], ['pointercancel', cancelarLargo], ['contextmenu', onMenu]]) cont.removeEventListener(ev, f);
+    };
   },
 });

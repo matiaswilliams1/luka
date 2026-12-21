@@ -5,6 +5,8 @@ import { modulosEfectivos } from '../data/esquema.js';
 import { ir } from '../ui/router.js';
 import { toast } from '../ui/ui.js';
 import { formatoPesos } from '../core/dinero.js';
+import { diasEntre } from '../core/fechas.js';
+import { enlaceWhatsApp, textoRecordatorio, fechaDeCobro } from '../core/clientes.js';
 import { cobrosDeHoy, cuotasQueDebe, estadoPrestamo, cobrosDiariosFuturos, marcaPagoHoy } from '../core/prestamos.js';
 import { carteraPorCobrar, interesesCobrados } from '../core/capital.js';
 import { abrirCobro } from '../screens/registrar.js';
@@ -19,27 +21,57 @@ function visible(datos, p) {
 
 const nombreDe = (datos, p) => datos.clientes.find((c) => c.id === p.clienteId)?.nombre || 'Cliente';
 
-function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy }) {
+const $ = formatoPesos;
+const plural = (n, uno, varios) => (n === 1 ? uno : varios);
+
+function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = false }) {
   const nombre = nombreDe(datos, p);
+  const recargo = est.moraPendiente > 0 ? est.moraPendiente : 0;
+  const pagadoHoy = datos.pagos.filter((x) => !x.deleted && x.prestamoId === p.id && x.tipo === 'pago' && x.fecha === hoy).reduce((s, x) => s + x.valor, 0);
   const item = {
     clave: `prestamo:${p.id}:${cuota.n}`, modulo: 'prestamos', tipo: 'cobro', fecha: cuota.fecha,
     titulo: `Cobrar: ${nombre}`, detalle: `Cuota ${cuota.n} de ${est.cuotas.length}`, monto: sugerido,
     vencido: (cuota.fecha < hoy || est.cuotasVencidas > 0) && !marcaHoy, diasAtraso: est.diasAtraso, ruta: `prestamo?id=${p.id}`, enCalendario: p.frecuencia !== 'diaria',
-    acciones: [], marca: null, extra: { prestamoId: p.id, esVenta: p.origen === 'venta' },
+    acciones: [], marca: null, extra: { prestamoId: p.id, esVenta: p.origen === 'venta', debia: sugerido, pagadoHoy },
   };
+  if (recargo > 0) item.recargo = recargo;
   if (marcaHoy) {
     item.extra.pagoId = marcaHoy.pagoId;
+    item.detalle = ''; // nunca «Cuota 1 de 10» después de pagar
     if (marcaHoy.tipo === 'pago') {
       const m = marcaPagoHoy(p, datos.pagos, hoy);
       item.marca = { texto: m.texto, tono: m.tono, deshacer: 'deshacer' };
-      item.detalle = m.debia === 0 ? 'Pago adelantado' : `Cuota ${m.cuotaN ?? cuota.n} de ${p.numCuotas || est.cuotas.length}`;
-    } else item.marca = { texto: 'No pagó', tono: 'neutro', deshacer: 'deshacer' };
-  } else if (cuota.fecha <= hoy) {
-    if (est.cuotasVencidas > 0) { const n = cuotasQueDebe(est); item.detalle = `Debe ${n} cuota${n === 1 ? '' : 's'}`; }
+      item.extra.debia = m.debia;
+      item.monto = m.pagado; // lo que de verdad pagó, no la cuota sugerida que se recalcula después del pago
+      if (m.debia === 0) { // pago adelantado: no se come la cuota futura de la Agenda
+        item.clave = `prestamo:${p.id}:abono:${hoy}`; item.enCalendario = false;
+        item.titulo = `Abono de ${nombre}`;
+      }
+    } else { item.marca = { texto: 'No pagó', tono: 'neutro', deshacer: 'deshacer' }; item.extra.debia = est.aCobrarHoy; }
+    return item;
+  }
+  if (futura) {
+    if (cuota.abonado > 0) item.detalle = `Abonó ${$(cuota.abonado)} · falta ${$(cuota.faltante)}`;
+    item.extra.valorFutura = cuota.faltante; // el botón paga ESTE valor, no el sugerido de la cuota más próxima
+    item.acciones = [{ clave: 'pago', texto: `Ya llegó · ${$(cuota.faltante)}`, variante: 'primario' }];
+    return item;
+  }
+  if (cuota.fecha <= hoy) {
+    if (est.cuotasVencidas > 0) {
+      const n = cuotasQueDebe(est);
+      item.detalle = `Debe ${n} cuota${plural(n, '', 's')} · ${est.diasAtraso} día${plural(est.diasAtraso, '', 's')}${recargo ? ` · recargo ${$(recargo)}` : ''}`;
+    } else if (recargo) item.detalle = `Recargo ${$(recargo)}`;
     item.acciones = [
-      { clave: 'pago', texto: `Pagó · ${formatoPesos(sugerido)}`, variante: 'primario' },
-      { clave: 'nopago', texto: 'No pagó', variante: 'secundario' },
+      { clave: 'pago', texto: `Pagó · ${$(sugerido)}`, variante: 'primario' },
+      { clave: 'otro', texto: 'Otro valor', variante: 'secundario' },
+      { clave: 'nopago', texto: 'No pagó', variante: 'texto' },
     ];
+    const cli = datos.clientes.find((c) => c.id === p.clienteId);
+    const tel = cli?.telefono ? String(cli.telefono) : '';
+    if (tel) {
+      item.extra.tel = tel;
+      item.extra.wa = enlaceWhatsApp(tel, textoRecordatorio({ nombre, cuota: sugerido, saldo: est.saldo, fecha: fechaDeCobro(est, hoy), hoy }));
+    }
   }
   return item;
 }
@@ -58,16 +90,17 @@ function fechas(datos, { desde, hasta, hoy }) {
   }
   // Cuotas que vienen (no diarias): una por cuota pendiente en el rango.
   for (const p of datos.prestamos) {
-    if (p.estado !== 'activo' || p.frecuencia === 'diaria' || !visible(datos, p)) continue;
+    if (p.deleted || p.estado !== 'activo' || p.frecuencia === 'diaria' || !visible(datos, p)) continue;
     const est = estadoPrestamo(p, datos.pagos, hoy);
     if (est.cerrado) continue;
     for (const c of est.cuotas) {
       if (c.faltante > 0 && c.fecha > hoy && dentro(c.fecha)) {
-        items.push(itemDeCuota(datos, p, est, c, { hoy, sugerido: c.faltante, marcaHoy: null }));
+        items.push(itemDeCuota(datos, p, est, c, { hoy, sugerido: c.faltante, marcaHoy: null, futura: true }));
       }
     }
   }
-  if (desde != null) items.push(...cobrosDiariosFuturos(datos, { desde, hasta, hoy }, (p) => visible(datos, p)));
+  // Próximos 7 días: una sola fila para todos los diarios; Agenda y recordatorios, por día.
+  if (desde != null) items.push(...cobrosDiariosFuturos(datos, { desde, hasta, hoy }, (p) => visible(datos, p), { agrupar: diasEntre(desde, hasta) <= 7 }));
   const vistos = new Set(); // una misma clave no puede salir dos veces
   return items.filter((i) => !vistos.has(i.clave) && vistos.add(i.clave));
 }
@@ -98,7 +131,9 @@ registrarModulo({
   fechas,
   async ejecutar(clave, item) {
     const id = item.extra?.prestamoId;
-    if (clave === 'pago') await pagoRapido(id);
+    if (clave === 'pago' && item.extra?.valorFutura > 0) await abrirPagar(id, { valor: item.extra.valorFutura });
+    else if (clave === 'pago') await pagoRapido(id);
+    else if (clave === 'otro') await abrirPagar(id);
     else if (clave === 'nopago') await noPago(id);
     else if (clave === 'deshacer' && item.extra?.pagoId) { await store.borrar('pagos', item.extra.pagoId); toast('Listo, se deshizo'); }
   },

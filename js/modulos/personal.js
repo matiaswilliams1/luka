@@ -8,7 +8,7 @@ import { fechasRecurrentes, marcarHecho, omitir, fechaCubierta } from '../core/r
 import { transaccionesMovimientos } from '../core/capital.js';
 import { abrirMovimiento } from '../screens/registrar.js';
 import { abrirFormRecurrente } from '../screens/recurrentes.js';
-import { confirmarSaldo } from '../ui/saldo.js';
+import { elegirCuenta } from '../ui/saldo.js';
 
 // La cuenta del recurrente si aún existe; si no, efectivo o la primera cuenta activa.
 function cuentaPara(rec) {
@@ -18,18 +18,18 @@ function cuentaPara(rec) {
 }
 
 async function marcar(rec) {
-  const cuentaId = cuentaPara(rec);
-  if (!cuentaId) { toast('Primero crea una cuenta para registrarlo', { tipo: 'error' }); return; }
+  const cuentaRec = cuentaPara(rec);
+  if (!cuentaRec) { toast('Primero crea una cuenta para registrarlo', { tipo: 'error' }); return; }
   const gasto = rec.tipo === 'gasto';
-  if (gasto && !(await confirmarSaldo({ cuentaId, valor: rec.valor }))) {
-    toast('Cambia la cuenta de este gasto fijo y vuelve a marcarlo', { accion: { texto: 'Editar', alTocar: () => abrirFormRecurrente({ id: rec.id }) } });
-    return;
-  }
+  // T6: si no alcanza, se escoge otra cuenta ahí mismo (el fijo conserva la suya).
+  const cuentaId = gasto ? await elegirCuenta({ cuentaId: cuentaRec, valor: rec.valor }) : cuentaRec;
+  if (!cuentaId) return;
   const previa = rec.proximaFecha; // el objeto se muta al actualizar: guardar antes
   const { movimiento, cambios } = marcarHecho(rec, { fecha: hoy(), cuentaId });
   const m = await store.crear('movimientos', movimiento);
   await store.actualizar('recurrentes', rec.id, cambios);
-  toast(`${gasto ? 'Pagado' : 'Recibido'}: ${rec.nombre} ${formatoPesos(movimiento.valor)}`, {
+  const otra = cuentaId !== cuentaRec ? store.obtener('cuentas', cuentaId)?.nombre : null;
+  toast(otra ? `Pagado desde ${otra}: ${rec.nombre} ${formatoPesos(movimiento.valor)}` : `${gasto ? 'Pagado' : 'Recibido'}: ${rec.nombre} ${formatoPesos(movimiento.valor)}`, {
     tipo: 'ok', duracion: 6000,
     accion: { texto: 'Deshacer', alTocar: async () => {
       try {

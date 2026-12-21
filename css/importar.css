@@ -1,0 +1,14 @@
+/* Importar la nota (prefijo im-). Campos dudosos y tabla como tarjetas en el celular. */
+.im-dudoso { border-color: #B3261E; box-shadow: 0 0 0 2px rgba(179,38,30,.25); }
+.im-aviso { color: #B3261E; font-weight: 600; font-size: 14px; }
+@media (max-width: 600px) {
+  .im-tabla, .im-tabla tbody, .im-tabla tr, .im-tabla td { display: block; width: 100%; box-sizing: border-box; }
+  .im-tabla thead { position: absolute; left: -9999px; }
+  .im-tabla tr { border: 1px solid var(--borde, #D5DCD8); border-radius: 16px; padding: 12px; margin-bottom: 12px; background: #fff; }
+  .im-tabla td { padding: 6px 0; border: 0; }
+  .im-tabla td::before { content: attr(data-etiqueta); display: block; font-size: 14px; font-weight: 700; color: #3F4A45; margin-bottom: 2px; }
+  .im-tabla td:empty { display: none; }
+  .p-tabla-scroll:has(.im-tabla) { overflow-x: visible; border: 0; background: none; }
+  .p-tabla-scroll .im-tabla { min-width: 0; }
+  .p-tabla-scroll .im-tabla > tbody, .p-tabla-scroll .im-tabla > thead { min-width: 0; }
+}

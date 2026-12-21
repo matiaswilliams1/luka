@@ -6,20 +6,29 @@ import {
 } from '../ui/ui.js';
 import * as store from '../data/store.js';
 import * as auth from '../data/auth.js';
-import { hoy } from '../core/fechas.js';
+import { hoy, sumarDias } from '../core/fechas.js';
 import { generarICS } from '../core/ics.js';
+import { descargarRecordatorios, descargarArchivo } from '../ui/recordatorios.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import { activos as modulosActivos } from '../modulos/registro.js';
 
 const VERSION_APP = '3.0.0';
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
-function descargar(nombre, contenido, mime) {
-  const url = URL.createObjectURL(new Blob([contenido], { type: mime }));
-  const a = document.createElement('a');
-  a.href = url; a.download = nombre;
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
+// «última copia en Drive: hoy 8:14 a. m.» (hora de Bogotá).
+function ultimaCopia() {
+  let iso = null;
+  try { iso = localStorage.getItem('luka.ultimaSync'); } catch { /* sin almacenamiento */ }
+  const t = iso ? new Date(iso) : null;
+  if (!t || Number.isNaN(t.getTime())) return 'aún no hay copia en Drive';
+  const tz = { timeZone: 'America/Bogota' };
+  const dia = (x) => x.toLocaleDateString('en-CA', tz);
+  const hora = t.toLocaleTimeString('es-CO', { ...tz, hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\u202f|\u00a0/g, ' ').replace(/a\. ?m\./i, 'a. m.').replace(/p\. ?m\./i, 'p. m.');
+  const h = hoy();
+  if (dia(t) === h) return `última copia en Drive: hoy ${hora}`;
+  if (dia(t) === sumarDias(h, -1)) return `última copia en Drive: ayer ${hora}`;
+  const fecha = t.toLocaleDateString('es-CO', { ...tz, day: 'numeric', month: 'short' }).replace(' de ', ' ').replace('.', '');
+  return `última copia en Drive: ${fecha}, ${hora}`;
 }
 
 const porFecha = (a, b) => String(a.createdAt).localeCompare(String(b.createdAt));
@@ -100,10 +109,17 @@ registrarPantalla('ajustes', {
             <h2 class="seccion-titulo">Mi cuenta</h2>
             <div class="tarjeta pila">
               ${modo === 'google'
-                ? html`<div><div class="negrita">Cuenta de Google</div><div class="texto-2">${sesion?.email || ''}</div><div class="campo__ayuda">Tus datos se guardan en tu Google Drive.</div></div>
+                ? html`<div><div class="negrita">Cuenta de Google</div><div class="texto-2">${sesion?.email || ''}</div><div class="campo__ayuda">Tus datos se guardan en tu Google Drive.</div><div class="texto-2 rc-ultima">Funciona sin internet · ${ultimaCopia()}</div></div>
                        ${boton('Cerrar sesión', { variante: 'secundario', attrs: { 'data-accion': 'cerrar-sesion' } })}`
-                : html`<div><div class="negrita">Modo de prueba</div><div class="texto-2">Solo en este celular o computador</div><div class="campo__ayuda">Nada se sube a internet. Instala la app en tu pantalla de inicio y descarga una copia de vez en cuando, así no se pierde nada. Para pasar tus datos a una cuenta, descarga una copia y cárgala allá (la copia no incluye las fotos).</div></div>
+                : html`<div><div class="negrita">Modo de prueba</div><div class="texto-2">Solo en este celular o computador</div><div class="texto-2 rc-ultima">Funciona sin internet · Solo en este equipo</div><div class="campo__ayuda">Nada se sube a internet. Instala la app en tu pantalla de inicio y descarga una copia de vez en cuando, así no se pierde nada. Para pasar tus datos a una cuenta, descarga una copia y cárgala allá (la copia no incluye las fotos).</div></div>
                        ${boton('Salir del modo de prueba', { variante: 'secundario', attrs: { 'data-accion': 'salir-prueba' } })}`}
+            </div>
+          </section>
+
+          <section class="pila pila--chica">
+            <h2 class="seccion-titulo">Pantalla</h2>
+            <div class="tarjeta">
+              <label class="rc-letra"><span><span class="negrita">Letra grande</span><span class="campo__ayuda" style="display:block">Agranda los textos de toda la app.</span></span><input type="checkbox" role="switch" data-ajuste="letraGrande" aria-label="Letra grande"${aj.letraGrande ? ' checked' : ''}></label>
             </div>
           </section>
 
@@ -120,6 +136,8 @@ registrarPantalla('ajustes', {
             <div class="tarjeta pila">
               ${campoTexto({ nombre: 'hora', etiqueta: 'Hora del recordatorio', tipo: 'time', valor: aj.horaRecordatorio || '', ayuda: 'Si abres Luka$ después de esta hora sin registros del día, te lo recordamos.', attrs: { 'data-ajuste': 'hora' } })}
               ${boton('Agregar a mi calendario', { variante: 'secundario', attrs: { 'data-accion': 'ics' } })}
+              ${boton('📅 Descargar recordatorios (.ics)', { variante: 'secundario', attrs: { 'data-accion': 'ics-pagos' } })}
+              <p class="campo__ayuda">Un archivo con tus pagos, cuotas, cobros y tarjetas de los próximos 90 días, con aviso el día antes.</p>
               <p class="campo__ayuda">Se descarga un archivo que tu celular agrega al calendario como evento diario («Luka: ¿ya registraste lo de hoy?»).</p>
             </div>
           </section>
@@ -191,13 +209,14 @@ registrarPantalla('ajustes', {
       const a = el.dataset.accion;
       try {
         if (a === 'importar') ir('importar');
+        else if (a === 'ics-pagos') await descargarRecordatorios();
         else if (a === 'ics') {
           const hora = store.ajustes().horaRecordatorio;
           if (!hora) { toast('Primero elige la hora del recordatorio', { tipo: 'error' }); return; }
-          descargar('luka-recordatorio.ics', generarICS(hora, hoy()), 'text/calendar;charset=utf-8');
+          descargarArchivo('luka-recordatorio.ics', generarICS(hora, hoy()), 'text/calendar;charset=utf-8');
           toast('Abre el archivo para agregarlo a tu calendario', { tipo: 'ok' });
         } else if (a === 'exportar') {
-          descargar(`luka-copia-${hoy()}.json`, JSON.stringify(store.exportarCopia(), null, 2), 'application/json');
+          descargarArchivo(`luka-copia-${hoy()}.json`, JSON.stringify(store.exportarCopia(), null, 2), 'application/json');
           toast('Copia descargada', { tipo: 'ok' });
         } else if (a === 'cargar') $('input[data-ajuste="archivo"]', cont).click();
         else if (a === 'nueva') hojaRegistro({ col: el.dataset.col, tipo: el.dataset.tipo, alTerminar: pintar });
@@ -250,6 +269,9 @@ registrarPantalla('ajustes', {
           const r = await store.importarCopia(doc);
           toast(r.nuevos ? `Copia cargada: ${r.nuevos} registros nuevos` : 'Copia cargada: no había nada nuevo', { tipo: 'ok' });
           pintar();
+        } else if (el.dataset.ajuste === 'letraGrande') {
+          await store.guardarAjustes({ letraGrande: el.checked });
+          document.documentElement.classList.toggle('letra-grande', el.checked);
         } else {
         if (n === 'hora') {
           await store.guardarAjustes({ horaRecordatorio: el.value || null });

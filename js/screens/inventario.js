@@ -492,9 +492,21 @@ export async function abrirVenta({ productoId = null, id = null } = {}) {
     const producto = () => store.obtener('productos', F('productoId').value);
     const din = (n) => leerPesos(F(n).value);
     const ponerDinero = (n, val) => { F(n).value = val == null ? '' : formatoMiles(val); };
-    let valorManual = !!editado;
+    let valorManual = false; // T16: también al editar, para que cambiar las unidades recalcule el valor
     let primeraManual = false;
 
+    // Precio por unidad: el de la venta que se edita (si es el mismo producto) o el precio del producto.
+    const precioUnidad = (p) => (editado && p && p.id === editado.productoId && editado.unidades > 0 ? editado.valor / editado.unidades : (p?.precio || 0));
+    // T16: el costo se guarda al vender. Editando: mismas unidades = mismo costo; otras unidades = costo proporcional; venta vieja sin costo = se calcula ahora.
+    const costoDeVenta = (p, u) => {
+      if (editado && p.id === editado.productoId && Number.isInteger(editado.costo) && editado.unidades > 0) {
+        return u === editado.unidades ? editado.costo : Math.round((editado.costo / editado.unidades) * u);
+      }
+      // Costo a la fecha de la venta: se mete la venta como hipótesis en su fecha y se toma el costo que le asigna estadoProducto.
+      const fecha = F('fecha').value || hoy();
+      const e = estadoProducto(p, [...movsSin(store.datos().movInventario, id), { id: '__h', productoId: p.id, tipo: 'venta', unidades: u, valor: 0, fecha, createdAt: '9' }]);
+      return e.ventas.find((x) => x.movId === '__h')?.costo ?? 0;
+    };
     const plan = () => ({ totalDevolver: din('totalDevolver') || 0, numCuotas: entero(F('numCuotas').value) || 0, frecuencia: leerFormulario(form).frecuencia || 'mensual', fechaPrimeraCuota: F('fechaPrimeraCuota').value || undefined });
     const armarCredito = () => {
       const p = producto();
@@ -509,9 +521,10 @@ export async function abrirVenta({ productoId = null, id = null } = {}) {
       const p = producto();
       if (origen === 'productoId' && p && !valorManual) {
         const u = entero(F('unidades').value) || 1;
-        ponerDinero('valor', p.precio > 0 ? p.precio * u : null);
+        const pu = precioUnidad(p);
+        ponerDinero('valor', pu > 0 ? Math.round(pu * u) : null);
       }
-      if (origen === 'unidades' && p && !valorManual && p.precio > 0) ponerDinero('valor', p.precio * (entero(F('unidades').value) || 1));
+      if (origen === 'unidades' && p && !valorManual && precioUnidad(p) > 0) ponerDinero('valor', Math.round(precioUnidad(p) * (entero(F('unidades').value) || 1)));
       if (origen === 'valor') valorManual = true;
       if (credito) {
         if (origen === 'totalDevolver') ultimo = 'total';
@@ -539,7 +552,7 @@ export async function abrirVenta({ productoId = null, id = null } = {}) {
       const p = producto(); const u = entero(F('unidades').value); const valor = din('valor');
       if (!p || !(u >= 1) || !(valor >= 1)) { montar(caja, html`<span class="texto-2">Escribe unidades y valor para ver tu ganancia.</span>`); return; }
       const e = estadoProducto(p, movsSin(store.datos().movInventario, id));
-      const costo = Math.round(u * e.costoPromedio);
+      const costo = costoDeVenta(p, u);
       const ganancia = valor - costo;
       const pct = valor > 0 ? Math.round((ganancia / valor) * 1000) / 10 : 0;
       const filas = [
@@ -574,7 +587,10 @@ export async function abrirVenta({ productoId = null, id = null } = {}) {
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
       if (await confirmar({ titulo: 'Borrar venta', mensaje: `¿Borrar esta venta de ${formatoPesos(editado.valor)}? Las unidades vuelven al inventario y la plata sale de la cuenta.`, aceptar: 'Borrar', peligro: true })) {
         await store.borrar('movInventario', id);
-        toast('Venta borrada', { tipo: 'info' });
+        toast('Venta borrada', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
+          try { await store.actualizar('movInventario', id, { deleted: false }); toast('Listo, se deshizo', { tipo: 'ok' }); }
+          catch (e) { console.error('Deshacer borrado:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
+        } } });
         cerrar(null);
       }
     });
@@ -599,8 +615,10 @@ export async function abrirVenta({ productoId = null, id = null } = {}) {
       }
       mostrarErroresSeguro(form, errores);
       if (Object.keys(errores).length) return;
-      const ganancia = valor - Math.round(unidades * estadoProducto(p, movsSin(store.datos().movInventario, id)).costoPromedio);
+      const costo = costoDeVenta(p, unidades);
+      const ganancia = valor - costo;
       if (credito) {
+        candidato.mov.costo = costo;
         await store.crear('prestamos', candidato.prestamo);
         await store.crear('movInventario', candidato.mov);
         const recargo = candidato.prestamo.totalDevolver - valor;
@@ -609,6 +627,9 @@ export async function abrirVenta({ productoId = null, id = null } = {}) {
         return;
       }
       const campos = { productoId: p.id, tipo: 'venta', unidades, valor, fecha: v.fecha, cuentaId: v.cuentaId, clienteId: clienteId || null, prestamoId: null, negocioId: p.negocioId, nota: v.nota || '' };
+      // Venta vieja sin costo guardado y sin cambios en producto ni unidades: no se inventa un costo con la fecha de hoy.
+      const viejaIgual = editado && !Number.isInteger(editado.costo) && p.id === editado.productoId && unidades === editado.unidades;
+      if (!viejaIgual) campos.costo = costo;
       if (editado) { await store.actualizar('movInventario', id, campos); toast('Cambios guardados', { tipo: 'ok' }); cerrar(id); }
       else {
         const m = await store.crear('movInventario', campos);

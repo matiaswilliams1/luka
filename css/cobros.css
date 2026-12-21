@@ -1,0 +1,10 @@
+/* Cobros: Agenda de dos líneas y ficha del cliente. Clases con prefijo cb-. */
+.cb-fila { display: flex; align-items: center; gap: var(--e-3); padding: var(--e-3) var(--e-4); position: relative; }
+.lista > .cb-fila + .cb-fila::before { content: ""; position: absolute; top: 0; left: calc(var(--e-4) + 44px + var(--e-3)); right: 0; height: 1px; background: var(--borde); }
+.cb-fila__enlace { display: flex; align-items: center; gap: var(--e-3); flex: 1; min-width: 0; color: inherit; text-decoration: none; min-height: 44px; }
+.cb-fila__texto { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.cb-fila__l1 { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--e-3); }
+.cb-fila__titulo { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.cb-fila__l2 { overflow-wrap: anywhere; }
+.cb-fila > .btn { flex: none; white-space: normal; min-height: 44px; }
+.cb-servicio { padding: var(--e-3) var(--e-4); }

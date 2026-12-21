@@ -107,7 +107,9 @@ async function una({ interactivo = false } = {}) {
       if (!t) return fijar('reconectar');
       await flujo(t);
     }
-    fijar(store.pendientes() > 0 ? 'pendiente' : 'sincronizado', { ultima: new Date().toISOString() });
+    const iso = new Date().toISOString();
+    try { localStorage.setItem('luka.ultimaSync', iso); } catch { /* sin almacenamiento */ }
+    fijar(store.pendientes() > 0 ? 'pendiente' : 'sincronizado', { ultima: iso });
   } catch (e) {
     // migrar() lanza «versión más nueva» si Drive trae datos de una versión mayor
     if (/versión más nueva/.test(e.message)) fijar('actualizar-app');

@@ -1,0 +1,17 @@
+/* Luka$ — recordatorios .ics, elegir cuenta al pagar y guía (prefijo rc-). */
+.rc-guia-espacio { height: 120px; }
+.rc-cuentas { display: grid; gap: 8px; }
+.rc-cuenta, .rc-pagado {
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 14px;
+  border: 1px solid var(--borde, #d6dbd8); border-radius: 12px; font-size: 1rem; cursor: pointer;
+}
+.rc-cuenta input, .rc-pagado input { width: 24px; height: 24px; flex: none; }
+.rc-cuenta:has(input:checked) { border-color: var(--verde, #00875F); background: rgba(0, 135, 95, 0.08); }
+.rc-cuentas--error { outline: 2px solid #b3261e; border-radius: 12px; }
+.rc-botones { display: grid; gap: 8px; }
+.rc-botones .btn { min-height: 48px; white-space: normal; }
+.rc-ayuda { font-size: 0.9375rem; line-height: 1.45; }
+.rc-ayuda p { margin: 0 0 8px; }
+.rc-ultima { font-size: 0.875rem; }
+.rc-letra { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.rc-letra input { width: 28px; height: 28px; }

@@ -31,7 +31,7 @@ registrarPantalla('modulos', {
     const activos = modulosEfectivos(d.ajustes, d);
     montar(cont, html`
       <div class="pila pila--grande">
-        <p class="texto-2">Muestra solo lo que usas: Luka$ muestra únicamente esas secciones en el menú, en «+ Registrar» y en el inicio. Ocultar un módulo no borra nada.</p>
+        <p class="texto-2">Muestra solo lo que usas: Luka$ muestra únicamente esas secciones en el menú, en «+ Anotar» y en el inicio. Ocultar un módulo no borra nada.</p>
         <div class="lista">
           ${MODULOS_ACTIVABLES.map((id) => {
             const m = info(id);

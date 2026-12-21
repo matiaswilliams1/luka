@@ -60,3 +60,20 @@ export function revisarPesos(texto) {
   if (/[a-z]/i.test(t.replace(/\s*(k|mil|millones|millón|millon|m)$/i, ''))) return { valor: null, aviso: 'Escribe solo números, por ejemplo 50.000' };
   return { valor: null, aviso: 'Revisa el valor: los puntos van cada tres cifras, por ejemplo 1.060.000' };
 }
+
+// Escribiendo en un campo de pesos: pone los puntos de miles y deja el cursor junto al mismo dígito.
+// Solo actúa si el texto son dígitos y puntos (máx. 15 dígitos); si no, null y se formatea al salir.
+export function formatearEnVivo(texto, cursor) {
+  const t = String(texto ?? '');
+  if (!/^[\d.]*$/.test(t)) return null;
+  const digitos = t.replace(/\./g, '');
+  if (digitos.length > 15) return null;
+  const c = Math.max(0, Math.min(Number(cursor) || 0, t.length));
+  let izq = t.slice(0, c).replace(/\./g, '').length;
+  const sinCeros = digitos.replace(/^0+(?=\d)/, '');
+  izq = Math.max(0, izq - (digitos.length - sinCeros.length));
+  const nuevo = conPuntos(sinCeros);
+  let pos = 0, vistos = 0;
+  while (pos < nuevo.length && vistos < izq) { if (nuevo[pos] !== '.') vistos++; pos++; }
+  return { texto: nuevo, cursor: pos };
+}

@@ -36,14 +36,19 @@ export const EXPLICACIONES = {
   'resumen-semanal': { titulo: 'Resumen semanal', texto: 'Una foto de tu semana: cuánto entró, cuánto salió, qué ganaste en tus negocios y en qué gastaste más, comparado con la semana anterior.' },
   'gasto-hormiga': { titulo: 'Gasto hormiga', texto: 'Son compras pequeñas y frecuentes (un tinto, un domicilio, una gaseosa) que parecen poco, pero sumadas al mes pueden ser una cifra grande.' },
   'negocio': { titulo: 'Negocio', texto: 'Es una etiqueta para separar tu plata por actividad: Personal, Despacho, Compraventa, etc. Así ves cuánto deja o cuesta cada uno por separado.' },
-  'entro': { titulo: 'Entró', texto: 'Toda la plata que llegó a tus cuentas: ingresos, cobros de préstamos y ventas a crédito, ventas de contado, servicios y comisiones cobradas. No cuenta transferencias entre tus cuentas ni la plata que te prestaron.' },
-  'salio': { titulo: 'Salió', texto: 'Lo que gastaste con plata de tus cuentas, más los intereses de tus deudas y los intereses y la cuota de manejo de tus tarjetas (cuentan el día del corte). Abonar a una deuda o pagar la tarjeta no es gasto: es pagar lo que ya debías.' },
-  'te-quedo': { titulo: 'Te quedó', texto: 'Lo que entró menos lo que salió. No resta lo que prestaste, lo que abonaste a deudas ni lo que pagaste de la tarjeta: esa plata no se gastó, cambió de lugar.' },
+  'entro': { titulo: 'Entró', texto: 'Toda la plata que llegó a tus cuentas: ingresos, cobros de préstamos y ventas a crédito, ventas de contado, servicios, comisiones y lo que te prestaron. No cuenta las transferencias entre tus propias cuentas.' },
+  'salio': { titulo: 'Salió', texto: 'Toda la plata que salió de tus cuentas: gastos, pagos de deudas y de tarjetas, mercancía que compraste y lo que prestaste. No cuenta las transferencias entre tus propias cuentas.' },
+  'te-quedo': { titulo: 'Te quedó', texto: 'Lo que entró menos lo que salió, contando todo: mercancía, plata prestada y pagos de tarjeta también. Es lo que de verdad subió o bajó tu plata en las cuentas. Mira «Tus cuentas subieron o bajaron».' },
   'compras-tarjeta': { titulo: 'Compras con tarjeta', texto: 'Lo que compraste con tarjeta de crédito. Todavía no sale de tus cuentas: sale cuando pagas la tarjeta. Por eso no cuenta en «Salió», ni en «¿En qué se va la plata?», ni en tus negocios: se muestra aparte.' },
   'disponible-hoy': { titulo: 'Disponible hoy', texto: 'La plata que tienes hoy en tus cuentas (efectivo, Nequi, banco…). No cuenta lo que te deben ni el cupo de tus tarjetas.' },
   'te-deben': { titulo: 'Te deben en total', texto: 'Todo lo que te deben y aún no te han pagado: préstamos, ventas a crédito o fiadas, servicios por cobrar y comisiones. Cuenta en tu patrimonio, pero no está en tu bolsillo hasta que te paguen.' },
   'ganado-negocios': { titulo: 'Lo ganado en tus negocios', texto: 'Lo que ganaron tus negocios en el periodo: ventas y servicios menos sus gastos, aunque todavía no te hayan pagado. Lo que de verdad llegó a tus cuentas está en «Entró».' },
   'otros-movimientos': { titulo: 'Otros movimientos de plata', texto: 'Plata que se movió sin ser gasto ni ingreso: lo que prestaste, lo que abonaste a deudas, lo que pagaste de tarjetas, la mercancía que compraste para vender y lo que te prestaron.' },
+  'cuentas-cambio': { titulo: 'Tus cuentas subieron o bajaron', texto: 'Cuánto subió o bajó la plata de todas tus cuentas, sumando todo lo que entró y todo lo que salió: gastos, mercancía, plata prestada y pagos de deudas y tarjetas.' },
+  'capital-total': { titulo: 'Capital total', texto: 'La plata de tus cuentas más lo que te deben de préstamos y ventas a crédito. Es todo lo que tienes trabajando, esté en tu bolsillo o en la calle.' },
+  'libre-semana': { titulo: 'Libre después de los pagos', texto: 'La plata de tus cuentas menos los pagos que vencen de hoy a 7 días. No cuenta lo que te van a pagar a ti.' },
+  'limpio-hoy': { titulo: 'Hoy te quedó limpio', texto: 'Lo que entró hoy menos lo que gastaste hoy.' },
+  'intereses-dias': { titulo: 'Intereses de los días', texto: 'Los intereses corren cada día: por eso lo que debes hoy es un poco más que ayer.' },
 };
 
 export const CLAVES_AYUDA = Object.keys(EXPLICACIONES);

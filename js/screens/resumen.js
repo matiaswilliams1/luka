@@ -20,7 +20,8 @@ export function resumenDeSemana(datos, desde) {
   return resumenSemanal({ ...actual, previo: de(antes) });
 }
 
-const sinMovimiento = (r) => !r.entro && !r.salio && !r.gananciaNegocios && !r.intereses && !r.comprasTarjeta;
+const SALIDAS = [['gastos', 'Gastos'], ['mercancia', 'Mercancía para vender'], ['prestaste', 'Plata que prestaste'], ['deudas', 'Pagos de deudas'], ['tarjetas', 'Pagos de tarjeta'], ['otros', 'Otros']];
+const sinMovimiento = (r) => !r.entroTodo && !r.salioTodo && !r.gananciaNegocios && !r.intereses && !r.comprasTarjeta;
 
 function lineaComparacion(r) {
   if (r.cambioSalio === null) return 'Aún no hay una semana anterior para comparar.';
@@ -34,18 +35,19 @@ export function tarjetaResumen(r, semana, categorias = []) {
   return html`
     <section class="tarjeta mo-resumen" aria-label="Resumen de la semana">
       <div class="mo-resumen__tit">Semana del ${formatoCorto(semana.desde)} al ${formatoCorto(semana.hasta)} ${ayuda('resumen-semanal')}</div>
-      <div class="mo-resumen__neto ${r.neto < 0 ? 'mo-resumen__neto--neg' : ''}">${r.neto < 0 ? '-' : '+'}${formatoPesos(Math.abs(r.neto))}</div>
-      <div class="mo-resumen__sub">${r.neto >= 0 ? 'Te quedó a favor' : 'Salió más de lo que entró'}</div>
+      <div class="mo-resumen__neto ${r.cambio < 0 ? 'mo-resumen__neto--neg' : ''}">${formatoPesos(Math.abs(r.cambio))}</div>
+      <div class="mo-resumen__sub">${r.cambio > 0 ? 'Tus cuentas subieron' : r.cambio < 0 ? 'Tus cuentas bajaron' : 'Tus cuentas quedaron igual'}</div>
       <div class="mo-resumen__rejilla">
-        <div><span>⬇️ Entró</span><strong>${formatoPesos(r.entro)}</strong></div>
-        <div><span>⬆️ Salió</span><strong>${formatoPesos(r.salio)}</strong></div>
+        <div><span>⬇️ Entró</span><strong>${formatoPesos(r.entroTodo)}</strong></div>
+        <div><span>⬆️ Salió</span><strong>${formatoPesos(r.salioTodo)}</strong></div>
+        ${SALIDAS.filter(([k]) => r.salioPor[k] > 0).map(([k, t]) => html`<div><span>${t}</span><strong>${formatoPesos(r.salioPor[k])}</strong></div>`)}
         <div><span>🏪 Ganado en negocios (aunque no te hayan pagado)</span><strong>${formatoPesos(r.gananciaNegocios)}</strong></div>
         <div><span>📈 Intereses ganados</span><strong>${formatoPesos(r.intereses)}</strong></div>
       </div>
       <div class="mo-resumen__pie">
         ${r.topCategoria ? html`<div>Donde más gastaste: <strong>${cat ? `${cat.emoji} ${cat.nombre}` : 'Otros'}</strong> · ${formatoPesos(r.topCategoria.valor)}</div>` : ''}
         ${r.comprasTarjeta > 0 ? html`<div>Compras con tarjeta (se pagan después): <strong>${formatoPesos(r.comprasTarjeta)}</strong></div>` : ''}
-        ${r.neto < 0 && r.gananciaNegocios > 0 ? html`<div>Tus negocios ganaron ${formatoPesos(r.gananciaNegocios)}, pero no todo te lo han pagado todavía o la plata se fue en otras cosas: por eso en tus cuentas salió más de lo que entró.</div>` : ''}
+        ${r.cambio < 0 && r.gananciaNegocios > 0 ? html`<div>Tus negocios ganaron ${formatoPesos(r.gananciaNegocios)}, pero no todo te lo han pagado todavía o la plata se fue en otras cosas: por eso en tus cuentas salió más de lo que entró.</div>` : ''}
         <div>${lineaComparacion(r)}</div>
       </div>
     </section>`;
@@ -79,7 +81,7 @@ registrarPantalla('resumen', {
         ${r
           ? (sinMovimiento(r) ? html`<div class="tarjeta"><p class="texto-2 centro">No hay movimientos esta semana. Cuando registres algo, aparece aquí.</p></div>` : tarjetaResumen(r, semana, d.categorias || []))
           : html`<div class="tarjeta"><p class="texto-2 centro">No pudimos calcular este resumen. Tus datos están a salvo.</p></div>`}
-        ${r && r.salio ? html`<p class="texto-3 centro mo-pequeno">Del dinero que entró y salió de tus cuentas. Las transferencias entre tus propias cuentas no cuentan.</p>` : ''}
+        ${r && r.salioTodo ? html`<p class="texto-3 centro mo-pequeno">Del dinero que entró y salió de tus cuentas. Las transferencias entre tus propias cuentas no cuentan.</p>` : ''}
       </div>`);
   },
 });

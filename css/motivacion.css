@@ -78,3 +78,5 @@
   .mo-barra > span { transition: none; }
   .mo-celebra, .mo-medalla, .mo-medalla__emoji { animation: none; }
 }
+
+.mo-resumen .di-ayuda { background: rgba(255,255,255,.22); color: #fff; }

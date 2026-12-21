@@ -70,9 +70,13 @@ export function balance({ flujos = [], transacciones = [] } = {}) {
   const entroPor = { ingresos: 0, cobros: 0, ventas: 0, servicios: 0, comisiones: 0, otros: 0 };
   const clave = { movimientos: 'ingresos', pagos: 'cobros', movInventario: 'ventas', serviciosPrestados: 'servicios', comisiones: 'comisiones' };
   const otros = { prestaste: 0, abonosDeudas: 0, pagosTarjeta: 0, mercancia: 0, teprestaron: 0 };
-  let entro = 0, pagadoDeudas = 0;
+  let entro = 0, pagadoDeudas = 0, cambio = 0, entroTodo = 0;
+  const salioPor = { gastos: 0, mercancia: 0, prestaste: 0, deudas: 0, tarjetas: 0, otros: 0 };
+  const claveSalio = { movimientos: 'gastos', movInventario: 'mercancia', prestamos: 'prestaste', pagosDeuda: 'deudas', pagosTarjeta: 'tarjetas' };
   for (const f of flujos) {
     const col = f.ref && f.ref.col, v = f.valor;
+    cambio += v;
+    if (v > 0) entroTodo += v; else if (v < 0) salioPor[claveSalio[col] || 'otros'] += -v;
     if (col === 'deudas') { if (v > 0) otros.teprestaron += v; continue; }
     if (v > 0) { entro += v; entroPor[clave[col] || 'otros'] += v; }
     if (col === 'prestamos') otros.prestaste += Math.abs(v);
@@ -105,7 +109,9 @@ export function balance({ flujos = [], transacciones = [] } = {}) {
   otros.pagosTarjeta = Math.max(0, otros.pagosTarjeta - gastosPor.cargosTarjeta);
   const salio = gastosPor.gastos + gastosPor.interesesDeudas + gastosPor.cargosTarjeta;
   const lista = (m) => [...m].map(([categoriaId, valor]) => ({ categoriaId, valor })).sort((a, b) => b.valor - a.valor);
-  return { entro, salio, quedo: entro - salio, entroPor, gastosPor, comprasTarjeta, otros, ingresosPorCategoria: lista(ingMov),
+  const salioTodo = Object.values(salioPor).reduce((a, b) => a + b, 0);
+  entroPor.teprestaron = otros.teprestaron;
+  return { entro, salio, quedo: entro - salio, cambio, entroTodo, salioTodo, salioPor, entroPor, gastosPor, comprasTarjeta, otros, ingresosPorCategoria: lista(ingMov),
     porCategoria: { gasto: lista(cat.gasto), ingreso: lista(cat.ingreso) }, gananciaNegocios, intereses };
 }
 
@@ -114,7 +120,7 @@ export function balancePorMes({ flujos = [], transacciones = [], desde, hasta } 
   for (let d = `${desde.slice(0, 7)}-01`; d.slice(0, 7) <= hasta.slice(0, 7); d = sumarMeses(d, 1)) {
     const mes = d.slice(0, 7);
     const b = balance({ flujos: flujos.filter((f) => String(f.fecha).slice(0, 7) === mes), transacciones: transacciones.filter((t) => String(t.fecha).slice(0, 7) === mes) });
-    out.push({ mes, entro: b.entro, salio: b.salio });
+    out.push({ mes, entro: b.entroTodo, salio: b.salioTodo }); // las mismas cifras que la tarjeta de arriba
   }
   return out;
 }

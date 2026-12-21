@@ -38,6 +38,7 @@ const FRECUENCIAS = [
   { valor: 'quincenal', texto: 'Quincenal' }, { valor: 'mensual', texto: 'Mensual' },
 ];
 
+const textoAviso = (a) => (a === 'Falta la cuota' ? 'Falta la cuota: escríbela' : a === 'Fecha no reconocida' ? 'No entendí la fecha' : a);
 const opciones = (lista, sel) => lista.map((o) => html`<option value="${o.valor}" ${o.valor === sel ? crudo('selected') : ''}>${o.texto}</option>`);
 
 function leerFila(tr) {
@@ -84,17 +85,17 @@ function paso2(cont, res, texto) {
 
       <div class="pila pila--chica">
         <div class="seccion-titulo">Préstamos (${res.prestamos.length})</div>
-        ${res.prestamos.length ? html`<div class="p-tabla-scroll"><table class="tabla tabla--editable">
+        ${res.prestamos.length ? html`<div class="p-tabla-scroll"><table class="tabla tabla--editable im-tabla">
           <thead><tr><th>✓</th><th>Cliente</th><th>Saldo</th><th>Frecuencia</th><th>Cuota</th><th>Próxima fecha</th><th>Observaciones</th></tr></thead>
-          <tbody>${res.prestamos.map((f, i) => html`<tr data-fila="prestamo" data-i="${i}">
-            <td><input type="checkbox" data-c="incluir" aria-label="Incluir" ${f.incluir ? crudo('checked') : ''}></td>
-            <td><input class="campo__control" data-c="nombre" value="${f.nombreCliente}" aria-label="Cliente"></td>
-            <td><input class="campo__control" data-c="saldo" data-dinero inputmode="numeric" value="${formatoMiles(f.saldo)}" aria-label="Saldo"></td>
-            <td><select class="campo__control" data-c="frecuencia" aria-label="Frecuencia">${opciones(FRECUENCIAS, f.frecuencia || '')}</select></td>
-            <td><input class="campo__control" data-c="cuota" data-dinero inputmode="numeric" value="${f.cuota ? formatoMiles(f.cuota) : ''}" aria-label="Cuota"></td>
-            <td><input type="date" class="campo__control" data-c="fecha" value="${f.fechaProxima || ''}" aria-label="Próxima fecha"></td>
-            <td class="texto-3">${[...f.avisos, f.pagadoHoy ? 'Pagó hoy' : ''].filter(Boolean).join(' · ')}</td>
-          </tr>`)}</tbody></table></div>` : html`<p class="texto-2">No encontré préstamos.</p>`}
+          <tbody>${res.prestamos.map((f, i) => { const du = f.dudoso || {}; const inv = (k) => (du[k] ? crudo('aria-invalid="true"') : ''); const cl = (k) => `campo__control${du[k] ? ' im-dudoso' : ''}`; return html`<tr data-fila="prestamo" data-i="${i}">
+            <td data-etiqueta="Incluir"><input type="checkbox" data-c="incluir" aria-label="Incluir" ${f.incluir ? crudo('checked') : ''}></td>
+            <td data-etiqueta="Cliente"><input class="campo__control" data-c="nombre" value="${f.nombreCliente}" aria-label="Cliente"></td>
+            <td data-etiqueta="Saldo"><input class="${cl('saldo')}" ${inv('saldo')} data-c="saldo" data-dinero inputmode="numeric" value="${formatoMiles(f.saldo)}" aria-label="Saldo"></td>
+            <td data-etiqueta="Frecuencia"><select class="campo__control" data-c="frecuencia" aria-label="Frecuencia">${opciones(FRECUENCIAS, f.frecuencia || '')}</select></td>
+            <td data-etiqueta="Cuota"><input class="${cl('cuota')}" ${inv('cuota')} data-c="cuota" data-dinero inputmode="numeric" value="${f.cuota ? formatoMiles(f.cuota) : ''}" aria-label="Cuota"></td>
+            <td data-etiqueta="Próxima fecha"><input type="date" class="${cl('fecha')}" ${inv('fecha')} data-c="fecha" value="${f.fechaProxima || ''}" aria-label="Próxima fecha"></td>
+            <td data-etiqueta="Observaciones" class="texto-3">${[...f.avisos.map(textoAviso), f.pagadoHoy ? 'Pagó hoy' : ''].filter(Boolean).map((x, k) => (k < f.avisos.length && (du.cuota || du.fecha || du.saldo) && x !== 'Sin frecuencia' ? html`<div class="im-aviso" role="alert">${x}</div>` : html`<div>${x}</div>`))}</td>
+          </tr>`; })}</tbody></table></div>` : html`<p class="texto-2">No encontré préstamos.</p>`}
       </div>
 
       ${res.ignoradas.length ? html`<details class="detalles"><summary>Líneas que ignoré (${res.ignoradas.length})</summary>

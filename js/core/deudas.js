@@ -117,6 +117,34 @@ export function tasaRealDeuda(d) {
   return null;
 }
 
+// Una sola tasa para todas las pantallas (fracción: 0.0175). La que escribió la persona manda; si no, la calculada.
+export function tasaDeuda(d) {
+  const vacio = { mensual: null, anual: null, fuente: null, nota: null };
+  if (!d) return vacio;
+  if (d.tasaMensual > 0) {
+    const mensual = d.tasaMensual / 100;
+    return { mensual, anual: Math.pow(1 + mensual, 12) - 1, fuente: 'escrita', nota: null };
+  }
+  const capital = capitalDeuda(d);
+  const total = d.totalPagar ?? (d.valorCuota * d.numCuotas);
+  if (d.tasaMensual === 0 || (capital > 0 && total > 0 && total <= capital)) return { mensual: 0, anual: 0, fuente: 'sin-interes', nota: null };
+  const r = tasaRealDeuda(d);
+  if (!r || r.mensual == null || !isFinite(r.mensual)) return vacio;
+  const antes = d.frecuencia === 'mensual' && d.fechaInicio && d.fechaPrimeraCuota && d.fechaPrimeraCuota < sumarMeses(d.fechaInicio, 1);
+  return {
+    mensual: r.mensual, anual: r.anual ?? Math.pow(1 + r.mensual, 12) - 1, fuente: 'calculada',
+    nota: antes ? 'La primera cuota llega antes de un mes: por eso la tasa real sale un poco más alta.' : null,
+  };
+}
+
+// Intereses causados desde el último pago (o desde el inicio): explica por qué «lo que debes hoy» sube unos pesos.
+export function interesesDeLosDias(d, pagosDeuda, hoy) {
+  const fechas = vivos(pagosDeuda).filter((x) => x.deudaId === d.id && x.fecha <= hoy).map((x) => x.fecha).sort();
+  const desde = fechas.length ? fechas[fechas.length - 1] : d.fechaInicio;
+  const valor = Math.max(0, capitalPendienteDeuda(d, pagosDeuda, hoy) - capitalPendienteDeuda(d, pagosDeuda, desde));
+  return { valor, dias: Math.max(0, diasEntre(desde, hoy)), desde };
+}
+
 export function validarPagoDeuda({ deuda, pagos, pago, hoy }) {
   const e = {};
   if (!esEntero(pago.valor) || pago.valor < 1) e.valor = 'Escribe un valor mayor que cero';
@@ -175,7 +203,7 @@ export function ordenPago(lista, estrategia) {
     const t = x.tasaMensual;
     if (t == null) return 'No registraste su tasa: escríbela para ordenarla bien';
     if (t === 0) return 'No te cobra intereses: déjala para el final';
-    return puesto === 1 ? `Tiene la tasa más alta (${formatoPorcentaje(t, 1)} al mes): cada mes te cobra más` : `Tasa de ${formatoPorcentaje(t, 1)} al mes: sigue cuando termines la anterior`;
+    return puesto === 1 ? `Tiene la tasa más alta (${formatoPorcentaje(t, 2)} al mes): cada mes te cobra más` : `Tasa de ${formatoPorcentaje(t, 2)} al mes: sigue cuando termines la anterior`;
   };
   return (lista || [])
     .filter((x) => x.saldo > 0)
@@ -233,7 +261,7 @@ export function fechasDeudas(datos, { desde = null, hasta, hoy }) {
         const ultimo = hechos[hechos.length - 1];
         if (ultimo && hoy <= hasta) {
           items.push({
-            ...base, clave: `deuda:${d.id}:${est.cuotaHoy ? est.cuotaHoy.n : est.cuotasPagadas}`, fecha: hoy,
+            ...base, clave: `deuda:${d.id}:pago:${hoy}`, fecha: hoy, enCalendario: false,
             detalle: '', monto: ultimo.valor, vencido: false, acciones: [],
             marca: { texto: `Pagado ✓ ${formatoPesos(ultimo.valor)}`, tono: 'ok', deshacer: 'deshacer' },
             extra: { deudaId: d.id, pagoId: ultimo.id },

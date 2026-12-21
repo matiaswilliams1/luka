@@ -16,7 +16,8 @@ export function estadoProducto(producto, movs) {
       cp = u <= 0 ? m.valor / m.unidades : (u * cp + m.valor) / (u + m.unidades);
       u += m.unidades;
     } else if (m.tipo === 'venta') {
-      const costo = Math.round(m.unidades * cp);
+      // T16: si la venta guardó su costo, ese manda; las ventas viejas (sin costo) siguen usando el promedio vigente.
+      const costo = Number.isInteger(m.costo) && m.costo >= 0 ? m.costo : Math.round(m.unidades * cp);
       const ganancia = m.valor - costo;
       ventas.push({ movId: m.id, fecha: m.fecha, unidades: m.unidades, valor: m.valor, costo, ganancia });
       vendidas += m.unidades; gananciaTotal += ganancia; u -= m.unidades;

@@ -3,11 +3,12 @@
 import * as store from '../data/store.js';
 import { MODULOS_ACTIVABLES, NEGOCIOS_GUIA, modulosEfectivos } from '../data/esquema.js';
 import { registrarPantalla, ir } from '../ui/router.js';
-import { html, montar, delegar, boton, celebrar, toast } from '../ui/ui.js';
+import { html, montar, delegar, boton, celebrar, toast, abrirHoja, $, $$ } from '../ui/ui.js';
+import { saldoCuenta } from '../core/capital.js';
 import { revisarPesos } from '../core/dinero.js';
 import { hoy } from '../core/fechas.js';
 import { normalizarNombre } from '../core/nota.js';
-import { normalizarRecurrente, validarRecurrente } from '../core/recurrentes.js';
+import { normalizarRecurrente, validarRecurrente, fechaEsteMes } from '../core/recurrentes.js';
 
 const OPCIONES = [
   { id: 'prestamos', emoji: '💸', texto: 'Presto plata' },
@@ -104,7 +105,7 @@ function pasoBienvenida() {
 
 function pasoQueHaces(est) {
   return html`
-    ${cabeza('🧭', '¿A qué te dedicas?', 'Elige todo lo que aplique. Lo puedes cambiar cuando quieras en Ajustes › Mis módulos.')}
+    ${cabeza('🧭', '¿A qué te dedicas?', 'Elige todo lo que aplique. Lo puedes cambiar cuando quieras en Más › Mis módulos.')}
     <div class="n-guia__opciones">
       ${OPCIONES.map((o) => html`
         <button type="button" class="n-chip-grande ${est.mods.has(o.id) ? 'n-chip-grande--on' : ''}" aria-pressed="${est.mods.has(o.id) ? 'true' : 'false'}" data-accion="toggle-modulo" data-id="${o.id}">
@@ -161,9 +162,23 @@ function pasoNegocios(est) {
     ${boton('+ Agregar otro negocio', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'otro-negocio' } })}`;
 }
 
+// Banco o Nequi con saldo escrito mayor que cero si existe; si no, efectivo; si no, la primera.
+function cuentaPorDefecto(est, opciones) {
+  const d = store.datos();
+  const conSaldo = [
+    ...est.existentes.filter((c) => ['banco', 'nequi'].includes(c.tipo) && saldoCuenta(d, c.id) > 0).map((c) => c.id),
+    ...est.cuentas.filter((c) => c.activa && !c.yaLaTiene && ['banco', 'nequi'].includes(c.tipo) && c.saldo > 0).map((c) => c.key),
+  ];
+  const efectivo = [
+    ...est.existentes.filter((c) => c.tipo === 'efectivo').map((c) => c.id),
+    ...est.cuentas.filter((c) => c.activa && !c.yaLaTiene && c.tipo === 'efectivo').map((c) => c.key),
+  ];
+  return [...conSaldo, ...efectivo].find((v) => opciones.some((o) => o.valor === v)) || opciones[0]?.valor || '';
+}
+
 function pasoFijos(est) {
   const opciones = cuentasOpciones(est);
-  if (!opciones.some((o) => o.valor === est.cuentaFijos)) est.cuentaFijos = opciones[0]?.valor || '';
+  if (!opciones.some((o) => o.valor === est.cuentaFijos)) est.cuentaFijos = cuentaPorDefecto(est, opciones);
   return html`
     ${cabeza('📆', 'Gastos e ingresos fijos', 'Lo que se repite cada mes. Luka$ te lo muestra en «Hoy» el día que toca y con un toque queda registrado.')}
     ${opciones.length ? html`
@@ -208,8 +223,40 @@ function pasoListo(est) {
 
 // ---------- Guardado ----------
 
+// T13: fijos cuyo día de este mes ya pasó. Devuelve Set de claves «ya pagadas», o null si cancela.
+function preguntarPagados(atrasados, h) {
+  const mes = new Date(`${h}T12:00:00Z`).toLocaleDateString('es-CO', { month: 'long', timeZone: 'UTC' });
+  return new Promise((resolver) => {
+    let listo = false;
+    const { cerrada } = abrirHoja({
+      titulo: `Estos pagos de ${mes} ya pasaron: ¿ya los pagaste?`,
+      contenido: html`<form class="pila" novalidate>
+        <p class="texto-2">Marca los que ya pagaste. Los demás saldrán en Hoy como atrasados.</p>
+        ${atrasados.map((f) => html`<label class="rc-pagado"><input type="checkbox" value="${f.key}"><span>${f.nombre} · ya lo pagué</span></label>`)}
+        <div class="rc-botones">${boton('Guardar', { tipo: 'submit', bloque: true })}${boton('Cancelar', { variante: 'texto', bloque: true, attrs: { 'data-cerrar': true } })}</div>
+      </form>`,
+      alAbrir: (el, cerrar) => {
+        $('form', el).addEventListener('submit', (ev) => {
+          ev.preventDefault();
+          listo = true;
+          resolver(new Set($$('input:checked', el).map((i) => i.value)));
+          cerrar();
+        });
+      },
+    });
+    cerrada.then(() => { if (!listo) resolver(null); });
+  });
+}
+
 async function terminar(est) {
   const h = hoy();
+  const validoDia = (f) => f.activo && !f.recId && !f.ya && Number.isInteger(f.dia) && f.dia >= 1 && f.dia <= 31 && Number.isInteger(f.valor) && f.valor > 0 && f.nombre.trim();
+  const atrasados = est.fijos.filter((f) => validoDia(f) && fechaEsteMes(f.dia, h) < h);
+  let pagados = new Set();
+  if (atrasados.length) {
+    pagados = await preguntarPagados(atrasados, h);
+    if (!pagados) return; // cancelar: vuelve a la guía sin guardar nada
+  }
   const claves = new Map(); // clave de cuenta nueva → id
   const yaTenias = [];
   for (const c of est.existentes) claves.set(c.id, c.id);
@@ -236,7 +283,8 @@ async function terminar(est) {
     if (!f.activo || f.recId || f.ya) continue;
     const dia = Number(f.dia);
     if (!Number.isInteger(dia) || dia < 1 || dia > 31) { omitidos++; continue; } // no se inventa el día 1
-    const fechaInicio = proximaConDia(dia, h);
+    const esteMes = fechaEsteMes(dia, h);
+    const fechaInicio = esteMes < h && !pagados.has(f.key) ? esteMes : proximaConDia(dia, h);
     const campos = normalizarRecurrente({
       tipo: f.tipo, nombre: f.nombre.trim(), valor: Number.isInteger(f.valor) ? f.valor : 0, cuentaId: cuentaFijos,
       categoriaId: f.categoriaId, negocioId: 'neg-personal', frecuencia: 'mensual', fechaInicio, proximaFecha: fechaInicio,
@@ -276,6 +324,7 @@ registrarPantalla('guia', {
             ${est.paso < PASOS - 1 ? boton('Saltar', { variante: 'texto', chico: true, attrs: { 'data-accion': 'saltar' } }) : ''}
           </div>
           <div class="n-guia__paso pila pila--grande">${cuerpo}</div>
+          <div class="rc-guia-espacio" aria-hidden="true"></div>
           <div class="n-guia__pie">
             ${est.paso > 0 ? boton('Atrás', { variante: 'secundario', attrs: { 'data-accion': 'atras' } }) : ''}
             ${ultimo ? boton('Terminar', { attrs: { 'data-accion': 'terminar' } }) : boton(est.paso === 0 ? 'Empezar' : 'Siguiente', { attrs: { 'data-accion': 'siguiente' } })}

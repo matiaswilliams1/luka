@@ -4,7 +4,9 @@ import {
   html, $, delegar, montar, toast, abrirHoja, confirmar, celebrar, mostrarErrores,
   boton, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado,
 } from '../ui/ui.js';
-import { formatoPesos, revisarPesos } from '../core/dinero.js';
+import { formatoPesos, formatoMiles, revisarPesos } from '../core/dinero.js';
+import { ultimosUsados, atajosFrecuentes, cambiosDeSaldo } from '../core/anotar.js';
+import { saldoCuenta } from '../core/capital.js';
 import { confirmarSaldo } from '../ui/saldo.js';
 import { esFechaValida, hoy } from '../core/fechas.js';
 import { estadoPrestamo } from '../core/prestamos.js';
@@ -24,35 +26,158 @@ function grupos() {
   return gs;
 }
 
-export function abrirRegistrar() {
-  const gs = grupos();
+// Hoja «Anotar»: gasto o ingreso en 2-3 toques; lo demás (módulos) queda abajo en «Otras cosas para anotar».
+export async function abrirRegistrar() {
+  if (!(await asegurarCuenta())) return null;
+  const d = store.datos();
+  const hoyF = hoy();
+  const cuentas = opcionesCuentas(d);
+  const nombreCuenta = (id) => d.cuentas.find((c) => c.id === id)?.nombre || '';
+  const cat = (id) => d.categorias.find((c) => c.id === id);
+  const otros = grupos()
+    .map((g) => (g.id === 'personal' ? { ...g, entradas: g.entradas.filter((a) => a.clave !== 'gasto' && a.clave !== 'ingreso') } : g))
+    .filter((g) => g.entradas.length);
+  const atajos = atajosFrecuentes(d.movimientos, { hoy: hoyF })
+    .filter((a) => cuentas.some((c) => c.valor === a.cuentaId));
+  const verNegocio = d.negocios.length > 1;
+  const def0 = porDefecto(d, 'gasto');
+
   const h = abrirHoja({
-    titulo: 'Registrar',
-    contenido: html`<div class="pila">${gs.map((g) => html`
-      <section class="pila pila--chica">
-        ${gs.length > 1 ? html`<h3 class="seccion-titulo">${g.titulo}</h3>` : ''}
-        <div class="p-registrar">${g.entradas.map((a) => html`
-          <button type="button" class="p-registrar-btn" data-accion="${g.id}:${a.clave}">
-            <span class="p-registrar-emoji" aria-hidden="true">${a.emoji}</span>
-            <span>${a.texto}</span>
-          </button>`)}</div>
-      </section>`)}</div>`,
+    titulo: 'Anotar',
+    contenido: html`<div class="pila">
+      ${atajos.length ? html`<div class="p-anotar-atajos" aria-label="Lo que más repites">${atajos.map((a, i) => html`
+        <button type="button" class="btn btn--secundario btn--chico p-anotar-atajo" data-atajo="${i}">${cat(a.categoriaId)?.emoji || '•'} ${cat(a.categoriaId)?.nombre || 'Otros'} · ${formatoPesos(a.valor)} · ${nombreCuenta(a.cuentaId)}</button>`)}</div>` : ''}
+      <form class="pila p-anotar-form" novalidate>
+        ${segmentado({ nombre: 'tipo', etiqueta: '', valor: 'gasto', opciones: [{ valor: 'gasto', texto: '💸 Gasto' }, { valor: 'ingreso', texto: '💰 Ingreso' }] })}
+        ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', requerido: true, attrs: { autofocus: true } })}
+        <div data-reg="cat"></div>
+        <div data-reg="cuenta"></div>
+        ${verNegocio ? html`<div data-reg="neg"></div>` : ''}
+        <details class="detalles"><summary>Más opciones</summary>
+          <div class="detalles__cuerpo">
+            ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoyF, requerido: true })}
+            ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)' })}
+          </div>
+        </details>
+        <div class="p-anotar-guardar">${boton('Guardar gasto', { tipo: 'submit', bloque: true })}</div>
+      </form>
+      ${otros.length ? html`<h3 class="seccion-titulo">Otras cosas para anotar</h3>
+        ${otros.map((g) => html`<section class="pila pila--chica">
+          ${otros.length > 1 ? html`<h3 class="seccion-titulo">${g.titulo}</h3>` : ''}
+          <div class="p-registrar">${g.entradas.map((a) => html`
+            <button type="button" class="p-registrar-btn" data-accion="${g.id}:${a.clave}">
+              <span class="p-registrar-emoji" aria-hidden="true">${a.emoji}</span>
+              <span>${a.texto}</span>
+            </button>`)}</div>
+        </section>`)}` : ''}
+    </div>`,
     alAbrir: (el, cerrar) => {
+      const form = $('form', el);
+      const tipoActual = () => form.querySelector('[name="tipo"]:checked')?.value || 'gasto';
+      // Vuelve a pintar categoría, cuenta y negocio según el tipo, sin tocar el valor escrito.
+      const pintarTipo = (tipo, pre = {}) => {
+        const def = tipo === 'gasto' ? def0 : porDefecto(d, tipo);
+        const cats = d.categorias.filter((c) => c.tipo === tipo);
+        montar($('[data-reg="cat"]', form), cats.length ? segmentado({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: pre.categoriaId || def.categoriaId, opciones: cats.map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` })) }) : '');
+        montar($('[data-reg="cuenta"]', form), selector({ nombre: 'cuentaId', etiqueta: tipo === 'gasto' ? 'Pagado desde' : 'Entra a', valor: pre.cuentaId || def.cuentaId, opciones: cuentas, requerido: true }));
+        const neg = $('[data-reg="neg"]', form);
+        if (neg) montar(neg, selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: pre.negocioId || def.negocioId, opciones: d.negocios.map((n) => ({ valor: n.id, texto: n.nombre })) }));
+        const b = $('[type="submit"]', form);
+        if (b) b.textContent = tipo === 'gasto' ? 'Guardar gasto' : 'Guardar ingreso';
+      };
+      pintarTipo('gasto');
+      form.addEventListener('change', (ev) => { if (ev.target?.name === 'tipo') pintarTipo(ev.target.value); });
+
+      delegar(el, 'click', '[data-atajo]', async (ev, b) => {
+        const a = atajos[Number(b.dataset.atajo)];
+        if (!a || b.disabled) return;
+        b.disabled = true;
+        try {
+          if (a.tipo === 'gasto' && !(await confirmarSaldo({ cuentaId: a.cuentaId, valor: a.valor }))) {
+            const r = form.querySelector(`[name="tipo"][value="${a.tipo}"]`); if (r) r.checked = true;
+            pintarTipo(a.tipo, a);
+            form.elements.valor.value = formatoMiles(a.valor);
+            mostrarErrores(form, { cuentaId: 'Elige otra cuenta' });
+            return;
+          }
+          const m = await store.crear('movimientos', {
+            tipo: a.tipo, valor: a.valor, fecha: hoy(), cuentaId: a.cuentaId, cuentaDestinoId: null,
+            categoriaId: a.categoriaId, negocioId: a.negocioId || 'neg-personal', nota: '',
+          });
+          toast(`Anotado: ${cat(a.categoriaId)?.nombre || 'Otros'} ${formatoPesos(a.valor)}`, { tipo: 'ok', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
+            try { await store.borrar('movimientos', m.id); toast('Listo, se deshizo', { tipo: 'ok' }); }
+            catch (e) { console.error('Deshacer atajo:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
+          } } });
+          cerrar();
+        } catch (e) { console.error('Atajo:', e?.message); toast('No se pudo anotar. Intenta de nuevo', { tipo: 'error' }); }
+        finally { b.disabled = false; }
+      });
+
+      alEnviar(form, async (v) => {
+        const tipo = v.tipo === 'ingreso' ? 'ingreso' : 'gasto';
+        const errores = validarMovimiento(form, v, false);
+        mostrarErrores(form, errores);
+        if (Object.keys(errores).length) return;
+        if (tipo === 'gasto' && !(await confirmarSaldo({ cuentaId: v.cuentaId, valor: v.valor }))) {
+          mostrarErrores(form, { cuentaId: 'Elige otra cuenta' });
+          return;
+        }
+        await crearMovimiento({
+          tipo, valor: v.valor, fecha: v.fecha, cuentaId: v.cuentaId, cuentaDestinoId: null,
+          categoriaId: v.categoriaId || null, negocioId: v.negocioId || d.negocios[0]?.id || 'neg-personal', nota: v.nota || '',
+        });
+        cerrar();
+      });
+
       delegar(el, 'click', '[data-accion]', (ev, b) => {
         const [gid, clave] = b.dataset.accion.split(':');
-        const a = gs.find((g) => g.id === gid)?.entradas.find((x) => x.clave === clave);
+        const a = otros.find((g) => g.id === gid)?.entradas.find((x) => x.clave === clave);
         cerrar();
         // Se espera a que la hoja termine de cerrarse antes de abrir la siguiente.
-        h.cerrada.then(() => pausa(60)).then(() => a?.abrir()).catch((e) => console.error('Registrar:', e?.message));
+        h.cerrada.then(() => pausa(60)).then(() => a?.abrir()).catch((e) => console.error('Anotar:', e?.message));
       });
     },
   });
+  return h;
 }
 
 // ---------- Gasto, ingreso y transferencia ----------
 
 const TITULOS = { gasto: 'Gasto', ingreso: 'Ingreso', transferencia: 'Transferencia' };
 const TITULO_NUEVO = { gasto: 'Nuevo gasto', ingreso: 'Nuevo ingreso', transferencia: 'Nueva transferencia' };
+
+// T12: cuenta, negocio y categoría que la persona usó la última vez para ese tipo (si siguen vivas).
+function porDefecto(d, tipo) {
+  const u = ultimosUsados(d.movimientos, tipo) || {};
+  const vivas = d.cuentas.filter((c) => !c.archivada);
+  const viva = (id) => !!id && vivas.some((c) => c.id === id);
+  const cuentaId = viva(u.cuentaId) ? u.cuentaId : (vivas.find((c) => c.tipo === 'efectivo') || vivas[0])?.id || '';
+  const cats = d.categorias.filter((c) => c.tipo === tipo);
+  const otros = tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso';
+  const categoriaId = cats.some((c) => c.id === u.categoriaId) ? u.categoriaId : (cats.find((c) => c.id === otros) || cats[0])?.id || null;
+  const negocioId = d.negocios.some((n) => n.id === u.negocioId) ? u.negocioId : 'neg-personal';
+  const destinoId = viva(u.cuentaDestinoId) && u.cuentaDestinoId !== cuentaId ? u.cuentaDestinoId : vivas.find((c) => c.id !== cuentaId)?.id || '';
+  return { cuentaId, categoriaId, negocioId, destinoId };
+}
+
+function validarMovimiento(form, v, esTransf) {
+  const errores = {};
+  const valor = Number.isInteger(v.valor) ? v.valor : 0;
+  if (valor < 1) errores.valor = revisarPesos(form.elements.valor.value).aviso || 'Escribe un valor mayor que cero';
+  if (!v.cuentaId) errores.cuentaId = 'Elige una cuenta';
+  if (esTransf) {
+    if (!v.cuentaDestinoId) errores.cuentaDestinoId = 'Elige la cuenta de destino';
+    else if (v.cuentaDestinoId === v.cuentaId) errores.cuentaDestinoId = 'Elige una cuenta distinta a la de origen';
+  }
+  if (!esFechaValida(v.fecha)) errores.fecha = 'Elige una fecha válida';
+  return errores;
+}
+
+async function crearMovimiento(campos) {
+  const m = await store.crear('movimientos', campos);
+  celebrar(campos.tipo === 'gasto' ? '¡Gasto registrado!' : campos.tipo === 'ingreso' ? '¡Ingreso registrado!' : '¡Transferencia hecha!');
+  return m;
+}
 
 export async function abrirMovimiento({ tipo, id = null } = {}) {
   const editado = id ? store.obtener('movimientos', id) : null;
@@ -67,21 +192,20 @@ export async function abrirMovimiento({ tipo, id = null } = {}) {
     return null;
   }
   const hoyF = hoy();
-  // Negocio sugerido: el del último movimiento del mismo tipo (si sigue vivo); si no, Personal.
-  const ultimoMov = d.movimientos.filter((m) => m.tipo === tipo).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
-  const negocioIni = editado ? editado.negocioId || 'neg-personal' : (ultimoMov && d.negocios.some((n) => n.id === ultimoMov.negocioId) ? ultimoMov.negocioId : 'neg-personal');
+  const def = porDefecto(d, tipo);
+  const negocioIni = editado ? editado.negocioId || 'neg-personal' : def.negocioId;
   const cats = d.categorias.filter((c) => c.tipo === tipo);
   const negocios = d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
-  const cuentaIni = editado?.cuentaId || (d.cuentas.find((c) => !c.archivada && c.tipo === 'efectivo') || d.cuentas.find((c) => !c.archivada)).id;
-  const destinoIni = editado?.cuentaDestinoId || (cuentas.find((c) => c.valor !== cuentaIni) || {}).valor || '';
+  const cuentaIni = editado?.cuentaId || def.cuentaId;
+  const destinoIni = editado?.cuentaDestinoId || def.destinoId;
   const esTransf = tipo === 'transferencia';
 
   return hojaForm({
     titulo: editado ? 'Editar ' + TITULOS[tipo].toLowerCase() : TITULO_NUEVO[tipo],
     contenido: html`
       <form class="pila" novalidate>
-        ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: editado?.valor || null, requerido: true })}
-        ${esTransf ? '' : (cats.length ? segmentado({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: editado?.categoriaId || (cats.find((c) => c.id === (tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso')) || cats[0]).id, opciones: cats.map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` })) }) : '')}
+        ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: editado?.valor || null, requerido: true, attrs: { autofocus: true } })}
+        ${esTransf ? '' : (cats.length ? segmentado({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: editado?.categoriaId || def.categoriaId, opciones: cats.map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` })) }) : '')}
         ${selector({ nombre: 'cuentaId', etiqueta: esTransf ? 'De la cuenta' : tipo === 'gasto' ? 'Pagado desde' : 'Entra a', valor: cuentaIni, opciones: cuentas, requerido: true })}
         ${esTransf ? selector({ nombre: 'cuentaDestinoId', etiqueta: 'A la cuenta', valor: destinoIni, opciones: cuentas, requerido: true }) : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true })}
@@ -103,24 +227,10 @@ export async function abrirMovimiento({ tipo, id = null } = {}) {
       }
     });
     alEnviar(form, async (v) => {
-      const errores = {};
       const valor = Number.isInteger(v.valor) ? v.valor : 0;
-      if (valor < 1) errores.valor = revisarPesos(form.elements.valor.value).aviso || 'Escribe un valor mayor que cero';
-      if (!v.cuentaId) errores.cuentaId = 'Elige una cuenta';
-      if (esTransf) {
-        if (!v.cuentaDestinoId) errores.cuentaDestinoId = 'Elige la cuenta de destino';
-        else if (v.cuentaDestinoId === v.cuentaId) errores.cuentaDestinoId = 'Elige una cuenta distinta a la de origen';
-      }
-      if (!esFechaValida(v.fecha)) errores.fecha = 'Elige una fecha válida';
+      const errores = validarMovimiento(form, v, esTransf);
       mostrarErrores(form, errores);
       if (Object.keys(errores).length) return;
-      if (tipo !== 'ingreso') {
-        const mismaCuenta = editado && editado.cuentaId === v.cuentaId && editado.tipo !== 'ingreso';
-        if (!(await confirmarSaldo({ cuentaId: v.cuentaId, valor, anterior: mismaCuenta ? editado.valor : 0 }))) {
-          mostrarErrores(form, { cuentaId: 'Elige otra cuenta' });
-          return;
-        }
-      }
       const campos = {
         tipo, valor, fecha: v.fecha, cuentaId: v.cuentaId,
         cuentaDestinoId: esTransf ? v.cuentaDestinoId : null,
@@ -129,12 +239,26 @@ export async function abrirMovimiento({ tipo, id = null } = {}) {
         nota: v.nota || '',
       };
       if (editado) {
+        // T25: avisa si el cambio deja alguna cuenta en negativo (también al pasar un ingreso a otra cuenta).
+        const hoy2 = store.datos();
+        const lineas = [];
+        for (const [cid, delta] of Object.entries(cambiosDeSaldo(editado, campos))) {
+          const nuevo = saldoCuenta(hoy2, cid) + delta;
+          if (delta < 0 && nuevo < 0) lineas.push(`${hoy2.cuentas.find((c) => c.id === cid)?.nombre || 'La cuenta'} quedará en ${formatoPesos(nuevo)} con este cambio.`);
+        }
+        if (lineas.length && !(await confirmar({ titulo: 'No te alcanza', mensaje: lineas.join(' '), aceptar: 'Seguir igual', cancelar: 'Revisar' }))) {
+          mostrarErrores(form, { cuentaId: 'Elige otra cuenta' });
+          return;
+        }
         await store.actualizar('movimientos', id, campos);
         toast('Cambios guardados', { tipo: 'ok' });
         cerrar(id);
       } else {
-        const m = await store.crear('movimientos', campos);
-        celebrar(tipo === 'gasto' ? '¡Gasto registrado!' : tipo === 'ingreso' ? '¡Ingreso registrado!' : '¡Transferencia hecha!');
+        if (tipo !== 'ingreso' && !(await confirmarSaldo({ cuentaId: v.cuentaId, valor }))) {
+          mostrarErrores(form, { cuentaId: 'Elige otra cuenta' });
+          return;
+        }
+        const m = await crearMovimiento(campos);
         cerrar(m.id);
       }
     });

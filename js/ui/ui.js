@@ -1,5 +1,5 @@
 // Luka$ — ayudantes de interfaz (pieza 4). Todo texto del usuario pasa por html`` (escapa).
-import { revisarPesos, formatoMiles, formatoPesos } from '../core/dinero.js';
+import { revisarPesos, formatoMiles, formatoPesos, formatearEnVivo } from '../core/dinero.js';
 
 // ---------- Seguridad ----------
 class HtmlSeguro {
@@ -187,9 +187,9 @@ export function abrirHoja({ titulo = '', contenido, alAbrir, ancho = 'normal' } 
   fondo.addEventListener('click', (e) => { if (e.target === fondo && pulsoEnFondo) cerrar(); });
   hoja.addEventListener('click', (e) => { if (e.target instanceof Element && e.target.closest('[data-cerrar]')) cerrar(); });
 
-  const foco = $('input:not([type="hidden"]), select, textarea', cuerpo);
-  // En móvil enfocar un campo abre el teclado al instante; solo se hace en pantallas anchas.
-  if (foco && window.matchMedia('(min-width: 768px)').matches) foco.focus({ preventScroll: true }); else hoja.focus({ preventScroll: true });
+  // T15: el primer campo de escribir queda listo en todos los anchos (en el celular abre el teclado).
+  const foco = $('[autofocus]', cuerpo) || $$('input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]):not([type="date"]), textarea', cuerpo).find((e) => !e.disabled && e.offsetParent !== null);
+  if (foco) foco.focus({ preventScroll: true }); else hoja.focus({ preventScroll: true });
   try { alAbrir?.(hoja, cerrar); } catch (e) { console.error('Error al abrir la hoja:', e?.message); toast('Este formulario no abrió bien. Ciérralo e intenta de nuevo', { tipo: 'error' }); }
   return { el: hoja, cerrar, cerrada };
 }
@@ -294,6 +294,7 @@ const alCambiarCampo = (ev) => {
   if (!(ev.target instanceof Element)) return;
   const form = ev.target.closest('form');
   if (form) quitarErroresDe(form); else quitarError(ev.target);
+  // T26: al ser por formulario, corregir el valor ya limpia también el aviso «Elige otra cuenta».
 };
 document.addEventListener('input', alCambiarCampo, true);
 document.addEventListener('change', alCambiarCampo, true);
@@ -312,7 +313,7 @@ export function activarCamposDinero(raiz) {
   $$('input[data-dinero]', raiz).forEach((inp) => {
     inp.setAttribute('inputmode', 'numeric');
     inp.setAttribute('autocomplete', 'off');
-    // Lo que no se entiende NO se borra: se avisa. Los puntos se ponen al salir del campo (no mientras se escribe: «1.2000» no se leería).
+    // Lo que no se entiende NO se borra: se avisa. Al escribir se ponen los puntos si el texto son puros dígitos (formatearEnVivo); lo demás («50k») se lee al salir del campo.
     const formatear = (final) => {
       const { valor, aviso } = revisarPesos(inp.value);
       if (valor !== null) {
@@ -325,6 +326,12 @@ export function activarCamposDinero(raiz) {
     };
     if (!inp.dataset.dineroActivo) {
       inp.dataset.dineroActivo = '1';
+      inp.addEventListener('input', () => {
+        const r = formatearEnVivo(inp.value, inp.selectionStart ?? inp.value.length);
+        if (!r || r.texto === inp.value) return;
+        inp.value = r.texto;
+        try { inp.setSelectionRange(r.cursor, r.cursor); } catch { /* tipo sin selección */ }
+      });
       inp.addEventListener('change', () => formatear(true));
       inp.addEventListener('focus', () => { if (inp.value !== '') setTimeout(() => { if (document.activeElement === inp) inp.select(); }, 0); });
     }
@@ -436,10 +443,10 @@ export function campoTexto({ nombre, etiqueta: et, valor = '', requerido = false
     html`<input class="campo__control" id="${id}" name="${nombre}" type="${t}" value="${valor ?? ''}" placeholder="${placeholder}"${requerido ? A({ required: true, 'aria-required': 'true' }) : ''}${A(attrs)}>` });
 }
 
-export function campoDinero({ nombre, etiqueta: et, valor, requerido = false, ayuda = '' } = {}) {
+export function campoDinero({ nombre, etiqueta: et, valor, requerido = false, ayuda = '', attrs } = {}) {
   const v = valor === null || valor === undefined || valor === '' ? '' : formatoMiles(valor);
   return campoBase({ nombre, etiqueta: et, requerido, ayuda, control: (id) =>
-    html`<div class="campo--dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" id="${id}" name="${nombre}" type="text" inputmode="numeric" autocomplete="off" data-dinero value="${v}" placeholder="0"${requerido ? A({ required: true, 'aria-required': 'true' }) : ''}></div>` });
+    html`<div class="campo--dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" id="${id}" name="${nombre}" type="text" inputmode="numeric" autocomplete="off" data-dinero value="${v}" placeholder="0"${requerido ? A({ required: true, 'aria-required': 'true' }) : ''}${A(attrs)}></div>` });
 }
 
 export function campoFecha({ nombre, etiqueta: et, valor, requerido = false, min, max } = {}) {

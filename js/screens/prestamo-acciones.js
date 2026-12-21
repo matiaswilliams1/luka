@@ -33,30 +33,59 @@ function cuentaParaCobro(d, p) {
   return (activas.find((c) => c.tipo === 'efectivo') || activas[0])?.id || null;
 }
 
-export async function pagoRapido(prestamoId) {
+// Núcleo del pago rápido, sin celebrar ni toast. Devuelve { pago } o { motivo } si no se pudo.
+async function pagarSugerido(prestamoId, { preguntar }) {
   const ctx = contexto(prestamoId);
-  if (!ctx) { toast('No encontramos ese préstamo', { tipo: 'error' }); return null; }
+  if (!ctx) return { motivo: 'No encontramos ese préstamo' };
   const { d, p, pagos, hoyF } = ctx;
   const est = estadoPrestamo(p, pagos, hoyF);
   const valor = pagoSugerido(p, est);
   const cuentaId = cuentaParaCobro(d, p);
-  if (valor < 1) { toast('Este préstamo no tiene saldo pendiente', { tipo: 'info' }); return null; }
-  if (!cuentaId) { abrirPagar(prestamoId, { valor }); return null; }
+  if (valor < 1) return { motivo: 'Este préstamo no tiene saldo pendiente' };
+  if (!cuentaId) { if (preguntar) abrirPagar(prestamoId, { valor }); return { motivo: 'Sin cuenta', silencio: true }; }
   const pago = { prestamoId, valor, fecha: hoyF, cuentaId };
   const v = validarPago({ prestamo: p, pagos, pago, hoy: hoyF });
-  if (!v.ok) { toast(Object.values(v.errores)[0] || 'No se pudo registrar el pago', { tipo: 'error' }); return null; }
+  if (!v.ok) return { motivo: Object.values(v.errores)[0] || 'No se pudo registrar el pago' };
+  const marcaNo = pagos.find((x) => x.tipo === 'nopago' && x.fecha === hoyF);
+  if (marcaNo && !preguntar) return { motivo: 'Hoy dice «No pagó»' };
   const marca = await marcaNoPago(pagos, hoyF);
-  if (marca === false) return null;
+  if (marca === false) return { motivo: 'Cancelado', silencio: true };
+  if (marca) await store.borrar('pagos', marca.id);
+  return { pago: await store.crear('pagos', crearPago(pago)), valor };
+}
+
+export async function pagoRapido(prestamoId) {
   try {
-    if (marca) await store.borrar('pagos', marca.id);
-    const creado = await store.crear('pagos', crearPago(pago));
+    const r = await pagarSugerido(prestamoId, { preguntar: true });
+    if (!r.pago) { if (!r.silencio) toast(r.motivo, { tipo: r.motivo.startsWith('Este préstamo') ? 'info' : 'error' }); return null; }
     celebrar('¡Pago registrado!');
-    toast(`Pago de ${formatoPesos(valor)} registrado`, { tipo: 'ok', duracion: 5000, accion: { texto: 'Editar', alTocar: () => abrirPagar(prestamoId, { pagoId: creado.id }) } });
-    return creado;
+    toast(`Pago de ${formatoPesos(r.valor)} registrado`, { tipo: 'ok', duracion: 5000, accion: { texto: 'Editar', alTocar: () => abrirPagar(prestamoId, { pagoId: r.pago.id }) } });
+    return r.pago;
   } catch (e) {
     toast('No se pudo registrar el pago', { tipo: 'error' });
     return null;
   }
+}
+
+/** Marcar varios: paga el sugerido de cada préstamo, uno por uno; los que no se pueden se omiten sin preguntar. */
+export async function pagarVarios(prestamoIds) {
+  const pagoIds = []; let total = 0; let omitidos = 0;
+  for (const id of prestamoIds || []) {
+    try {
+      const r = await pagarSugerido(id, { preguntar: false });
+      if (r.pago) { pagoIds.push(r.pago.id); total += r.valor; } else omitidos += 1;
+    } catch (e) { omitidos += 1; }
+  }
+  const n = pagoIds.length;
+  if (n) {
+    celebrar(`¡${n} pagos anotados!`);
+    toast(`Anotaste ${n} pago${n === 1 ? '' : 's'} · ${formatoPesos(total)}`, {
+      tipo: 'ok', duracion: 6000,
+      accion: { texto: 'Deshacer', alTocar: async () => { for (const pid of pagoIds) await store.borrar('pagos', pid); toast('Listo, se deshizo', { tipo: 'info' }); } },
+    });
+  }
+  if (omitidos) toast(`${omitidos} no se pudieron anotar: ábrelos uno por uno`, { tipo: 'info', duracion: 6000 });
+  return { n, total, pagoIds, omitidos };
 }
 
 export async function noPago(prestamoId) {
@@ -123,7 +152,10 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
           const r = vistaPreviaPago(p, otros(), { valor: v.valor, fecha: v.fecha }, hoyF);
           const partes = [];
           if (r.moraCubierta > 0) partes.push(`Paga ${formatoPesos(r.moraCubierta)} de mora`);
-          partes.push(r.cuotasCubiertas === 1 ? 'Cubre 1 cuota' : `Cubre ${r.cuotasCubiertas} cuotas`);
+          const falta = r.saldoDespues > 0 ? estadoPrestamo(p, [...otros(), { prestamoId, tipo: 'pago', fecha: v.fecha, valor: v.valor, createdAt: '9999' }], hoyF) : null;
+          const sig = falta?.cuotas.find((c) => c.faltante > 0);
+          partes.push(r.cuotasCubiertas === 0 && sig ? `Abona a la cuota ${sig.n} · faltan ${formatoPesos(sig.faltante)}`
+            : r.cuotasCubiertas === 1 ? 'Cubre 1 cuota' : `Cubre ${r.cuotasCubiertas} cuotas`);
           partes.push(r.saldoDespues > 0 ? `Queda debiendo ${formatoPesos(r.saldoDespues)}` : 'Queda pagado por completo');
           texto = partes.join(' · ');
         } catch (e) { texto = ''; }
@@ -142,7 +174,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
       if (await confirmar({ titulo: 'Borrar pago', mensaje: `¿Borrar este pago de ${formatoPesos(editado.valor)}? Ese dinero se quita de la cuenta donde entró.`, aceptar: 'Borrar', peligro: true })) {
         await store.borrar('pagos', pagoId);
-        toast('Pago eliminado', { tipo: 'info' });
+        toast('Pago borrado', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: () => store.actualizar('pagos', pagoId, { deleted: false }) } });
         cerrar(null);
       }
     });
@@ -195,6 +227,7 @@ export async function abrirDescuento(prestamoId, { pagoId = null } = {}) {
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
       if (await confirmar({ titulo: 'Borrar descuento', mensaje: '¿Borrar este descuento? El saldo del cliente vuelve a subir.', aceptar: 'Borrar', peligro: true })) {
         await store.borrar('pagos', pagoId);
+        toast('Descuento borrado', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: () => store.actualizar('pagos', pagoId, { deleted: false }) } });
         cerrar(null);
       }
     });

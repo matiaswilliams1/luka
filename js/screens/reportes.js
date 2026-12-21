@@ -63,7 +63,7 @@ function pintarReportes(cont) {
     .filter((f) => !filtro.negocioId || f.negocioId === filtro.negocioId);
   const flujosPer = flujosTodos.filter((f) => f.fecha >= per.desde);
   const bal = balance({ flujos: flujosPer, transacciones: enPeriodo });
-  const gP = bal.gastosPor, eP = bal.entroPor, oM = bal.otros;
+  const sP = bal.salioPor, eP = bal.entroPor;
   const nombreNegocio = new Map(negocios.map((n) => [n.id, n.nombre]));
 
   const filasNeg = porNegocio(filtrar(todas, { desde: per.desde, hasta: per.hasta }).filter((t) => t.origen !== 'comprasTarjeta'))
@@ -101,27 +101,23 @@ function pintarReportes(cont) {
       <section class="tarjeta di-totales" aria-label="Totales de ${per.etiqueta}">
         <div class="seccion-titulo">${per.etiqueta}</div>
         <div class="rejilla-2">
-          <div><div class="texto-2">Entró ${ayuda('entro')}</div>${cifra(bal.entro, { tam: 'm' })}</div>
-          <div><div class="texto-2">Salió ${ayuda('salio')}</div>${cifra(bal.salio, { tam: 'm' })}</div>
+          <div><div class="texto-2">Entró ${ayuda('entro')}</div>${cifra(bal.entroTodo, { tam: 'm' })}</div>
+          <div><div class="texto-2">Salió ${ayuda('salio')}</div>${cifra(bal.salioTodo, { tam: 'm' })}</div>
         </div>
-        <div class="di-neto"><span class="texto-2">Te quedó ${ayuda('te-quedo')}</span>${cifra(bal.quedo, { tam: 'l', signo: true })}</div>
+        <div class="di-neto"><span class="texto-2">${bal.cambio > 0 ? 'Tus cuentas subieron' : bal.cambio < 0 ? 'Tus cuentas bajaron' : 'Tus cuentas quedaron igual'} ${ayuda('cuentas-cambio')}</span>${bal.cambio === 0 ? '' : cifra(bal.cambio, { tam: 'l', signo: true })}</div>
       </section>
 
-      ${bal.entro > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">De dónde entró</h3>
-        ${lineas([...ingresosCat, ['Cobros de préstamos y ventas a crédito', eP.cobros], ['Ventas de contado', eP.ventas], ['Servicios cobrados', eP.servicios], ['Comisiones', eP.comisiones], ['Otros', eP.otros]])}
+      ${bal.entroTodo > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">De dónde entró</h3>
+        ${lineas([...ingresosCat, ['Cobros de préstamos y ventas a crédito', eP.cobros], ['Ventas de contado', eP.ventas], ['Servicios cobrados', eP.servicios], ['Comisiones', eP.comisiones], ['Otros', eP.otros], ['Te prestaron', eP.teprestaron]])}
       </section>` : ''}
 
-      ${bal.salio > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">En qué se fue</h3>
-        ${lineas([['Gastos', gP.gastos], ['Intereses de deudas (reparto aproximado)', gP.interesesDeudas], ['Intereses y cuota de manejo de tarjetas', gP.cargosTarjeta]])}
+      ${bal.salioTodo > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">En qué se fue</h3>
+        ${lineas([['Gastos', sP.gastos], ['Mercancía para vender', sP.mercancia], ['Plata que prestaste', sP.prestaste], ['Pagos de deudas', sP.deudas], ['Pagos de tarjeta', sP.tarjetas], ['Otros', sP.otros]])}
       </section>` : ''}
 
       ${bal.comprasTarjeta > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">Compras con tarjeta (se pagan después) ${ayuda('compras-tarjeta')}</h3>
         <div class="di-linea"><span class="texto-2">Total del periodo</span><strong>${formatoPesos(bal.comprasTarjeta)}</strong></div>
         <p class="texto-3 di-nota">Todavía no salen de tus cuentas: salen cuando pagas la tarjeta.</p>
-      </section>` : ''}
-
-      ${Object.values(oM).some((v) => v > 0) ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">Otros movimientos de plata ${ayuda('otros-movimientos')}</h3>
-        ${lineas([['Prestaste', oM.prestaste], ['Abonaste a deudas', oM.abonosDeudas], ['Pagaste tarjetas', oM.pagosTarjeta], ['Compraste mercancía', oM.mercancia], ['Te prestaron', oM.teprestaron]])}
       </section>` : ''}
 
       ${avisos.length ? html`<section class="pila pila--chica" aria-label="Alertas">
@@ -140,7 +136,7 @@ function pintarReportes(cont) {
       </section>
 
       <section class="tarjeta">
-        <h3 class="tarjeta__titulo">Tus negocios: lo ganado ${ayuda('ganado-negocios')}</h3>
+        <h3 class="tarjeta__titulo">Ganancia de tus negocios: lo ganado ${ayuda('ganado-negocios')}</h3>
         ${barrasHorizontales(filasNeg)}
         <p class="texto-3 di-nota">Cuenta lo que vendiste o cobraste por servicios aunque no te hayan pagado todavía. Lo que de verdad llegó a tus cuentas está arriba, en «Entró».</p>
       </section>
