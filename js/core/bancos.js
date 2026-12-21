@@ -47,6 +47,10 @@ const LOGOS = {
   'Bancoomeva': 'bancoomeva', 'Banco Finandina': 'banco-finandina', 'Banco Coopcentral': 'banco-coopcentral',
   'Banco W': 'banco-w', 'Banco Santander': 'banco-santander', 'Mibanco': 'mibanco', 'Coltefinanciera': 'coltefinanciera',
   'Lulo Bank': 'lulo-bank', 'Nu': 'nu', 'Pibank': 'pibank', 'Nequi': 'nequi', 'Movii': 'movii', 'RappiPay': 'rappipay', 'Ualá': 'uala',
+  // De la app oficial de cada uno en Google Play.
+  'Banco Serfinanza': 'banco-serfinanza', 'Banco de Occidente': 'banco-de-occidente', 'Banco Agrario': 'banco-agrario',
+  'Bancamía': 'bancamia', 'Banco Mundo Mujer': 'banco-mundo-mujer', 'Banco Unión': 'banco-union', 'Ban100': 'ban100',
+  'Daviplata': 'daviplata', 'Banco Caja Social': 'banco-caja-social', 'Dale!': 'dale',
 };
 for (const b of BANCOS) if (LOGOS[b.nombre]) b.logo = `./icons/bancos/${LOGOS[b.nombre]}.png`;
 
