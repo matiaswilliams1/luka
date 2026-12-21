@@ -1,6 +1,13 @@
 // Todo lo que debe un cliente: préstamos, ventas a crédito y servicios por cobrar. Puro, sin pantalla.
 import { estadoPrestamo } from './prestamos.js';
 
+const TITULOS = ['don', 'doña', 'dona', 'dr', 'dra', 'sr', 'sra', 'señor', 'señora', 'senor', 'senora'];
+/** Palabra para saludar: «Doña Rosa» si empieza por un tratamiento, si no la primera palabra. */
+export function nombreSaludo(nombre) {
+  const [a = '', b] = String(nombre || '').trim().split(/\s+/);
+  return b && TITULOS.includes(a.replace(/\.$/, '').toLowerCase()) ? `${a} ${b}` : a;
+}
+
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
 const suma = (l, k) => l.reduce((s, x) => s + x[k], 0);
 

@@ -1,12 +1,12 @@
 // Acciones sobre un préstamo: pagar, pago rápido, no pagó, descuento, pérdida.
 import * as store from '../data/store.js';
 import {
-  html, $, toast, confirmar, celebrar, mostrarErrores, boton, campoDinero, campoFecha, campoArea, selector,
+  html, $, toast, confirmar, celebrar, mostrarErrores, boton, campoDinero, campoFecha, campoArea, selector, etiqueta, errorCampo,
 } from '../ui/ui.js';
-import { formatoPesos, leerPesos } from '../core/dinero.js';
+import { formatoPesos, leerPesos, revisarPesos } from '../core/dinero.js';
 import { esFechaValida, hoy } from '../core/fechas.js';
 import {
-  estadoPrestamo, pagoSugerido, validarPago, vistaPreviaPago, marcarPerdida,
+  estadoPrestamo, pagoSugerido, cuotasQueDebe, validarPago, vistaPreviaPago, marcarPerdida,
   crearPago, crearNoPago, crearDescuento,
 } from '../core/prestamos.js';
 import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
@@ -95,6 +95,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
     contenido: html`
       <form class="pila" novalidate>
         <p class="texto-2">${cliente?.nombre || 'Cliente'} · Saldo ${formatoPesos(est.saldo)}</p>
+        ${est.cuotasVencidas > 0 ? (() => { const n = cuotasQueDebe(est); return html`<p class="hilera">${etiqueta(`Debe ${n} cuota${n === 1 ? '' : 's'}`, 'peligro')}<span class="texto-2">Atrasado ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}</span></p>`; })() : ''}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor recibido', valor: valorIni || null, requerido: true })}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado ? editado.fecha : (fecha || hoyF), requerido: true, min: p.fechaInicio, max: hoyF })}
         ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: editado?.cuentaId || cuentaParaCobro(d, p) || '', opciones: opcionesCuentas(d), requerido: true })}
@@ -109,6 +110,14 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
     const pintarVista = () => {
       const v = leer();
       let texto = '';
+      const saldo = estadoPrestamo(p, otros(), hoyF).saldo;
+      const campo = form.elements.valor;
+      if (v.valor > saldo) {
+        vista.textContent = '';
+        errorCampo(campo, `El pago supera el saldo de ${formatoPesos(saldo)}`);
+        return;
+      }
+      if (revisarPesos(campo.value).valor !== null) errorCampo(campo, null); // si no se entendió, deja el aviso que puso el campo
       if (v.valor >= 1 && esFechaValida(v.fecha)) {
         try {
           const r = vistaPreviaPago(p, otros(), { valor: v.valor, fecha: v.fecha }, hoyF);

@@ -59,8 +59,23 @@ function tarjetaPatrimonio(p) {
     </section>`;
 }
 
+// Dos cifras claras arriba: plata en cuentas (sin tarjetas) y lo que te deben en total.
+const POR_COBRAR = ['prestamos', 'ventas-credito', 'servicios', 'comisiones'];
+function tarjetaTuPlata(p, activos) {
+  const disponible = p.tienes.lineas.find((l) => l.id === 'cuentas')?.valor || 0;
+  const teDeben = p.tienes.lineas.filter((l) => POR_COBRAR.includes(l.id)).reduce((s, l) => s + (l.valor || 0), 0);
+  const mostrarDeben = teDeben > 0 || ['prestamos', 'compraventa', 'servicios', 'comisiones'].some((m) => activos.has(m));
+  return html`
+    <section class="tarjeta" aria-label="Tu plata hoy">
+      <div class="rejilla-2">
+        <div><div class="texto-2">Disponible hoy ${ayuda('disponible-hoy')}</div>${cifra(disponible, { tam: 'l' })}</div>
+        ${mostrarDeben ? html`<div><div class="texto-2">Te deben en total ${ayuda('te-deben')}</div>${cifra(teDeben, { tam: 'l' })}</div>` : ''}
+      </div>
+    </section>`;
+}
+
 function itemHoy(it, h) {
-  const etiq = it.vencido ? etiqueta(`Atrasado · ${dias(Math.max(1, diasEntre(it.fecha, h)))}`, 'peligro') : etiqueta('Hoy', 'luka');
+  const etiq = it.vencido ? etiqueta(`Atrasado · ${dias(Math.max(1, it.diasAtraso || diasEntre(it.fecha, h)))}`, 'peligro') : etiqueta('Hoy', 'luka');
   const cabeza = html`
     <span class="n-item__emoji" aria-hidden="true">${it.tipo === 'cobro' ? '💰' : '💸'}</span>
     <div class="fila__cuerpo">
@@ -196,6 +211,7 @@ registrarPantalla('inicio', {
 
       // Secciones del núcleo (orden 10, 20, 30) mezcladas con los bloques de los módulos por su `orden`.
       const secciones = [
+        { orden: 5, html: () => tarjetaTuPlata(patrimonio, activos) },
         { orden: 10, html: () => tarjetaPatrimonio(patrimonio) },
         { orden: 20, html: () => seccionHoy(hoyItems, h) },
         { orden: 30, html: () => seccionProximos(proximos, h) },

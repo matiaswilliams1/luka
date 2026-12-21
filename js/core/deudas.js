@@ -1,5 +1,5 @@
 // Mis deudas (lo que YO debo). Módulo puro: reutiliza el motor de préstamos (una deuda es un préstamo al revés).
-import { sumarDias, sumarMeses, esFechaValida, formatoRelativo } from './fechas.js';
+import { sumarDias, sumarMeses, esFechaValida, formatoRelativo, diasEntre } from './fechas.js';
 import { formatoPesos, formatoPorcentaje } from './dinero.js';
 import { estadoPrestamo, FRECUENCIAS } from './prestamos.js';
 import { tasaReal } from './tasa.js';
@@ -96,6 +96,21 @@ export function estadoDeuda(d, pagosDeuda, hoy) {
   };
 }
 
+// Lo que se debe hoy = valor presente de lo que falta (capital), sin intereses que aún no se causan. Se calcula: los datos guardados no cambian.
+export function capitalPendienteDeuda(d, pagosDeuda, hoy, est = estadoDeuda(d, pagosDeuda, hoy)) {
+  if (!(est.saldo > 0)) return 0;
+  if (d.tasaMensual === 0) return est.saldo;
+  let r = tasaRealDeuda(d)?.diaria ?? null;
+  if (r === null && d.tasaMensual > 0) r = Math.pow(1 + d.tasaMensual / 100, 12 / 365) - 1;
+  if (r === null) return est.saldo;
+  // Los abonos extra son capital directo: se calcula el valor de hoy solo con los pagos de cuota y cada abono se resta con su valor de hoy.
+  const abonos = vivos(pagosDeuda).filter((x) => x.deudaId === d.id && x.tipo === 'abono' && x.fecha <= hoy);
+  const sinAbonos = abonos.length ? estadoDeuda(d, pagosDeuda.filter((x) => x.tipo !== 'abono'), hoy) : est;
+  const vp = sinAbonos.cuotas.reduce((s, c) => (c.faltante > 0 ? s + c.faltante * Math.pow(1 + r, -Math.max(0, diasEntre(hoy, c.fecha))) : s), 0)
+    - abonos.reduce((s, x) => s + x.valor * Math.pow(1 + r, Math.max(0, diasEntre(x.fecha, hoy))), 0);
+  return Math.min(est.saldo, Math.max(0, Math.round(vp)));
+}
+
 export function tasaRealDeuda(d) {
   if (d.recibido > 0) return tasaReal(comoPrestamo(d));
   if (d.saldoCapital > 0) return tasaReal({ ...comoPrestamo(d), entregado: d.saldoCapital });
@@ -111,7 +126,7 @@ export function validarPagoDeuda({ deuda, pagos, pago, hoy }) {
   if (!e.valor) {
     const otros = vivos(pagos).filter((x) => !(pago.id && x.id === pago.id));
     const saldo = estadoDeuda(deuda, otros, hoy).saldo;
-    if (pago.valor > saldo) e.valor = `El pago supera el saldo de ${formatoPesos(saldo)}`;
+    if (pago.valor > saldo) e.valor = `El pago supera lo que falta por pagar en cuotas (${formatoPesos(saldo)})`;
   }
   return { ok: Object.keys(e).length === 0, errores: e };
 }
@@ -136,6 +151,7 @@ export function capitalDeuda(d) {
   return null;
 }
 
+// Reparto lineal y aproximado: el interés va repartido en partes iguales entre todas las cuotas (no es el interés causado día a día que usa «Lo que debes hoy»).
 export function interesDePago(d, valor) {
   const total = d.totalPagar ?? (d.valorCuota * d.numCuotas);
   const capital = capitalDeuda(d);
@@ -241,7 +257,7 @@ export function fechasDeudas(datos, { desde = null, hasta, hoy }) {
 
 export function aportePatrimonio(datos, hoy) {
   const pagos = datos.pagosDeuda || [];
-  const valor = activas(datos).reduce((s, d) => s + estadoDeuda(d, pagos, hoy).saldo, 0);
+  const valor = activas(datos).reduce((s, d) => s + capitalPendienteDeuda(d, pagos, hoy), 0);
   return { tienes: [], debes: [{ id: 'deudas', emoji: '🧾', texto: 'Mis deudas', valor, ayuda: 'deuda-saldo', ruta: 'deudas' }] };
 }
 

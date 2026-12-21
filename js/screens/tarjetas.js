@@ -3,14 +3,14 @@
 import * as store from '../data/store.js';
 import {
   html, $, toast, confirmar, celebrar, mostrarErrores, boton, cifra, fila, etiqueta, listaVacia,
-  campoTexto, campoDinero, campoFecha, campoArea, selector, segmentado,
+  campoTexto, campoDinero, campoFecha, campoArea, selector, segmentado, errorCampo,
 } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { ayuda } from '../ui/ayuda.js';
-import { formatoPesos, formatoMiles, formatoPorcentaje } from '../core/dinero.js';
+import { formatoPesos, formatoMiles, formatoPorcentaje, revisarPesos } from '../core/dinero.js';
 import { hoy, formatoFecha, formatoCorto, diasEntre, esFechaValida } from '../core/fechas.js';
 import {
-  estadoTarjeta, validarTarjeta, validarCompraTarjeta, validarPagoTarjeta,
+  estadoTarjeta, anteriorSinPagar, validarTarjeta, validarCompraTarjeta, validarPagoTarjeta,
 } from '../core/tarjetas.js';
 import { confirmarSaldo } from '../ui/saldo.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
@@ -71,6 +71,7 @@ function bloqueExtracto(t, e, h) {
     </div>
     <div class="hilera hilera--entre"><span class="texto-2">Fecha límite ${ayuda('fecha-limite')} · ${formatoFecha(u.fechaLimite)}</span>${etiqueta(texto, tono)}</div>
     ${u.intereses + u.manejo > 0 ? html`<div class="texto-2 dt-pequeno">Incluye ${formatoPesos(u.intereses)} de intereses ${ayuda('interes-tarjeta')} y ${formatoPesos(u.manejo)} de manejo ${ayuda('cuota-manejo')}.</div>` : ''}
+    ${anteriorSinPagar(u, e) > 0 ? html`<div class="texto-2 dt-pequeno">El mínimo incluye ${formatoPesos(anteriorSinPagar(u, e))} de extractos anteriores sin pagar.</div>` : ''}
     ${u.estimado ? html`<div class="banner banner--info">${NOTA_ESTIMADO} ${ayuda('estimado-extracto')}</div>` : ''}
     <div class="hilera hilera--envolver">
       ${boton(u.estimado ? 'Ajustar al extracto' : 'Cambiar ajuste', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'ajustar' } })}
@@ -333,8 +334,19 @@ export async function abrirPagarTarjeta(tarjetaId = null, { pagoId = null } = {}
     };
     const mostrarResumen = () => {
       const a = estadoActual();
-      resumen.textContent = a ? `Debes ${formatoPesos(a.e.saldo)} · mínimo pendiente ${formatoPesos(a.e.pendienteMinimo)}` : '';
+      const va = a ? anteriorSinPagar(a.e.ultimo, a.e) : 0;
+      resumen.textContent = a ? `Debes ${formatoPesos(a.e.saldo)} · mínimo pendiente ${formatoPesos(a.e.pendienteMinimo)}`
+        + (va > 0 && a.e.pendienteMinimo > 0 ? ` (incluye ${formatoPesos(va)} de extractos anteriores sin pagar)` : '') : '';
     };
+    const revisar = () => {
+      const a = estadoActual();
+      const v = revisarPesos(campoValor.value).valor;
+      if (v === null) { mostrarResumen(); return; } // valor no entendido: queda el aviso del campo
+      errorCampo(campoValor, a && v > a.e.saldo ? `El pago supera el saldo de ${formatoPesos(a.e.saldo)}` : null);
+      mostrarResumen();
+    };
+    form.addEventListener('input', revisar);
+    form.addEventListener('change', revisar);
     form.elements.tarjetaId.addEventListener('change', llenar);
     $('[data-modos]', form)?.addEventListener('change', llenar);
     mostrarResumen();

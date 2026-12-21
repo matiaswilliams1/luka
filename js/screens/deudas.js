@@ -1,7 +1,7 @@
 // Mis deudas (lo que yo debo): rutas «deudas» (incluye tarjetas y estrategia) y «deuda».
 import * as store from '../data/store.js';
 import {
-  html, $, toast, confirmar, celebrar, mostrarErrores, boton, cifra, fila, etiqueta, listaVacia,
+  html, $, toast, confirmar, celebrar, mostrarErrores, errorCampo, boton, cifra, fila, etiqueta, listaVacia,
   campoTexto, campoDinero, campoFecha, campoArea, selector, segmentado,
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
@@ -12,7 +12,7 @@ import { hoy, formatoFecha, formatoCorto, formatoRelativo } from '../core/fechas
 import { FRECUENCIAS } from '../core/prestamos.js';
 import {
   cuotaPorTasa, normalizarDeuda, validarDeuda, estadoDeuda, tasaRealDeuda, validarPagoDeuda,
-  pagoSugeridoDeuda, ordenPago, capitalDeuda, gastoFijoParecido,
+  pagoSugeridoDeuda, ordenPago, capitalDeuda, gastoFijoParecido, capitalPendienteDeuda,
 } from '../core/deudas.js';
 import { confirmarSaldo } from '../ui/saldo.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
@@ -41,15 +41,15 @@ async function renderDeudas(cont) {
   const act = activos(d);
   const verDeudas = act.has('deudas') || (d.deudas || []).length > 0;
   const verTarjetas = act.has('tarjetas') || (d.tarjetas || []).length > 0;
-  const deudas = (d.deudas || []).filter((x) => x.estado !== 'cerrada').map((x) => ({ x, e: estadoDeuda(x, d.pagosDeuda, h) }));
+  const deudas = (d.deudas || []).filter((x) => x.estado !== 'cerrada').map((x) => { const e = estadoDeuda(x, d.pagosDeuda, h); return { x, e, cap: capitalPendienteDeuda(x, d.pagosDeuda, h, e) }; });
   const cerradas = (d.deudas || []).filter((x) => x.estado === 'cerrada');
   const tarjetas = (d.tarjetas || []).filter((t) => !t.archivada).map((t) => ({ t, e: estadoTarjetaDe(d, t, h) }));
 
-  const totalDeudas = deudas.reduce((s, y) => s + y.e.saldo, 0);
+  const totalDeudas = deudas.reduce((s, y) => s + y.cap, 0);
   const totalTarjetas = tarjetas.reduce((s, y) => s + y.e.saldo, 0);
 
   const candidatos = [
-    ...deudas.map(({ x, e }) => ({ id: x.id, tipo: 'deuda', nombre: x.acreedor, saldo: e.saldo, tasaMensual: tasaRealDeuda(x)?.mensual ?? (x.tasaMensual != null ? x.tasaMensual / 100 : null) })),
+    ...deudas.map(({ x, cap }) => ({ id: x.id, tipo: 'deuda', nombre: x.acreedor, saldo: cap, tasaMensual: tasaRealDeuda(x)?.mensual ?? (x.tasaMensual != null ? x.tasaMensual / 100 : null) })),
     ...tarjetas.map(({ t, e }) => ({ id: t.id, tipo: 'tarjeta', nombre: t.nombre, saldo: e.saldo, tasaMensual: t.tasaMensual != null ? t.tasaMensual / 100 : null })),
   ];
   const orden = ordenPago(candidatos, estrategia);
@@ -64,10 +64,10 @@ async function renderDeudas(cont) {
 
       ${verDeudas ? html`<section class="pila pila--chica">
         <div class="hilera hilera--entre"><h2 class="seccion-titulo">Mis deudas ${ayuda('deuda-saldo')}</h2>${boton('Nueva deuda', { chico: true, attrs: { 'data-accion': 'nueva-deuda' } })}</div>
-        ${deudas.length ? html`<div class="lista">${deudas.map(({ x, e }) => fila({
+        ${deudas.length ? html`<div class="lista">${deudas.map(({ x, e, cap }) => fila({
           titulo: x.acreedor,
           subtitulo: e.estado === 'pagada' ? 'Pagada por completo' : e.proximaCuota ? `Próxima cuota ${formatoRelativo(e.proximaCuota.fecha, h)} · ${formatoPesos(e.proximaCuota.faltante)}` : `${e.cuotasPendientes} cuotas pendientes`,
-          derecha: html`<span class="dt-der">${formatoPesos(e.saldo)}${etiqueta(textoEstado[e.estado], tonoEstado[e.estado])}</span>`,
+          derecha: html`<span class="dt-der">${formatoPesos(cap)}${etiqueta(textoEstado[e.estado], tonoEstado[e.estado])}</span>`,
           avatar: x.tipoAcreedor === 'persona' ? '🧑' : '🏦', ruta: `deuda?id=${x.id}`,
         }))}</div>` : listaVacia({ icono: '🧾', titulo: 'No tienes deudas anotadas', texto: 'Anota un préstamo del banco o de una persona para ver cuánto falta y cuándo pagar.' })}
         ${cerradas.length ? html`<details class="detalles"><summary>Cerradas a mano (${cerradas.length})</summary><div class="lista">${cerradas.map((x) => fila({ titulo: x.acreedor, subtitulo: x.fechaEstado ? `Cerrada el ${formatoFecha(x.fechaEstado)}` : 'Cerrada', avatar: '🗂️', ruta: `deuda?id=${x.id}` }))}</div></details>` : ''}
@@ -120,6 +120,7 @@ async function renderDeuda(cont, { id }) {
   const e = estadoDeuda(x, pagos, h);
   const t = tasaRealDeuda(x);
   const capital = capitalDeuda(x);
+  const debeHoy = capitalPendienteDeuda(x, pagos, h, e);
   const avance = x.totalPagar > 0 ? Math.min(100, Math.round((e.pagado / x.totalPagar) * 100)) : 0;
   const cuentas = new Map(d.cuentas.map((c) => [c.id, c.nombre]));
 
@@ -127,8 +128,9 @@ async function renderDeuda(cont, { id }) {
     <div class="pila pila--grande">
       <div class="tarjeta pila">
         <div class="hilera hilera--entre"><h2 class="dt-titulo">${x.acreedor}</h2>${etiqueta(textoEstado[e.estado], tonoEstado[e.estado])}</div>
-        <div class="texto-2">Saldo que debes ${ayuda('deuda-saldo')}</div>
-        ${cifra(e.saldo, { tam: 'xl' })}
+        <div class="texto-2">Lo que debes hoy ${ayuda('deuda-saldo')}</div>
+        ${cifra(debeHoy, { tam: 'xl' })}
+        ${e.saldo > debeHoy ? html`<div class="texto-2 dt-pequeno">Si pagas todas las cuotas que faltan: ${formatoPesos(e.saldo)} (incluye ${formatoPesos(e.saldo - debeHoy)} de intereses que aún no se causan).</div>` : ''}
         <div class="dt-cupo" role="img" aria-label="Llevas pagado el ${avance} %"><span class="dt-cupo__uso dt-cupo__uso--bien" style="width:${avance}%"></span></div>
         <div class="texto-2 dt-pequeno">Llevas pagado ${formatoPesos(e.pagado)} de ${formatoPesos(x.totalPagar)} (${avance} %).</div>
         ${e.vencido > 0 ? html`<div class="banner banner--alerta">Tienes ${formatoPesos(e.vencido)} atrasados desde hace ${e.diasAtraso} día${e.diasAtraso === 1 ? '' : 's'}.</div>` : ''}
@@ -244,6 +246,7 @@ export function abrirFormDeuda({ id = null } = {}) {
     const form = $('form', el);
     const vista = $('[data-vista]', form);
     const f = (n) => form.elements.namedItem(n);
+    const nodo = (n) => { const e = f(n); return e instanceof RadioNodeList ? e[0] : e; }; // los grupos de radio devuelven una lista sin closest()
     const num = (n) => { const v = f(n).value; return v === '' ? null : Number(v); };
     const dinero = (n) => revisarPesos(f(n).value).valor ?? 0;
     const poner = (n, v) => { f(n).value = v === null || v === undefined || Number.isNaN(v) ? '' : (f(n).hasAttribute('data-dinero') ? formatoMiles(v) : String(v)); };
@@ -257,8 +260,8 @@ export function abrirFormDeuda({ id = null } = {}) {
       f('totalPagar').readOnly = modo !== 'total';
       f('tasaMensual').disabled = form.elements.sinInteres.checked;
     };
-    const etiquetar = (n, t) => { const l = f(n).closest('.campo')?.querySelector('label'); if (l) l.textContent = t; };
-    const ocultar = (n, v) => { const c = f(n).closest('.campo'); if (c) c.hidden = v; };
+    const etiquetar = (n, t) => { const l = nodo(n)?.closest('.campo')?.querySelector('label'); if (l) l.textContent = t; };
+    const ocultar = (n, v) => { const c = nodo(n)?.closest('.campo'); if (c) c.hidden = v; };
     const aplicarOrigen = () => {
       const ex = existia();
       for (const n of ['recibido', 'cuentaId', 'modo', 'totalPagar', 'fechaInicio']) ocultar(n, ex);
@@ -340,7 +343,7 @@ export function abrirFormDeuda({ id = null } = {}) {
       mostrarErrores(form, {});
       const errores = { ...r.errores };
       for (const n of ['valorCuota', 'recibido', 'saldoCapital', 'totalPagar']) {
-        const c = f(n), q = c && !c.closest('.campo')?.hidden ? revisarPesos(c.value) : null;
+        const c = f(n), q = c && !nodo(n)?.closest('.campo')?.hidden ? revisarPesos(c.value) : null;
         if (q && q.valor === null && q.aviso) errores[n] = q.aviso; // no se guarda un valor mal leído
       }
       if (campos.yaExistia && campos.saldoCapital > campos.totalPagar) errores.saldoCapital = `Lo que debes hoy no puede ser mayor que las cuotas que faltan (${formatoPesos(campos.totalPagar)})`;
@@ -401,8 +404,13 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
       const otros = sinPago().filter((p) => p.deudaId === y.id);
       const antes = estadoDeuda(y, otros, h).saldo;
       const v = valorActual();
-      const despues = v > 0 ? estadoDeuda(y, [...otros, { id: 'previa', deudaId: y.id, tipo: form.elements.tipo.value, valor: Math.min(v, antes), fecha: form.elements.fecha.value || h, createdAt: '9999', deleted: false }], h).saldo : antes;
-      vista.textContent = v > 0 ? (despues > 0 ? `Quedarás debiendo ${formatoPesos(despues)}` : 'Con esto la deuda queda pagada') : `Saldo actual ${formatoPesos(antes)}`;
+      if (v > antes) { vista.textContent = ''; errorCampo(form.elements.valor, `El pago supera lo que falta por pagar en cuotas (${formatoPesos(antes)})`); return; }
+      if (revisarPesos(form.elements.valor.value).valor !== null) errorCampo(form.elements.valor, null);
+      const conPago = v > 0 ? [...otros, { id: 'previa', deudaId: y.id, tipo: form.elements.tipo.value, valor: v, fecha: form.elements.fecha.value || h, createdAt: '9999', deleted: false }] : otros;
+      const despues = estadoDeuda(y, conPago, h);
+      const debeHoy = capitalPendienteDeuda(y, conPago, h, despues);
+      const faltan = `Te faltan ${formatoPesos(despues.saldo)} en cuotas (con intereses)`;
+      vista.textContent = v > 0 ? (despues.saldo > 0 ? `Quedarás debiendo hoy ${formatoPesos(debeHoy)} · ${faltan}` : 'Con esto la deuda queda pagada') : `Debes hoy ${formatoPesos(debeHoy)} · ${faltan}`;
     };
     const alCambiarDeudaOTipo = () => {
       if (editado) { pintarVista(); return; }

@@ -64,7 +64,7 @@ export function porMes(trans, desde, hasta) {
 // Entró = plata que llegó a tus cuentas. Salió = lo gastado con plata de tus cuentas + intereses de deudas
 // + intereses y cuota de manejo de tarjetas. Te quedó = Entró − Salió.
 // Lo que no es gasto ni ingreso (prestar, abonar capital de deudas, pagar la tarjeta, comprar mercancía,
-// que te presten) va en «otros». Las compras con tarjeta van aparte y sí cuentan en las categorías.
+// que te presten) va en «otros». Las compras con tarjeta van aparte (comprasTarjeta): no cuentan en Salió, ni en las categorías, ni en los negocios.
 // flujos = capital.flujosCaja; transacciones = registro.transacciones del mismo periodo.
 export function balance({ flujos = [], transacciones = [] } = {}) {
   const entroPor = { ingresos: 0, cobros: 0, ventas: 0, servicios: 0, comisiones: 0, otros: 0 };
@@ -83,6 +83,7 @@ export function balance({ flujos = [], transacciones = [] } = {}) {
   const gastosPor = { gastos: 0, interesesDeudas: 0, cargosTarjeta: 0 };
   let comprasTarjeta = 0, gananciaNegocios = 0, intereses = 0;
   const cat = { gasto: new Map(), ingreso: new Map() };
+  const ingMov = new Map();
   for (const t of transacciones) {
     if (!t) continue;
     if (t.tipo === 'gasto') {
@@ -91,9 +92,11 @@ export function balance({ flujos = [], transacciones = [] } = {}) {
       else if (t.origen === 'tarjetas') gastosPor.cargosTarjeta += t.valor;
       else if (t.origen === 'comprasTarjeta') comprasTarjeta += t.valor;
     }
+    if (t.origen === 'comprasTarjeta') continue; // aún no salió plata: va aparte, no en categorías ni en negocios
     if (t.tipo !== 'gasto' && t.tipo !== 'ingreso') continue;
     const id = t.categoriaId || (t.tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso');
     cat[t.tipo].set(id, (cat[t.tipo].get(id) || 0) + t.valor);
+    if (t.tipo === 'ingreso' && t.origen === 'movimientos') ingMov.set(id, (ingMov.get(id) || 0) + t.valor);
     if (t.negocioId !== 'neg-personal') gananciaNegocios += t.tipo === 'ingreso' ? t.valor : -t.valor;
     if (t.tipo === 'ingreso' && t.categoriaId === 'cat-intereses') intereses += t.valor;
   }
@@ -102,7 +105,7 @@ export function balance({ flujos = [], transacciones = [] } = {}) {
   otros.pagosTarjeta = Math.max(0, otros.pagosTarjeta - gastosPor.cargosTarjeta);
   const salio = gastosPor.gastos + gastosPor.interesesDeudas + gastosPor.cargosTarjeta;
   const lista = (m) => [...m].map(([categoriaId, valor]) => ({ categoriaId, valor })).sort((a, b) => b.valor - a.valor);
-  return { entro, salio, quedo: entro - salio, entroPor, gastosPor, comprasTarjeta, otros,
+  return { entro, salio, quedo: entro - salio, entroPor, gastosPor, comprasTarjeta, otros, ingresosPorCategoria: lista(ingMov),
     porCategoria: { gasto: lista(cat.gasto), ingreso: lista(cat.ingreso) }, gananciaNegocios, intereses };
 }
 

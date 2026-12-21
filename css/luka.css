@@ -51,7 +51,7 @@ img, svg { display: block; max-width: 100%; }
   border-bottom: 1px solid var(--borde);
 }
 .barra__in { max-width: 720px; height: var(--barra-alto); margin: 0 auto; display: flex; align-items: center; gap: var(--e-2); }
-.barra__titulo { font-size: var(--t-l); font-weight: 700; letter-spacing: -.01em; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.barra__titulo { font-size: var(--t-l); font-weight: 700; letter-spacing: -.01em; flex: 1; min-width: 0; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
 .logo { font-size: 26px; font-weight: 800; letter-spacing: -.04em; color: var(--luka-900); flex: 1; }
 .logo b { color: var(--luka); font-weight: 800; }
 .logo--grande { font-size: 56px; flex: none; }
@@ -147,8 +147,9 @@ img, svg { display: block; max-width: 100%; }
 /* ---------- Botones ---------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--e-2);
-  min-height: 48px; padding: 0 var(--e-5); border: 0; border-radius: var(--r-m);
-  font-weight: 700; font-size: var(--t-m); line-height: 1; text-decoration: none; white-space: nowrap;
+  min-height: 48px; padding: 6px var(--e-5); border: 0; border-radius: var(--r-m);
+  font-weight: 700; font-size: var(--t-m); line-height: 1.2; text-decoration: none; white-space: normal;
+  text-wrap: balance; text-align: center; overflow-wrap: anywhere;
   transition: transform var(--dur) var(--curva), background var(--dur) var(--curva), box-shadow var(--dur) var(--curva);
   -webkit-user-select: none; user-select: none;
 }
@@ -162,7 +163,7 @@ img, svg { display: block; max-width: 100%; }
 .btn--texto { background: transparent; color: var(--luka-700); padding: 0 var(--e-3); }
 .btn--texto:hover { background: var(--luka-50); }
 .btn--bloque { display: flex; width: 100%; }
-.btn--chico { min-height: 36px; padding: 0 var(--e-4); font-size: var(--t-s); border-radius: var(--r-s); }
+.btn--chico { min-height: 36px; padding: 4px var(--e-4); font-size: var(--t-s); border-radius: var(--r-s); }
 .btn--icono { min-width: 44px; width: 44px; min-height: 44px; padding: 0; border-radius: var(--r-full); }
 .btn--ok { background: var(--ok-50); color: var(--ok); }
 

@@ -9,6 +9,12 @@ const pad = (n) => String(n).padStart(2, '0');
 const ultimoDiaMes = (anio, mes) => new Date(Date.UTC(anio, mes, 0)).getUTCDate();
 
 // ---------- fechas del ciclo ----------
+// Lo de extractos anteriores que sigue sin pagar: nunca más que el mínimo pendiente (los pagos cubren primero lo viejo).
+export function anteriorSinPagar(u, e) {
+  if (!u) return 0;
+  return Math.min(Math.max(0, (u.vencidoAnterior || 0) - (u.pagado || 0)), e.pendienteMinimo || 0);
+}
+
 export function fechaCorte(anio, mes, diaCorte) {
   return `${anio}-${pad(mes)}-${pad(Math.min(diaCorte, ultimoDiaMes(anio, mes)))}`;
 }
@@ -174,17 +180,20 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
       : hoy > x.fechaLimite ? 'vencido' : 'pendiente';
   }
 
-  // Costo de pagar solo el mínimo: intereses de los cortes que faltan (el capital ya facturado se da por pagado).
+  // Costo de pagar solo el mínimo: intereses de lo que aún se debe (restante + facturado); el mínimo paga lo facturado.
   let costoSoloMinimo = 0;
   if (tasa > 0) {
     const sim = foto.compras.map((c) => ({ ...c }));
     for (let i = 0; i < 80; i++) {
-      const vivas = sim.filter((c) => c.restante > 0);
+      const vivas = sim.filter((c) => c.restante + c.fact > 0);
       if (!vivas.length) break;
       for (const c of vivas) {
-        if (c.cuotas > 1) costoSoloMinimo += Math.round((c.restante * tasa) / 100);
-        const cap = cuotaCapital(c);
-        c.restante -= cap; c.cuotasFact += 1;
+        if (c.cuotas > 1) costoSoloMinimo += Math.round(((c.restante + c.fact) * tasa) / 100);
+        c.fact = 0;
+        if (c.restante > 0) {
+          const cap = cuotaCapital(c);
+          c.restante -= cap; c.cuotasFact += 1;
+        }
       }
     }
   }

@@ -25,6 +25,19 @@ export function progresoMeta(meta, aportes, saldoCuenta, hoy) {
   return { ahorrado, falta, porcentaje, cumplida, diasRestantes, porSemana, porMes, vencida };
 }
 
+// Estado que le toca a la meta según su avance. null = no cambia.
+// Las metas ligadas a una cuenta no vuelven solas a «en curso» (gastar el saldo para comprar no la des-cumple).
+export function cambioEstadoMeta(meta, cumplida, hoy) {
+  if (meta.estado === 'activa' && cumplida) return { cambios: { estado: 'cumplida', fechaCumplida: hoy, celebrada: true }, celebrar: !meta.celebrada };
+  if (meta.estado === 'cumplida' && !cumplida && !meta.cuentaId) return { cambios: { estado: 'activa', fechaCumplida: null, celebrada: true }, celebrar: false };
+  return null;
+}
+
+// Cuánto se pasa de la meta un aporte (0 si no se pasa o si es retiro).
+export function excesoAporte(objetivo, ahorradoSinEste, valor) {
+  return valor > 0 ? Math.max(0, ahorradoSinEste + valor - objetivo) : 0;
+}
+
 export function validarMeta(m) {
   const errores = {};
   if (!String(m.nombre || '').trim()) errores.nombre = 'Ponle un nombre a tu meta';

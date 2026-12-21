@@ -41,7 +41,7 @@ registrarModulo({
   // Marca como cumplida la meta que llega al objetivo, aunque dependa del saldo de una cuenta.
   iniciar: () => {
     store.suscribir(({ col, tipo }) => {
-      if (tipo !== 'crear' && tipo !== 'actualizar') return;
+      if (tipo !== 'crear' && tipo !== 'actualizar' && tipo !== 'borrar') return;
       if (col === 'logros' || col === 'historial' || col === 'actividad') return;
       clearTimeout(temporizador);
       temporizador = setTimeout(() => { marcarCumplidas().catch((e) => console.error('Metas:', e?.message)); }, 1000);

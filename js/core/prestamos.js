@@ -302,10 +302,16 @@ export function marcaPagoHoy(p, pagos, hoy) {
 }
 
 // ---------- pagos y acciones ----------
-// Toca la cuota de hoy o la próxima tal como quedó (con lo que se sumó de un parcial); si no hay, la cuota normal.
+// Sugiere todo lo que toca cobrar hoy (vencido + cuota de hoy + mora, tope saldo); si no hay nada vencido, la cuota de hoy o la próxima.
 export function pagoSugerido(p, est) {
-  const cuota = est.cuotaHoy?.faltante > 0 ? est.cuotaHoy.faltante : (est.proximaCuota?.faltante || p.valorCuota);
+  const debe = est.aCobrarHoy ?? ((est.vencido || 0) + (est.cuotaHoy?.faltante || 0));
+  const cuota = debe > 0 ? debe : (est.cuotaHoy?.faltante > 0 ? est.cuotaHoy.faltante : (est.proximaCuota?.faltante || p.valorCuota));
   return Math.max(0, Math.min(est.saldo, cuota));
+}
+
+/** Cuántas cuotas debe el cliente a hoy (vencidas con faltante + la de hoy si falta algo). */
+export function cuotasQueDebe(est) {
+  return est.cuotas.filter((c) => c.faltante > 0 && (c.estado === 'vencida' || c.estado === 'hoy')).length;
 }
 
 export function validarPago({ prestamo, pagos, pago, hoy }) {

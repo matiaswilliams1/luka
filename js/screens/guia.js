@@ -6,6 +6,7 @@ import { registrarPantalla, ir } from '../ui/router.js';
 import { html, montar, delegar, boton, celebrar, toast } from '../ui/ui.js';
 import { revisarPesos } from '../core/dinero.js';
 import { hoy } from '../core/fechas.js';
+import { normalizarNombre } from '../core/nota.js';
 import { normalizarRecurrente, validarRecurrente } from '../core/recurrentes.js';
 
 const OPCIONES = [
@@ -50,6 +51,8 @@ export function proximaConDia(dia, h) {
   return h;
 }
 
+const mismoRec = (r, tipo, nombre) => !r.deleted && r.tipo === tipo && normalizarNombre(r.nombre || '') === normalizarNombre(nombre);
+
 function estadoInicial() {
   const d = store.datos();
   const existentes = d.cuentas.filter((c) => !c.archivada);
@@ -65,7 +68,7 @@ function estadoInicial() {
     extras: 0,
     negociosExtra: [],
     nombresNegocio: {},
-    fijos: FIJOS.map((f, i) => ({ ...f, key: `f${i}`, tipo: 'gasto', activo: false, valor: null, dia: null, fijo: true, recId: null })),
+    fijos: FIJOS.map((f, i) => ({ ...f, key: `f${i}`, tipo: 'gasto', activo: false, valor: null, dia: null, fijo: true, recId: null, ya: (d.recurrentes || []).some((r) => mismoRec(r, 'gasto', f.nombre)) })),
     cuentaFijos: '',
     guardando: false,
   };
@@ -169,7 +172,7 @@ function pasoFijos(est) {
       </label>`
       : html`<div class="banner banner--alerta"><span class="banner__texto">Para guardar gastos fijos primero activa o crea una cuenta en el paso anterior.</span></div>`}
     <div class="n-guia__lista">
-      ${est.fijos.map((f, i) => html`
+      ${est.fijos.map((f, i) => f.ya ? html`<div class="n-guia__fila n-guia__fila--on"><span class="n-guia__tipo">✓</span><div class="n-guia__cuerpo"><strong>${f.nombre}</strong><div class="texto-2 pequeno">Ya lo tienes</div></div></div>` : html`
         <div class="n-guia__fila ${f.activo ? 'n-guia__fila--on' : ''}">
           <button type="button" class="n-switch" role="switch" aria-checked="${f.activo ? 'true' : 'false'}" aria-label="Agregar ${f.nombre || 'este fijo'}" data-accion="toggle-fijo" data-i="${i}"><span class="n-switch__bola"></span></button>
           <div class="n-guia__cuerpo">
@@ -190,13 +193,15 @@ function pasoFijos(est) {
 
 function pasoListo(est) {
   const nCuentas = est.cuentas.filter((c) => c.activa && !c.yaLaTiene && (c.nombre.trim() || c.porDefecto)).length;
-  const nFijos = est.fijos.filter((f) => f.activo && f.nombre.trim() && f.valor > 0).length;
+  const nFijos = est.fijos.filter((f) => !f.ya && f.activo && f.nombre.trim() && f.valor > 0).length;
   const nombres = OPCIONES.filter((o) => est.mods.has(o.id));
+  const negocios = [...filasNegocios(est).map((n) => n.nombre), ...est.negociosExtra.map((n) => n.nombre.trim()).filter(Boolean)];
   return html`
     ${cabeza('🎉', '¡Todo listo!', 'Esto es lo que vamos a dejar configurado. Al tocar «Terminar» se guarda.')}
     <div class="n-guia__lista">
       <div class="n-guia__punto"><span>🧩</span><div><strong>Módulos</strong><br><span class="texto-2">${nombres.length ? nombres.map((o) => `${o.emoji} ${o.texto}`).join(' · ') : 'Solo finanzas personales'}</span></div></div>
       <div class="n-guia__punto"><span>👛</span><div><strong>${nCuentas} ${nCuentas === 1 ? 'cuenta nueva' : 'cuentas nuevas'}</strong></div></div>
+      <div class="n-guia__punto"><span>🏷️</span><div><strong>Negocios</strong><br><span class="texto-2">${negocios.length ? negocios.join(' · ') : 'Solo Personal'}</span></div></div>
       <div class="n-guia__punto"><span>📆</span><div><strong>${nFijos} ${nFijos === 1 ? 'gasto o ingreso fijo' : 'gastos o ingresos fijos'}</strong></div></div>
     </div>`;
 }
@@ -206,10 +211,13 @@ function pasoListo(est) {
 async function terminar(est) {
   const h = hoy();
   const claves = new Map(); // clave de cuenta nueva → id
+  const yaTenias = [];
   for (const c of est.existentes) claves.set(c.id, c.id);
   for (const c of est.cuentas) {
     const nombreCuenta = (c.nombre.trim() || c.porDefecto || '');
     if (c.yaLaTiene || !c.activa || !nombreCuenta) continue;
+    const igual = !c.creadoId && store.datos().cuentas.find((x) => !x.deleted && !x.archivada && normalizarNombre(x.nombre || '') === normalizarNombre(nombreCuenta));
+    if (igual) { claves.set(c.key, igual.id); yaTenias.push(nombreCuenta); continue; }
     if (!c.creadoId) c.creadoId = (await store.crear('cuentas', { nombre: nombreCuenta, tipo: c.tipo, saldoInicial: Number.isInteger(c.saldo) ? c.saldo : 0, archivada: false })).id;
     claves.set(c.key, c.creadoId);
   }
@@ -225,7 +233,7 @@ async function terminar(est) {
   const cuentaFijos = claves.get(est.cuentaFijos) || null;
   let omitidos = 0;
   for (const f of est.fijos) {
-    if (!f.activo || f.recId) continue;
+    if (!f.activo || f.recId || f.ya) continue;
     const dia = Number(f.dia);
     if (!Number.isInteger(dia) || dia < 1 || dia > 31) { omitidos++; continue; } // no se inventa el día 1
     const fechaInicio = proximaConDia(dia, h);
@@ -234,11 +242,13 @@ async function terminar(est) {
       categoriaId: f.categoriaId, negocioId: 'neg-personal', frecuencia: 'mensual', fechaInicio, proximaFecha: fechaInicio,
     });
     if (!validarRecurrente(campos).ok) { omitidos++; continue; }
+    if (store.datos().recurrentes.some((r) => mismoRec(r, f.tipo, f.nombre))) { yaTenias.push(f.nombre.trim()); continue; }
     f.recId = (await store.crear('recurrentes', campos)).id;
   }
   const modulos = Object.fromEntries(MODULOS_ACTIVABLES.map((k) => [k, est.mods.has(k)]));
   await store.guardarAjustes({ modulos, guia: 'hecha' });
   celebrar('¡Luka$ está lista!');
+  if (yaTenias.length) toast(`Ya tenías: ${yaTenias.join(', ')}. No se duplicaron.`, { duracion: 7000 });
   if (omitidos) toast(`${omitidos} gasto${omitidos === 1 ? '' : 's'} fijo${omitidos === 1 ? '' : 's'} sin valor o sin cuenta no se guardó. Puedes agregarlo en Más › Gastos e ingresos fijos`, { duracion: 7000 });
   ir('inicio');
 }

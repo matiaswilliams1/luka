@@ -67,6 +67,9 @@ export async function abrirMovimiento({ tipo, id = null } = {}) {
     return null;
   }
   const hoyF = hoy();
+  // Negocio sugerido: el del último movimiento del mismo tipo (si sigue vivo); si no, Personal.
+  const ultimoMov = d.movimientos.filter((m) => m.tipo === tipo).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+  const negocioIni = editado ? editado.negocioId || 'neg-personal' : (ultimoMov && d.negocios.some((n) => n.id === ultimoMov.negocioId) ? ultimoMov.negocioId : 'neg-personal');
   const cats = d.categorias.filter((c) => c.tipo === tipo);
   const negocios = d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
   const cuentaIni = editado?.cuentaId || (d.cuentas.find((c) => !c.archivada && c.tipo === 'efectivo') || d.cuentas.find((c) => !c.archivada)).id;
@@ -82,7 +85,7 @@ export async function abrirMovimiento({ tipo, id = null } = {}) {
         ${selector({ nombre: 'cuentaId', etiqueta: esTransf ? 'De la cuenta' : tipo === 'gasto' ? 'Pagado desde' : 'Entra a', valor: cuentaIni, opciones: cuentas, requerido: true })}
         ${esTransf ? selector({ nombre: 'cuentaDestinoId', etiqueta: 'A la cuenta', valor: destinoIni, opciones: cuentas, requerido: true }) : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true })}
-        ${esTransf ? '' : selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: editado?.negocioId || 'neg-personal', opciones: negocios })}
+        ${esTransf ? '' : selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: negocioIni, opciones: negocios })}
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '' })}
         ${boton(editado ? 'Guardar cambios' : 'Guardar', { tipo: 'submit', bloque: true })}
         ${editado ? boton('Borrar', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
@@ -92,7 +95,10 @@ export async function abrirMovimiento({ tipo, id = null } = {}) {
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
       if (await confirmar({ titulo: 'Borrar', mensaje: `¿Borrar este movimiento de ${formatoPesos(editado.valor)}?`, aceptar: 'Borrar', peligro: true })) {
         await store.borrar('movimientos', id);
-        toast('Borrado', { tipo: 'info' });
+        toast('Movimiento borrado', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
+          try { await store.actualizar('movimientos', id, { deleted: false }); toast('Listo, se deshizo', { tipo: 'ok' }); }
+          catch (e) { console.error('Deshacer borrado:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
+        } } });
         cerrar(null);
       }
     });

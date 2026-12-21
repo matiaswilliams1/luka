@@ -147,7 +147,7 @@ export async function abrirCobroServicio(id) {
       let idCobrado = id;
       if (abono) idCobrado = (await store.crear('serviciosPrestados', abono)).id;
       await store.actualizar('serviciosPrestados', id, cambios);
-      if (abono) toast(`Abono guardado. Faltan ${formatoPesos(s.valor - valor)}`, { tipo: 'ok' });
+      if (abono) toast(`Abono guardado. Faltan ${formatoPesos(cambios.valor)}`, { tipo: 'ok' });
       else celebrar(`¡Cobrado! ${formatoPesos(valor)}`);
       cerrar(idCobrado);
     });

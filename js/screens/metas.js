@@ -5,7 +5,7 @@ import * as store from '../data/store.js';
 import { hoy, formatoFecha, formatoCorto } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
 import { saldoCuenta } from '../core/capital.js';
-import { progresoMeta, validarMeta, validarAporte } from '../core/metas.js';
+import { progresoMeta, validarMeta, validarAporte, cambioEstadoMeta, excesoAporte } from '../core/metas.js';
 import { ayuda } from '../ui/ayuda.js';
 import { celebrarLogro } from './logros.js';
 
@@ -32,9 +32,11 @@ export async function marcarCumplidas() {
   const d = store.datos();
   const h = hoy();
   for (const m of L(d, 'metas')) {
-    if (m.estado !== 'activa' || !progresoDe(m, d, h).cumplida) continue;
-    await store.actualizar('metas', m.id, { estado: 'cumplida', fechaCumplida: h });
-    celebrarLogro({ emoji: m.emoji || '🎯', nombre: '¡Meta cumplida!', descripcion: m.nombre });
+    if (m.estado !== 'activa' && m.estado !== 'cumplida') continue;
+    const c = cambioEstadoMeta(m, progresoDe(m, d, h).cumplida, h);
+    if (!c) continue;
+    await store.actualizar('metas', m.id, c.cambios);
+    if (c.celebrar) celebrarLogro({ emoji: m.emoji || '🎯', nombre: '¡Meta cumplida!', descripcion: m.nombre });
   }
 }
 
@@ -106,6 +108,7 @@ registrarPantalla('meta', {
         <section class="tarjeta pila pila--chica">
           ${m.fechaObjetivo ? html`<div class="desglose"><span>Fecha objetivo</span><span>${formatoFecha(m.fechaObjetivo)}${p.diasRestantes !== null && p.diasRestantes > 0 ? ` · faltan ${p.diasRestantes} días` : ''}</span></div>` : ''}
           <div class="desglose"><span>Cómo ahorras</span><span>${cuenta ? `Con el saldo de ${cuenta.nombre}` : 'Con aportes que tú anotas'}</span></div>
+          ${m.cuentaId ? html`<p class="texto-2">${cuenta ? `Esta meta avanza sola con el saldo de ${cuenta.nombre}: no hace falta anotar aportes.` : 'Esta meta avanza con el saldo de una cuenta que ya no está.'}</p>` : ''}
           <div class="desglose"><span>Te falta</span><strong>${formatoPesos(p.falta)}</strong></div>
         </section>
         <div class="hilera hilera--envolver">
@@ -235,7 +238,7 @@ export function abrirAporte({ metaId = null, id = null } = {}) {
           ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: ap ? Math.abs(ap.valor) : null, requerido: true })}
           ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: ap?.fecha || h, max: h })}
           ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: ap?.nota || '' })}
-          <p class="campo__ayuda">Esto solo lleva la cuenta de la meta: no mueve plata entre tus cuentas.</p>
+          <p class="campo__ayuda">Esto es una nota de cuánto llevas apartado; tu plata sigue en tus cuentas.</p>
           <div class="hoja__pie">
             ${ap ? boton('Borrar', { variante: 'peligro', attrs: { 'data-borrar': true } }) : boton('Cancelar', { variante: 'secundario', attrs: { 'data-cerrar': true } })}
             ${boton('Guardar', { tipo: 'submit' })}
@@ -245,7 +248,7 @@ export function abrirAporte({ metaId = null, id = null } = {}) {
         const form = el.querySelector('form');
         el.querySelector('[data-borrar]')?.addEventListener('click', async () => {
           if (!(await confirmar({ titulo: '¿Borrar este aporte?', aceptar: 'Borrar', peligro: true }))) return;
-          await store.borrar('aportesMeta', ap.id); guardado = ap; cerrar();
+          await store.borrar('aportesMeta', ap.id); guardado = ap; cerrar(); await marcarCumplidas();
         });
         form.addEventListener('submit', async (ev) => {
           ev.preventDefault();
@@ -258,6 +261,8 @@ export function abrirAporte({ metaId = null, id = null } = {}) {
           const campos = { metaId: v.metaId, valor, fecha: v.fecha, nota: v.nota || '' };
           const r = validarAporte(campos, ahorrado, h);
           if (!r.ok) { mostrarErrores(form, r.errores); return; }
+          const x = mt ? excesoAporte(mt.objetivo, ahorrado, valor) : 0;
+          if (x > 0 && !(await confirmar({ titulo: '¿Seguro?', mensaje: `Con esto pasas tu meta por ${formatoPesos(x)}. ¿Seguro?`, aceptar: 'Sí, guardar', cancelar: 'Corregir' }))) return;
           try {
             guardado = ap ? await store.actualizar('aportesMeta', ap.id, campos) : await store.crear('aportesMeta', campos);
             if (!ap) celebrar(valor > 0 ? '¡Aporte anotado!' : 'Retiro anotado');

@@ -39,12 +39,13 @@ export function tarjetaResumen(r, semana, categorias = []) {
       <div class="mo-resumen__rejilla">
         <div><span>⬇️ Entró</span><strong>${formatoPesos(r.entro)}</strong></div>
         <div><span>⬆️ Salió</span><strong>${formatoPesos(r.salio)}</strong></div>
-        <div><span>🏪 Ganancia de negocios</span><strong>${formatoPesos(r.gananciaNegocios)}</strong></div>
+        <div><span>🏪 Ganado en negocios (aunque no te hayan pagado)</span><strong>${formatoPesos(r.gananciaNegocios)}</strong></div>
         <div><span>📈 Intereses ganados</span><strong>${formatoPesos(r.intereses)}</strong></div>
       </div>
       <div class="mo-resumen__pie">
         ${r.topCategoria ? html`<div>Donde más gastaste: <strong>${cat ? `${cat.emoji} ${cat.nombre}` : 'Otros'}</strong> · ${formatoPesos(r.topCategoria.valor)}</div>` : ''}
-        ${r.comprasTarjeta > 0 ? html`<div>Compras con tarjeta: <strong>${formatoPesos(r.comprasTarjeta)}</strong> (salen cuando pagas la tarjeta)</div>` : ''}
+        ${r.comprasTarjeta > 0 ? html`<div>Compras con tarjeta (se pagan después): <strong>${formatoPesos(r.comprasTarjeta)}</strong></div>` : ''}
+        ${r.neto < 0 && r.gananciaNegocios > 0 ? html`<div>Tus negocios ganaron ${formatoPesos(r.gananciaNegocios)}, pero no todo te lo han pagado todavía o la plata se fue en otras cosas: por eso en tus cuentas salió más de lo que entró.</div>` : ''}
         <div>${lineaComparacion(r)}</div>
       </div>
     </section>`;

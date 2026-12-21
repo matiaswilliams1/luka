@@ -8,7 +8,7 @@ import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos } from '../core/dinero.js';
 import { hoy, formatoCorto } from '../core/fechas.js';
 import { estadoPrestamo, pagoSugerido } from '../core/prestamos.js';
-import { loQueDebe } from '../core/clientes.js';
+import { loQueDebe, nombreSaludo } from '../core/clientes.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import { normalizarNombre } from '../core/nota.js';
 import { pintar, hojaForm, alEnviar, iniciales, pausa } from './cuentas.js';
@@ -36,7 +36,7 @@ export function enlaceWhatsApp(telefono, texto) {
 }
 
 export function textoRecordatorio({ nombre, cuota, saldo, fecha, hoy: hoyF }) {
-  const primero = String(nombre || '').trim().split(/\s+/)[0] || '';
+  const primero = nombreSaludo(nombre);
   const cuando = !fecha || !hoyF || fecha === hoyF ? 'de hoy' : fecha < hoyF ? `que venció el ${formatoCorto(fecha)}` : `que vence el ${formatoCorto(fecha)}`;
   return `Hola ${primero}, te recuerdo tu cuota de ${formatoPesos(cuota)} ${cuando}. Saldo pendiente: ${formatoPesos(saldo)}. ¡Gracias!`;
 }

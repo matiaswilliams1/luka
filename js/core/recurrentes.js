@@ -80,6 +80,14 @@ export function marcarHecho(rec, { fecha, valor = rec.valor, cuentaId = rec.cuen
   };
 }
 
+// Fecha de la ocurrencia que cubrió un pago. Pagos viejos no guardaron recurrenteFecha: se toma la más vieja
+// entre la última ocurrencia en o antes del pago y la anterior a proximaFecha.
+export function fechaCubierta(rec, mov) {
+  if (mov.recurrenteFecha) return mov.recurrenteFecha;
+  const k = Math.min(primerK(rec, mov.fecha) - 1, primerK(rec, rec.proximaFecha, true) - 1);
+  return k < 0 ? rec.fechaInicio : ocurrencia(rec, k);
+}
+
 export function omitir(rec) {
   return { proximaFecha: siguienteFecha(rec, rec.proximaFecha) };
 }

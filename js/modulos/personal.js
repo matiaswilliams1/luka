@@ -4,7 +4,7 @@ import * as store from '../data/store.js';
 import { toast } from '../ui/ui.js';
 import { hoy } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
-import { fechasRecurrentes, marcarHecho, omitir } from '../core/recurrentes.js';
+import { fechasRecurrentes, marcarHecho, omitir, fechaCubierta } from '../core/recurrentes.js';
 import { transaccionesMovimientos } from '../core/capital.js';
 import { abrirMovimiento } from '../screens/registrar.js';
 import { abrirFormRecurrente } from '../screens/recurrentes.js';
@@ -45,10 +45,11 @@ async function marcar(rec) {
 async function deshacer(rec, movId) {
   const m = store.obtener('movimientos', movId);
   if (!m) return;
+  const cubierta = fechaCubierta(rec, m);
   await store.borrar('movimientos', m.id);
-  const hayPosterior = store.datos().movimientos.some((o) => !o.deleted && o.id !== m.id && o.recurrenteId === rec.id && o.recurrenteFecha > m.recurrenteFecha);
-  if (m.recurrenteFecha && rec.proximaFecha > m.recurrenteFecha && !hayPosterior) {
-    await store.actualizar('recurrentes', rec.id, { proximaFecha: m.recurrenteFecha });
+  const hayPosterior = store.datos().movimientos.some((o) => !o.deleted && o.id !== m.id && o.recurrenteId === rec.id && (o.recurrenteFecha || fechaCubierta(rec, o)) > cubierta);
+  if (rec.proximaFecha > cubierta && !hayPosterior) {
+    await store.actualizar('recurrentes', rec.id, { proximaFecha: cubierta });
     toast('Listo, se deshizo');
   } else toast('Listo, se borró el pago. Revisa la fecha del gasto fijo');
 }

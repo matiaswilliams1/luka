@@ -3,7 +3,7 @@
 export const EXPLICACIONES = {
   'patrimonio': { titulo: 'Patrimonio neto', texto: 'Es lo que realmente tienes: todo lo que posees (plata en cuentas, lo que te deben, inventario) menos todo lo que debes (deudas y tarjetas). Si sube mes a mes, vas bien.' },
   'lo-que-tienes': { titulo: 'Lo que tienes', texto: 'La suma de tus cuentas, más lo que te deben por cobrar (préstamos, ventas a crédito, servicios, comisiones) y tu inventario valorado a lo que te costó.' },
-  'lo-que-debes': { titulo: 'Lo que debes', texto: 'La suma de lo que todavía tienes que pagar: el saldo de tus deudas y lo que has gastado con tarjetas de crédito y aún no has pagado.' },
+  'lo-que-debes': { titulo: 'Lo que debes', texto: 'La suma de lo que debes hoy: el capital que te falta pagar de tus deudas (sin los intereses que todavía no se causan) y lo que debes en tus tarjetas de crédito.' },
   'cuentas': { titulo: 'Cuentas', texto: 'Son los lugares donde está tu plata: efectivo, Nequi, Nubank, el banco. Cada vez que registras algo, dices de cuál cuenta salió o a cuál entró.' },
   'cartera': { titulo: 'Cartera', texto: 'Es toda la plata que te deben por préstamos y ventas a crédito. Mientras no te la paguen no está en tu bolsillo, pero sí cuenta como tuya.' },
   'mora': { titulo: 'Mora', texto: 'Es el recargo que se cobra cuando alguien se atrasa en un pago. Tú defines el porcentaje en Ajustes. Mientras más tarde pague, más crece lo que debe.' },
@@ -16,7 +16,7 @@ export const EXPLICACIONES = {
   'por-cobrar': { titulo: 'Por cobrar', texto: 'Plata que ya ganaste pero todavía no te han pagado. Cuando te llegue, tócala como cobrada y entrará a la cuenta que elijas.' },
   'comision': { titulo: 'Comisión', texto: 'Plata que ganas por referir o conseguir un negocio a otra persona. Puede ser un valor fijo o un porcentaje de lo que se pagó. Anótala y cóbrala con un toque.' },
   'recurrente': { titulo: 'Gastos e ingresos fijos', texto: 'Algo que se repite: arriendo, Netflix, un honorario mensual. Luka$ te lo muestra el día que toca y, con un toque, lo registra y avanza a la siguiente fecha.' },
-  'deuda-saldo': { titulo: 'Saldo de la deuda', texto: 'Es lo que todavía debes. Baja cuando pagas cuotas o haces abonos extra. Cuando llega a cero, la deuda está saldada.' },
+  'deuda-saldo': { titulo: 'Lo que debes hoy', texto: 'Es el capital que te falta pagar hoy. No suma los intereses de las cuotas que aún no llegan; esos se ven en «Si pagas todas las cuotas que faltan». Baja cuando pagas cuotas o haces abonos.' },
   'interes-deuda': { titulo: 'Interés de la deuda', texto: 'Es lo que le pagas de más al banco o a la persona por prestarte la plata. Entre más tiempo tardes en pagar, más intereses pagas en total.' },
   'avalancha': { titulo: 'Método avalancha', texto: 'Pagas primero la deuda con la tasa de interés más alta y las demás en el mínimo. Es la que más plata te ahorra en intereses a largo plazo.' },
   'bola-de-nieve': { titulo: 'Método bola de nieve', texto: 'Pagas primero la deuda más pequeña. Al saldarla ganas ánimo y liberas plata para la siguiente. Cuesta un poco más en intereses, pero motiva mucho.' },
@@ -39,7 +39,10 @@ export const EXPLICACIONES = {
   'entro': { titulo: 'Entró', texto: 'Toda la plata que llegó a tus cuentas: ingresos, cobros de préstamos y ventas a crédito, ventas de contado, servicios y comisiones cobradas. No cuenta transferencias entre tus cuentas ni la plata que te prestaron.' },
   'salio': { titulo: 'Salió', texto: 'Lo que gastaste con plata de tus cuentas, más los intereses de tus deudas y los intereses y la cuota de manejo de tus tarjetas (cuentan el día del corte). Abonar a una deuda o pagar la tarjeta no es gasto: es pagar lo que ya debías.' },
   'te-quedo': { titulo: 'Te quedó', texto: 'Lo que entró menos lo que salió. No resta lo que prestaste, lo que abonaste a deudas ni lo que pagaste de la tarjeta: esa plata no se gastó, cambió de lugar.' },
-  'compras-tarjeta': { titulo: 'Compras con tarjeta', texto: 'Lo que compraste con tarjeta de crédito. Todavía no sale de tus cuentas: sale cuando pagas la tarjeta. Sí aparece en tus categorías para que veas en qué gastas.' },
+  'compras-tarjeta': { titulo: 'Compras con tarjeta', texto: 'Lo que compraste con tarjeta de crédito. Todavía no sale de tus cuentas: sale cuando pagas la tarjeta. Por eso no cuenta en «Salió», ni en «¿En qué se va la plata?», ni en tus negocios: se muestra aparte.' },
+  'disponible-hoy': { titulo: 'Disponible hoy', texto: 'La plata que tienes hoy en tus cuentas (efectivo, Nequi, banco…). No cuenta lo que te deben ni el cupo de tus tarjetas.' },
+  'te-deben': { titulo: 'Te deben en total', texto: 'Todo lo que te deben y aún no te han pagado: préstamos, ventas a crédito o fiadas, servicios por cobrar y comisiones. Cuenta en tu patrimonio, pero no está en tu bolsillo hasta que te paguen.' },
+  'ganado-negocios': { titulo: 'Lo ganado en tus negocios', texto: 'Lo que ganaron tus negocios en el periodo: ventas y servicios menos sus gastos, aunque todavía no te hayan pagado. Lo que de verdad llegó a tus cuentas está en «Entró».' },
   'otros-movimientos': { titulo: 'Otros movimientos de plata', texto: 'Plata que se movió sin ser gasto ni ingreso: lo que prestaste, lo que abonaste a deudas, lo que pagaste de tarjetas, la mercancía que compraste para vender y lo que te prestaron.' },
 };
 

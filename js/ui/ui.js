@@ -190,7 +190,7 @@ export function abrirHoja({ titulo = '', contenido, alAbrir, ancho = 'normal' } 
   const foco = $('input:not([type="hidden"]), select, textarea', cuerpo);
   // En móvil enfocar un campo abre el teclado al instante; solo se hace en pantallas anchas.
   if (foco && window.matchMedia('(min-width: 768px)').matches) foco.focus({ preventScroll: true }); else hoja.focus({ preventScroll: true });
-  try { alAbrir?.(hoja, cerrar); } catch (e) { console.error('Error al abrir la hoja:', e?.message); }
+  try { alAbrir?.(hoja, cerrar); } catch (e) { console.error('Error al abrir la hoja:', e?.message); toast('Este formulario no abrió bien. Ciérralo e intenta de nuevo', { tipo: 'error' }); }
   return { el: hoja, cerrar, cerrada };
 }
 
@@ -283,7 +283,26 @@ function ponerError(el, mensaje) {
 }
 
 // E18: el rojo se quita apenas la persona vuelve a escribir. E37: la rueda no cambia números.
-document.addEventListener('input', (ev) => { if (ev.target instanceof Element) quitarError(ev.target); }, true);
+// Ningún formulario de Luka$ se envía al navegador: aunque falle el código de una hoja, los datos nunca van a la dirección.
+document.addEventListener('submit', (ev) => ev.preventDefault(), true);
+function quitarErroresDe(form) {
+  form.querySelectorAll('.campo--error').forEach((c) => c.classList.remove('campo--error'));
+  form.querySelectorAll('.campo__error').forEach((e) => e.remove());
+}
+// Corre en captura, antes que los del form: un formulario puede volver a poner su error en vivo.
+const alCambiarCampo = (ev) => {
+  if (!(ev.target instanceof Element)) return;
+  const form = ev.target.closest('form');
+  if (form) quitarErroresDe(form); else quitarError(ev.target);
+};
+document.addEventListener('input', alCambiarCampo, true);
+document.addEventListener('change', alCambiarCampo, true);
+// Pone (mensaje) o quita (null/'') el error de UN campo. Acepta Element, RadioNodeList o null.
+export function errorCampo(el, mensaje) {
+  const nodo = el instanceof RadioNodeList ? el[0] : el;
+  if (!nodo) return;
+  if (mensaje) ponerError(nodo, mensaje); else quitarError(nodo);
+}
 document.addEventListener('wheel', (ev) => {
   const t = ev.target;
   if (t instanceof HTMLInputElement && t.type === 'number' && t === document.activeElement) t.blur();
@@ -307,6 +326,7 @@ export function activarCamposDinero(raiz) {
     if (!inp.dataset.dineroActivo) {
       inp.dataset.dineroActivo = '1';
       inp.addEventListener('change', () => formatear(true));
+      inp.addEventListener('focus', () => { if (inp.value !== '') setTimeout(() => { if (document.activeElement === inp) inp.select(); }, 0); });
     }
     formatear(true);
   });

@@ -5,7 +5,7 @@ import { modulosEfectivos } from '../data/esquema.js';
 import { ir } from '../ui/router.js';
 import { toast } from '../ui/ui.js';
 import { formatoPesos } from '../core/dinero.js';
-import { cobrosDeHoy, estadoPrestamo, cobrosDiariosFuturos, marcaPagoHoy } from '../core/prestamos.js';
+import { cobrosDeHoy, cuotasQueDebe, estadoPrestamo, cobrosDiariosFuturos, marcaPagoHoy } from '../core/prestamos.js';
 import { carteraPorCobrar, interesesCobrados } from '../core/capital.js';
 import { abrirCobro } from '../screens/registrar.js';
 import { abrirFormPrestamo } from '../screens/prestamo-form.js';
@@ -24,7 +24,7 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy }) {
   const item = {
     clave: `prestamo:${p.id}:${cuota.n}`, modulo: 'prestamos', tipo: 'cobro', fecha: cuota.fecha,
     titulo: `Cobrar: ${nombre}`, detalle: `Cuota ${cuota.n} de ${est.cuotas.length}`, monto: sugerido,
-    vencido: cuota.fecha < hoy && !marcaHoy, ruta: `prestamo?id=${p.id}`, enCalendario: p.frecuencia !== 'diaria',
+    vencido: (cuota.fecha < hoy || est.cuotasVencidas > 0) && !marcaHoy, diasAtraso: est.diasAtraso, ruta: `prestamo?id=${p.id}`, enCalendario: p.frecuencia !== 'diaria',
     acciones: [], marca: null, extra: { prestamoId: p.id, esVenta: p.origen === 'venta' },
   };
   if (marcaHoy) {
@@ -35,6 +35,7 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy }) {
       item.detalle = m.debia === 0 ? 'Pago adelantado' : `Cuota ${m.cuotaN ?? cuota.n} de ${p.numCuotas || est.cuotas.length}`;
     } else item.marca = { texto: 'No pagó', tono: 'neutro', deshacer: 'deshacer' };
   } else if (cuota.fecha <= hoy) {
+    if (est.cuotasVencidas > 0) { const n = cuotasQueDebe(est); item.detalle = `Debe ${n} cuota${n === 1 ? '' : 's'}`; }
     item.acciones = [
       { clave: 'pago', texto: `Pagó · ${formatoPesos(sugerido)}`, variante: 'primario' },
       { clave: 'nopago', texto: 'No pagó', variante: 'secundario' },

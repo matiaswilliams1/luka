@@ -4,7 +4,7 @@ import { html, montar, delegar, cifra } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { hoy, MESES_CORTOS, sumarMeses } from '../core/fechas.js';
 import { PERIODOS, periodo, filtrar, porNegocio, balance, balancePorMes } from '../core/reportes.js';
-import { flujosCaja } from '../core/capital.js';
+import { flujosCaja, patrimonioNeto } from '../core/capital.js';
 import { formatoPesos } from '../core/dinero.js';
 import { consejosBase } from '../core/consejos.js';
 import { barrasHorizontales, barrasPareadas, linea } from '../ui/graficas.js';
@@ -66,11 +66,22 @@ function pintarReportes(cont) {
   const gP = bal.gastosPor, eP = bal.entroPor, oM = bal.otros;
   const nombreNegocio = new Map(negocios.map((n) => [n.id, n.nombre]));
 
-  const filasNeg = porNegocio(filtrar(todas, { desde: per.desde, hasta: per.hasta }))
+  const filasNeg = porNegocio(filtrar(todas, { desde: per.desde, hasta: per.hasta }).filter((t) => t.origen !== 'comprasTarjeta'))
     .map((f) => ({ etiqueta: nombreNegocio.get(f.negocioId) || 'Sin negocio', valor: f.neto }));
   const meses = balancePorMes({ flujos: flujosTodos, transacciones: delNegocio, desde: desdeMes, hasta: per.hasta }).map((m) => ({ etiqueta: etiquetaMes(m.mes), a: m.entro, b: m.salio }));
-  const hist = (d.historial || []).filter((h) => !h.deleted).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(-12)
+  // El mes en curso es el patrimonio de hoy (la misma cifra de Inicio); los pasados, la foto guardada.
+  const mesHoy = hoyF.slice(0, 7);
+  let vivo = null;
+  try { vivo = patrimonioNeto(d, hoyF, registro.aportesPatrimonio(d, hoyF)).neto; } catch (e) { console.error('Patrimonio vivo:', e?.message); }
+  const hist = (d.historial || []).filter((h) => !h.deleted && h.id !== mesHoy).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(vivo === null ? -12 : -11)
     .map((h) => ({ etiqueta: etiquetaMes(h.id), valor: h.patrimonio }));
+  if (vivo !== null) hist.push({ etiqueta: etiquetaMes(mesHoy), valor: vivo });
+  const ingresosCat = bal.ingresosPorCategoria.map((f) => {
+    const c = (d.categorias || []).find((x) => x.id === f.categoriaId);
+    return [c ? `${c.emoji} ${c.nombre}` : 'Otros ingresos', f.valor];
+  });
+  const sobranteIng = eP.ingresos - bal.ingresosPorCategoria.reduce((s, f) => s + f.valor, 0);
+  if (sobranteIng > 0) ingresosCat.push(['Otros ingresos', sobranteIng]);
   const avisos = alertas(d, hoyF, activos);
   const gastosHormiga = enPeriodo.some((t) => t.tipo === 'gasto' && t.valor <= 15000);
 
@@ -97,14 +108,14 @@ function pintarReportes(cont) {
       </section>
 
       ${bal.entro > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">De dónde entró</h3>
-        ${lineas([['Ingresos', eP.ingresos], ['Cobros de préstamos y ventas a crédito', eP.cobros], ['Ventas de contado', eP.ventas], ['Servicios cobrados', eP.servicios], ['Comisiones', eP.comisiones], ['Otros', eP.otros]])}
+        ${lineas([...ingresosCat, ['Cobros de préstamos y ventas a crédito', eP.cobros], ['Ventas de contado', eP.ventas], ['Servicios cobrados', eP.servicios], ['Comisiones', eP.comisiones], ['Otros', eP.otros]])}
       </section>` : ''}
 
       ${bal.salio > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">En qué se fue</h3>
-        ${lineas([['Gastos', gP.gastos], ['Intereses de deudas', gP.interesesDeudas], ['Intereses y cuota de manejo de tarjetas', gP.cargosTarjeta]])}
+        ${lineas([['Gastos', gP.gastos], ['Intereses de deudas (reparto aproximado)', gP.interesesDeudas], ['Intereses y cuota de manejo de tarjetas', gP.cargosTarjeta]])}
       </section>` : ''}
 
-      ${bal.comprasTarjeta > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">Compras con tarjeta ${ayuda('compras-tarjeta')}</h3>
+      ${bal.comprasTarjeta > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">Compras con tarjeta (se pagan después) ${ayuda('compras-tarjeta')}</h3>
         <div class="di-linea"><span class="texto-2">Total del periodo</span><strong>${formatoPesos(bal.comprasTarjeta)}</strong></div>
         <p class="texto-3 di-nota">Todavía no salen de tus cuentas: salen cuando pagas la tarjeta.</p>
       </section>` : ''}
@@ -129,14 +140,16 @@ function pintarReportes(cont) {
       </section>
 
       <section class="tarjeta">
-        <h3 class="tarjeta__titulo">Tus negocios · ¿cuál deja más? ${ayuda('negocio')}</h3>
+        <h3 class="tarjeta__titulo">Tus negocios: lo ganado ${ayuda('ganado-negocios')}</h3>
         ${barrasHorizontales(filasNeg)}
+        <p class="texto-3 di-nota">Cuenta lo que vendiste o cobraste por servicios aunque no te hayan pagado todavía. Lo que de verdad llegó a tus cuentas está arriba, en «Entró».</p>
       </section>
 
       <section class="tarjeta">
         <h3 class="tarjeta__titulo">Patrimonio mes a mes ${ayuda('patrimonio')}</h3>
         ${linea(hist)}
-        <p class="texto-3 di-nota">Se guarda una foto al mes cuando abres Luka$. No depende de los filtros de arriba.</p>
+        <p class="texto-3 di-nota">El mes en curso es tu patrimonio de hoy; los meses pasados, la foto que se guardó ese mes.</p>
+        ${(d.deudas || []).some((x) => !x.deleted && x.estado !== 'cerrada' && x.tasaMensual !== 0) ? html`<p class="texto-3 di-nota">Desde diciembre de 2026 las deudas se cuentan sin los intereses que aún no se causan; por eso este mes puede verse un salto.</p>` : ''}
       </section>
     </div>`);
 }
