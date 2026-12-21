@@ -16,7 +16,7 @@ import {
 import { elegirCuenta } from '../ui/saldo.js';
 import { resumenDeudasInicio } from '../core/deudas.js';
 import { mostrarNegocio, negocioAlGuardar, perfilesDe, PERFILES_GUIA } from '../core/perfil.js';
-import { ordenarCategorias } from '../core/anotar.js';
+import { ordenarCategorias, categoriaPorDefecto, categoriasDeFijos } from '../core/anotar.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 
 const tarjetasActivas = (d) => (d.tarjetas || []).filter((t) => !t.archivada);
@@ -41,8 +41,11 @@ export const minimoDe = (d, t, hoyF = hoy(), opciones = {}) => proximoPagoMinimo
 const cuentaPorDefecto = (d) => cuentaDePago(d).id; // V12: la última cuenta usada
 
 const opcionesTarjetas = (d) => tarjetasActivas(d).map((t) => ({ valor: t.id, texto: t.ultimos4 ? `${t.nombre} ••${t.ultimos4}` : t.nombre }));
+const idsOficio = (d) => (perfilesDe?.(d.ajustes) || []).flatMap((id) => PERFILES_GUIA.find((p) => p.id === id)?.categorias || []);
+// W8: la misma sugerencia que Anotar (la del oficio, sin las de gastos fijos); si no, «Otros».
+export const categoriaCompraPorDefecto = (d) => categoriaPorDefecto({ ultimaCategoriaId: null, categorias: d.categorias, tipo: 'gasto', delOficio: idsOficio(d), excluir: categoriasDeFijos(d.recurrentes, 'gasto') }) || 'cat-otros-gasto';
 const opcionesCategorias = (d) => {
-  const ids = (perfilesDe?.(d.ajustes) || []).flatMap((id) => PERFILES_GUIA.find((p) => p.id === id)?.categorias || []);
+  const ids = idsOficio(d);
   return ordenarCategorias(d.categorias.filter((c) => c.tipo === 'gasto'), ids).map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` }));
 };
 const opcionesNegocios = (d) => d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
@@ -280,7 +283,7 @@ export async function abrirCompraTarjeta({ tarjetaId = null, id = null } = {}) {
           ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editada?.fecha || hoyF, requerido: true })}
           ${campoTexto({ nombre: 'cuotas', etiqueta: 'Cuotas (1 a 36)', valor: editada?.cuotas ?? '', tipo: 'number', requerido: true, placeholder: 'Ej. 6', attrs: { min: '1', max: '36', inputmode: 'numeric' } })}
         </div>
-        ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría', opciones: opcionesCategorias(d0), valor: editada?.categoriaId || 'cat-otros-gasto' })}
+        ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría', opciones: opcionesCategorias(d0), valor: editada?.categoriaId || categoriaCompraPorDefecto(d0) })}
         ${mostrarNegocio(d0, editada) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', opciones: opcionesNegocios(d0), valor: editada?.negocioId || 'neg-personal' }) : ''}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editada?.nota || '', filas: 2 })}
         <div data-tasa hidden>${campoTexto({ nombre: 'tasaTarjeta', etiqueta: 'Tasa de interés mensual de la tarjeta (%)', valor: '', tipo: 'number', ayuda: 'Está en tu extracto. Se guarda en la tarjeta.', attrs: { min: '0', max: '10', step: '0.01', inputmode: 'decimal' } })}</div>

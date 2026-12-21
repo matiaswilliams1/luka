@@ -96,7 +96,7 @@ export function flujosCaja(datos, desde, hasta) {
   return entradas(datos)
     .filter((e) => !e.transferencia && e.fecha >= desde && e.fecha <= hasta)
     .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : String(a.c).localeCompare(String(b.c))))
-    .map(({ fecha, valor, cuentaId, titulo, ref, negocioId }) => ({ fecha, valor, cuentaId, titulo, ref, negocioId }));
+    .map(({ fecha, valor, cuentaId, titulo, detalle, ref, negocioId }) => ({ fecha, valor, cuentaId, titulo, detalle, ref, negocioId }));
 }
 
 export function carteraPorCobrar(datos, hoy) {

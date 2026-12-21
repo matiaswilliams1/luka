@@ -21,7 +21,13 @@ const textoFrec = (r) => (r.frecuencia === 'cada-n' ? `Cada ${r.cadaDias} días`
 registrarPantalla('servicios', { titulo: 'Servicios', pestaña: 'servicios', render: renderServicios });
 
 const opcionesCategorias = (d) => d.categorias.filter((c) => c.tipo === 'ingreso').map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` }));
-const negocioIni = (d) => (['neg-servicios', 'neg-personal'].map((i) => d.negocios.find((n) => n.id === i)).find(Boolean) || d.negocios[0] || { id: 'neg-personal' }).id;
+// W3: negocio de servicios por proceso: el de servicios, uno llamado «servicio/honorario», el único que no es Personal, o Personal.
+const negocioIni = (d) => {
+  const vivos = d.negocios.filter((n) => !n.deleted);
+  const otros = vivos.filter((n) => n.id !== 'neg-personal');
+  return (vivos.find((n) => n.id === 'neg-servicios') || vivos.find((n) => /servicio|honorario/i.test(n.nombre || '')) || (otros.length === 1 ? otros[0] : null) || { id: 'neg-personal' }).id;
+};
+const negocioNuevaIguala = (d) => negocioDeIguala(d.negocios) || negocioIni(d);
 const opcionesNegocios = (d) => d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
 
 // ---------- Pantalla ----------
@@ -320,7 +326,7 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
         descripcion: v.descripcion || cat?.nombre || '',
         clienteId: v.clienteId && v.clienteId !== '__nuevo' ? v.clienteId : null,
         valor: Number.isInteger(v.valor) ? v.valor : 0,
-        fecha: v.fecha, negocioId: negocioAlGuardar(v.negocioId, existente), categoriaId: v.categoriaId || 'cat-honorarios',
+        fecha: v.fecha, negocioId: negocioAlGuardar(v.negocioId, existente, cat?.negocioId || negocioIni(d)), categoriaId: v.categoriaId || 'cat-honorarios',
         estado,
         fechaVence: estado === 'por-cobrar' ? (v.fechaVence || null) : null,
         fechaCobro: estado === 'cobrado' ? v.fechaCobro : null,
@@ -369,7 +375,7 @@ export async function abrirFormCatalogo({ id = null } = {}) {
     alEnviar(form, async (v) => {
       const nombre = String(v.nombre || '').trim();
       if (!nombre) { mostrarErroresSeguro(form, { nombre: 'Escribe el nombre del servicio' }); return; }
-      const campos = { nombre, precio: Number.isInteger(v.precio) && v.precio > 0 ? v.precio : 0, negocioId: negocioAlGuardar(v.negocioId, s), categoriaId: v.categoriaId || 'cat-honorarios', archivado: s?.archivado || false };
+      const campos = { nombre, precio: Number.isInteger(v.precio) && v.precio > 0 ? v.precio : 0, negocioId: negocioAlGuardar(v.negocioId, s, negocioIni(d)), categoriaId: v.categoriaId || 'cat-honorarios', archivado: s?.archivado || false };
       const r = s ? await store.actualizar('servicios', id, campos) : await store.crear('servicios', campos);
       toast(s ? 'Cambios guardados' : 'Servicio guardado', { tipo: 'ok' });
       cerrar(r.id);
@@ -399,7 +405,7 @@ export async function abrirFormIguala({ id = null } = {}) {
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor de cada cobro', valor: r?.valor || null, requerido: true })}
         ${selector({ nombre: 'frecuencia', etiqueta: 'Cada cuánto', valor: r?.frecuencia || 'mensual', opciones: Object.entries(NOMBRE_FREC).map(([valor, texto]) => ({ valor, texto })) })}
         <div data-solo="cada-n" hidden>${campoTexto({ nombre: 'cadaDias', etiqueta: 'Cada cuántos días', tipo: 'number', valor: r?.cadaDias || '', attrs: { min: '1', step: '1', inputmode: 'numeric' } })}</div>
-        ${mostrarNegocio(d, r) ? selector({ nombre: 'negocioId', etiqueta: '¿A cuál negocio va?', valor: r?.negocioId || negocioDeIguala(d.negocios) || negocioIni(d), opciones: opcionesNegocios(d) }) : ''}
+        ${mostrarNegocio(d, r) ? selector({ nombre: 'negocioId', etiqueta: '¿A cuál negocio va?', valor: r?.negocioId || negocioNuevaIguala(d), opciones: opcionesNegocios(d) }) : ''}
         ${campoFecha({ nombre: 'proximaFecha', etiqueta: r ? 'Próximo cobro' : 'Primer cobro', valor: r?.proximaFecha || hoyF, requerido: true })}
         <details class="detalles">
           <summary>Más opciones</summary>
@@ -438,7 +444,7 @@ export async function abrirFormIguala({ id = null } = {}) {
       if (Object.keys(errores).length) return;
       const comunes = {
         tipo: 'servicio', nombre: String(v.nombre).trim(), valor, cuentaId: null, categoriaId: v.categoriaId || 'cat-honorarios',
-        negocioId: negocioAlGuardar(v.negocioId, r), clienteId: v.clienteId, servicioId: v.servicioId || null,
+        negocioId: negocioAlGuardar(v.negocioId, r, negocioNuevaIguala(d)), clienteId: v.clienteId, servicioId: v.servicioId || null,
         frecuencia: v.frecuencia, cadaDias: v.frecuencia === 'cada-n' ? cadaDias : null, proximaFecha: v.proximaFecha, nota: v.nota || '',
       };
       if (r) {

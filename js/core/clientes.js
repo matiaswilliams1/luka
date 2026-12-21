@@ -111,6 +111,12 @@ export function fechaDeCobro(est, hoyF) {
   return est.cuotas.find((q) => q.estado === 'vencida' || q.estado === 'hoy')?.fecha || est.proximaCuota?.fecha || hoyF;
 }
 
+/** W25: ids de fotos vivas cuyo cliente ya no existe (borrado). `esperando` = clientes recién borrados que aún se pueden deshacer. */
+export function fotosHuerfanas(datos, esperando = []) {
+  const vivos = new Set((datos.clientes || []).map((c) => c.id));
+  return (datos.fotos || []).filter((f) => f.clienteId && !vivos.has(f.clienteId) && !esperando.includes(f.clienteId)).map((f) => f.id);
+}
+
 /** Cobros pendientes de un cliente que no son préstamos: servicios por cobrar y servicios mensuales. */
 export function cobrosDelCliente(datos, clienteId) {
   const servicios = vivos(datos.serviciosPrestados)

@@ -10,7 +10,7 @@ import { hoy, formatoCorto } from '../core/fechas.js';
 import { estadoPrestamo, lineaCuentaAbierta } from '../core/prestamos.js';
 import {
   loQueDebe, enlaceWhatsApp, textoRecordatorio, fechaDeCobro, cobrosDelCliente, quienMeDebe, historialCliente,
-  resumenAnualCliente, textoEstadoCuenta, textoCobroPersona, nombreSaludo, lineaAlDia, formatoTelefono, enlaceWhatsAppLibre,
+  resumenAnualCliente, fotosHuerfanas, textoEstadoCuenta, textoCobroPersona, nombreSaludo, lineaAlDia, formatoTelefono, enlaceWhatsAppLibre,
 } from '../core/clientes.js';
 import { palabrasCredito } from '../core/perfil.js';
 import * as perfilMod from '../core/perfil.js';
@@ -101,8 +101,11 @@ function filasClientes(d, hoyF) {
   })}</div>`;
 }
 
+const enEspera = new Set(); // clientes recién borrados cuyas fotos aún no se sueltan
 function renderClientes(cont) {
   const d = store.datos();
+  // W25: si la app se cerró antes de soltar las fotos de un cliente borrado, se sueltan aquí.
+  for (const fid of fotosHuerfanas(d, [...enEspera])) store.borrar('fotos', fid).catch((e) => console.error('Fotos huérfanas:', e?.message));
   const hoyF = hoy();
   const raiz = pintar(cont, html`
     <div class="pila pila--grande">
@@ -273,9 +276,20 @@ function renderCliente(cont, { id } = {}) {
         toast('Este cliente tiene préstamos o ventas a crédito. Bórralos primero.', { tipo: 'error' });
         return;
       }
+      // W25: borrado suave con «Deshacer»; las fotos se sueltan solo cuando ya no se puede deshacer.
       const borrarCliente = async () => {
-        for (const f of fotos) await store.borrar('fotos', f.id);
         await store.borrar('clientes', id);
+        enEspera.add(id);
+        const soltarFotos = async () => {
+          enEspera.delete(id);
+          if (store.obtener('clientes', id)) return; // se deshizo: las fotos siguen
+          for (const f of fotos) await store.borrar('fotos', f.id);
+        };
+        toast(`Borraste a ${c.nombre}`, { tipo: 'ok', duracion: 8000, accion: { texto: 'Deshacer', alTocar: async () => {
+          try { await store.actualizar('clientes', id, { deleted: false }); toast('Listo, se deshizo', { tipo: 'ok' }); }
+          catch (e) { console.error('Deshacer cliente:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
+        } } });
+        setTimeout(() => soltarFotos().catch((e) => console.error('Fotos del cliente:', e?.message)), 8500);
         await pausa();
         ir('clientes');
       };

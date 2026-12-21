@@ -614,7 +614,9 @@ export function pintarBloqueDeudas(ctx, id = 'plan-deudas') {
   const r = resumenDeudasInicio(ctx.datos, h, { presupuesto: Number.isInteger(pres) && pres > 0 ? pres : undefined });
   if (!r.hay) return '';
   const sg = r.siguiente;
-  const pasoTexto = sg ? (sg.vencido
+  const pasoTexto = sg ? (sg.extra
+    ? `Tu siguiente paso: abona extra a ${sg.nombre} (la primera de tu plan)`
+    : sg.vencido
     ? `Tu siguiente paso: ponte al día con ${sg.nombre}: ${formatoPesos(sg.valor)} · venció el ${formatoCorto(sg.fecha)}`
     : `Tu siguiente paso: paga ${formatoPesos(sg.valor)} a ${sg.nombre} ${sg.fecha === h ? 'hoy' : `antes del ${formatoCorto(sg.fecha)}`}${sg.cuentaTexto ? ` · ${sg.cuentaTexto}` : ''}`) : '';
   const barra = `Has bajado ${formatoPesos(r.bajado)} · te faltan ${formatoPesos(r.debes)}`;
@@ -622,15 +624,15 @@ export function pintarBloqueDeudas(ctx, id = 'plan-deudas') {
     <h2 class="seccion-titulo">Tus deudas</h2>
     ${r.mesLibre
       ? html`<div class="dt-inicio__plan">Tu plan: libre en ${mesLargo(r.mesLibre)}</div>`
-      : html`<a class="dt-inicio__plan dt-inicio__enlace" href="#/deudas">Tu plan: dinos cuánto puedes pagar al mes ▸</a>`}
+      : html`<a class="dt-inicio__plan dt-inicio__enlace" href="#/deudas">Tu plan: dinos cuánto puedes pagar al mes ›</a>`}
     ${barraAvance(r.pct, barra)}
     ${r.bajasteMes > 0 ? html`<div class="dt-inicio__bien">Este mes bajaste ${formatoPesos(r.bajasteMes)}</div>` : ''}
     ${sg ? html`<div class="dt-inicio__paso">${pasoTexto} ${sg.vencido ? etiqueta('Atrasada', 'alerta') : ''}</div>
-      ${boton(`Pagar ${formatoPesos(sg.valor)}`, { bloque: true, attrs: { 'data-accion': 'pagar-siguiente', 'data-bloque': id, 'data-tipo': sg.tipo, 'data-id': sg.id, 'data-valor': String(sg.valor) } })}`
+      ${sg.extra ? '' : boton(`Pagar ${formatoPesos(sg.valor)}`, { bloque: true, attrs: { 'data-accion': 'pagar-siguiente', 'data-bloque': id, 'data-tipo': sg.tipo, 'data-id': sg.id, 'data-valor': String(sg.valor) } })}`
       : html`<div class="dt-inicio__bien">Vas al día con tus deudas. ¡Bien!</div>`}
     ${r.totalMes > 0 ? html`<div class="texto-2">Este mes pagas ${formatoPesos(r.totalMes)} en cuotas y mínimos${r.tarjetasMes > 0 ? ` (tarjetas ${formatoPesos(r.tarjetasMes)})` : ''}</div>` : ''}
     ${r.consejo ? html`<div class="texto-2">Si pagas ${formatoPesos(r.consejo.extra)} más al mes, sales en ${mesLargo(r.consejo.mesLibre)}</div>` : ''}
-    <a class="dt-inicio__enlace" href="#/deudas">Ver mi plan ▸</a>
+    <a class="dt-inicio__enlace" href="#/deudas">Ver mi plan ›</a>
   </section>`;
 }
 

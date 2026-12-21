@@ -49,9 +49,9 @@ export function resumenCobros(items) {
   return { total, clientes, llevas, faltan, cobrado, faltanMonto, alDia: total - faltanMonto, pendientes };
 }
 
-// V8: el próximo ingreso fijo (sueldo, pensión, servicio mensual) pone el horizonte de «Puedes gastar»; sin ingreso, 30 días; tope 35.
+// V8: el próximo ingreso fijo (sueldo, pensión, servicio mensual) pone el horizonte de «Puedes gastar»; sin ingreso, 30 días; tope 62 (W7: una pensión a 38 días sí cuenta).
 export function horizonteLibre(datos, hoy) {
-  const tope = sumarDias(hoy, 35);
+  const tope = sumarDias(hoy, 62);
   let mejor = null;
   for (const r of vivos(datos?.recurrentes)) {
     if ((r.tipo !== 'ingreso' && r.tipo !== 'servicio') || r.activo === false || !r.proximaFecha) continue;
@@ -110,7 +110,7 @@ export function actividadHoy(datos, hoy, cubiertos = []) {
     const g = col === 'pagos' ? por('pagos', id) : col === 'pagosTarjeta' ? por('pagosTarjeta', id) : col === 'serviciosPrestados' ? por('serviciosPrestados', id) : null;
     const cubierto = ids.has(id) || (col === 'pagos' && g && prestamos.has(g.prestamoId)) || (col === 'pagosTarjeta' && g && tarjetas.has(g.tarjetaId))
       || (col === 'serviciosPrestados' && g?.recurrenteId && iguales.has(g.recurrenteId));
-    if (!cubierto) filas.push({ clave: `${col}:${id}`, titulo: f.titulo || (f.valor > 0 ? 'Ingreso' : 'Gasto'), valor: Math.abs(f.valor), entro: f.valor > 0 });
+    if (!cubierto) filas.push({ clave: `${col}:${id}`, titulo: (f.detalle && /^(Gasto|Ingreso)\b/.test(f.titulo || '') ? `${f.detalle}${f.titulo.replace(/^(Gasto|Ingreso)/, '')}` : f.titulo) || (f.valor > 0 ? 'Ingreso' : 'Gasto'), valor: Math.abs(f.valor), entro: f.valor > 0 });
   }
   return { entro, salio, filas };
 }

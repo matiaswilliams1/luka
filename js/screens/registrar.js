@@ -8,7 +8,7 @@ import {
   boton, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado,
 } from '../ui/ui.js';
 import { formatoPesos, formatoMiles, revisarPesos } from '../core/dinero.js';
-import { ultimosUsados, atajosFrecuentes, cambiosDeSaldo, ultimoMovimiento, ordenarCategorias, textoEco, negocioPorDefecto, categoriaPorDefecto, categoriasDeFijos } from '../core/anotar.js';
+import { ultimosUsados, atajosFrecuentes, cambiosDeSaldo, ultimoMovimiento, ordenarCategorias, textoEco, negocioDeCategoria, categoriaPorDefecto, categoriasDeFijos, categoriaPorTexto } from '../core/anotar.js';
 import { fechaAlBorrarPago } from '../core/recurrentes.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import { saldoCuenta } from '../core/capital.js';
@@ -87,9 +87,17 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         ${segmentado({ nombre: 'tipo', etiqueta: '', valor: tipoIni, opciones: [{ valor: 'gasto', texto: '💸 Gasto' }, { valor: 'ingreso', texto: '💰 Ingreso' }] })}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', requerido: true, attrs: { autofocus: true } })}
         <p class="p-anotar-eco" aria-live="polite"></p>
+        ${campoTexto({ nombre: 'nota', etiqueta: '¿En qué? (opcional)', valor: nota || '', placeholder: 'Ej. galletas, gasolina, almuerzo', attrs: { maxlength: '80', autocomplete: 'off' } })}
         <button type="button" class="p-anotar-linea" data-reg="linea" aria-expanded="false"></button>
         <div class="pila" data-reg="cambiar" hidden>
           <div data-reg="cat"></div>
+          <div class="p-nueva-cat">
+            <button type="button" class="btn btn--texto btn--chico" data-reg="nuevacat-abrir">+ Nueva categoría</button>
+            <div class="p-nueva-cat__fila" data-reg="nuevacat" hidden>
+              <input type="text" class="campo__control" maxlength="40" autocomplete="off" placeholder="Ej. Moto, Mascota, Hotdogs" aria-label="Nombre de la nueva categoría">
+              <button type="button" class="btn btn--secundario btn--chico" data-reg="nuevacat-crear">Agregar</button>
+            </div>
+          </div>
           <div data-reg="cuenta"></div>
           ${verNegocio ? html`<div data-reg="neg"></div>` : ''}
         </div>
@@ -97,7 +105,6 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         <details class="detalles"><summary>Más opciones</summary>
           <div class="detalles__cuerpo">
             ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoyF, requerido: true })}
-            ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: nota || '' })}
           </div>
         </details>
         <div class="p-anotar-guardar">${boton('Guardar', { tipo: 'submit', bloque: true })}</div>
@@ -124,10 +131,12 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         const c = cat(form.querySelector('[name="categoriaId"]:checked')?.value);
         const cu = nombreCuenta(form.elements.cuentaId?.value);
         const negNombre = verNegocio ? d.negocios.find((n) => n.id === form.elements.negocioId?.value)?.nombre : '';
-        linea.textContent = `${c ? `${c.emoji} ${c.nombre}` : 'Sin categoría'} · ${t === 'gasto' ? 'de' : 'a'} ${cu}${negNombre ? ` · 🏷️ ${negNombre}` : ''} · cambiar`;
+        linea.textContent = `${c ? `${c.emoji} ${c.nombre}` : 'Sin categoría'} · ${t === 'gasto' ? 'de' : 'a'} ${cu}${negNombre ? ` · Negocio: ${negNombre}` : ''} · cambiar`;
         const aviso = $('[data-reg="aviso"]', form);
         if (aviso) aviso.hidden = !(ventasActivo && t === 'ingreso' && c?.id === 'cat-ventas');
       };
+      let negTocado = false; // si la persona eligió el negocio a mano, cambiar la categoría ya no lo mueve
+      const negDeCat = (t, catId) => negocioDeCategoria({ movimientos: d.movimientos, negocios: d.negocios, categoriaId: catId, tipo: t, ultimoNegocioId: ultimosUsados(d.movimientos, t)?.negocioId, explicitos: modulosEfectivos(d.ajustes, d) });
       // Vuelve a pintar categoría, cuenta y negocio según el tipo, sin tocar el valor escrito.
       const pintarTipo = (t, pre = {}) => {
         const def = porDefecto(d, t);
@@ -136,7 +145,8 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         montar($('[data-reg="cat"]', form), cats.length ? segmentado({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: catId, opciones: cats.map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` })) }) : '');
         montar($('[data-reg="cuenta"]', form), selector({ nombre: 'cuentaId', etiqueta: t === 'gasto' ? 'Pagado desde' : 'Entra a', valor: vivaCuenta(pre.cuentaId) ? pre.cuentaId : def.cuentaId, opciones: cuentas, requerido: true }));
         const neg = $('[data-reg="neg"]', form);
-        if (neg) montar(neg, selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: pre.negocioId || def.negocioId, opciones: d.negocios.map((n) => ({ valor: n.id, texto: n.nombre })) }));
+        negTocado = false;
+        if (neg) montar(neg, selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: pre.negocioId || negDeCat(t, catId) || def.negocioId, opciones: d.negocios.map((n) => ({ valor: n.id, texto: n.nombre })) }));
         const b = $('[type="submit"]', form);
         if (b) b.textContent = t === 'gasto' ? 'Guardar gasto' : 'Guardar ingreso';
         // Cada pestaña muestra solo sus atajos: «Repetir gasto» en Ingreso confundía.
@@ -145,13 +155,52 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         if (fila) fila.hidden = !fila.querySelector('[data-atajo]:not([hidden])');
         actualizarLinea();
       };
+      // Categoría propia sin salir de Anotar: antes solo se podía desde Ajustes.
+      const filaNueva = $('[data-reg="nuevacat"]', form);
+      const abrirNueva = $('[data-reg="nuevacat-abrir"]', form);
+      const inpNueva = filaNueva.querySelector('input');
+      abrirNueva.addEventListener('click', () => { filaNueva.hidden = false; abrirNueva.hidden = true; inpNueva.focus(); });
+      const crearCategoria = async () => {
+        const nombre = inpNueva.value.trim();
+        if (!nombre) { inpNueva.focus(); return; }
+        const t = tipoActual();
+        const igual = (a) => normalizarNombre(a) === normalizarNombre(nombre);
+        try {
+          const c = d.categorias.find((x) => !x.deleted && x.tipo === t && igual(x.nombre)) || await store.crear('categorias', { nombre, emoji: '🏷️', tipo: t });
+          if (!d.categorias.some((x) => x.id === c.id)) d.categorias.push(c);
+          pintarTipo(t, { categoriaId: c.id, cuentaId: form.elements.cuentaId?.value, negocioId: form.elements.negocioId?.value });
+          inpNueva.value = ''; filaNueva.hidden = true; abrirNueva.hidden = false;
+          toast(`Listo: categoría «${c.nombre}»`);
+        } catch (e) {
+          console.error('Nueva categoría:', e?.message);
+          toast('No se pudo crear la categoría. Intenta de nuevo', { tipo: 'error' });
+        }
+      };
+      $('[data-reg="nuevacat-crear"]', form).addEventListener('click', crearCategoria);
+      inpNueva.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); crearCategoria(); } });
       const r0 = form.querySelector(`[name="tipo"][value="${tipoIni}"]`); if (r0) r0.checked = true;
       pintarTipo(tipoIni, { categoriaId, cuentaId });
+      // «¿En qué?»: «galletas» elige Gastos hormiga, salvo que la persona ya eligiera la categoría a mano.
+      let catTocada = !!categoriaId;
+      form.elements.nota?.addEventListener('input', (ev) => {
+        if (catTocada || tipoActual() !== 'gasto') return;
+        const id = categoriaPorTexto(ev.target.value, d.categorias);
+        const r = id && form.querySelector(`[name="categoriaId"][value="${id}"]`);
+        if (!r || r.checked) return;
+        r.checked = true;
+        if (!negTocado && form.elements.negocioId) form.elements.negocioId.value = negDeCat('gasto', id);
+        actualizarLinea();
+      });
       form.addEventListener('change', (ev) => {
         const n = ev.target?.name;
+        if (n === 'categoriaId') catTocada = true;
         if (n === 'tipo') pintarTipo(ev.target.value);
         else if (n === 'cuentaId') { const c = ev.target.closest('.campo'); c?.classList.remove('campo--error'); c?.querySelector('.campo__error')?.remove(); actualizarLinea(); }
-        else if (n === 'categoriaId' || n === 'negocioId') actualizarLinea();
+        else if (n === 'categoriaId' || n === 'negocioId') {
+          if (n === 'negocioId') negTocado = true;
+          else if (!negTocado && form.elements.negocioId) form.elements.negocioId.value = negDeCat(tipoActual(), ev.target.value);
+          actualizarLinea();
+        }
       });
       form.addEventListener('input', (ev) => { if (ev.target?.name === 'valor' && eco) eco.textContent = textoEco(leerValor(ev.target.value)); });
       linea.addEventListener('click', () => { panel.hidden = !panel.hidden; linea.setAttribute('aria-expanded', String(!panel.hidden)); });
@@ -230,7 +279,7 @@ function porDefecto(d, tipo) {
   const viva = (id) => !!id && vivas.some((c) => c.id === id);
   const cuentaId = viva(u.cuentaId) ? u.cuentaId : (vivas.find((c) => c.tipo === 'efectivo') || vivas[0])?.id || '';
   const categoriaId = categoriaPorDefecto({ ultimaCategoriaId: u.categoriaId, categorias: d.categorias, tipo, delOficio: categoriasOficio(d), excluir: categoriasDeFijos(d.recurrentes, tipo) });
-  const negocioId = negocioPorDefecto({ ultimoNegocioId: u.negocioId, negocios: d.negocios, explicitos: modulosEfectivos(d.ajustes, d) });
+  const negocioId = negocioDeCategoria({ movimientos: d.movimientos, negocios: d.negocios, categoriaId, tipo, ultimoNegocioId: u.negocioId, explicitos: modulosEfectivos(d.ajustes, d) });
   const destinoId = viva(u.cuentaDestinoId) && u.cuentaDestinoId !== cuentaId ? u.cuentaDestinoId : vivas.find((c) => c.id !== cuentaId)?.id || '';
   return { cuentaId, categoriaId, negocioId, destinoId };
 }

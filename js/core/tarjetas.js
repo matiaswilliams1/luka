@@ -332,7 +332,8 @@ export function fechasTarjetas(datos, { desde = null, hasta, hoy }) {
       const propio = x.minimoPropio ?? x.pagoMinimo;
       if (propio <= 0) {
         if (x.pagoMinimo > 0 && x.minimoPropio === 0 && x.pagadoDesde > 0) {
-          items.push({ ...base, clave: `tarjeta:${t.id}:${x.fechaCorte}`, fecha: x.fechaLimite, detalle: `Pago total ${formatoPesos(x.pagoTotal)}`, monto: x.pagadoDesde, marca: { texto: `Ya pagaste el mínimo del ${formatoCorto(x.fechaLimite)}`, tono: 'ok' }, acciones: [], cuentaTexto: undefined, vencido: false, extra: { tarjetaId: t.id, fechaCorte: x.fechaCorte, cubierto: true } });
+          const falta = Math.max(0, x.pagoTotal - x.pagadoDesde); // W24: lo que falta para el total, no lo ya pagado
+          items.push({ ...base, clave: `tarjeta:${t.id}:${x.fechaCorte}`, fecha: x.fechaLimite, detalle: falta > 0 ? `Ya pagaste el mínimo (${formatoPesos(x.pagadoDesde)}). Si quieres no pagar intereses, faltan ${formatoPesos(falta)} para el total` : 'Tarjeta al día', monto: falta, marca: { texto: falta > 0 ? `Ya pagaste el mínimo del ${formatoCorto(x.fechaLimite)}` : 'Tarjeta al día', tono: 'ok' }, acciones: [], cuentaTexto: undefined, vencido: false, extra: { tarjetaId: t.id, fechaCorte: x.fechaCorte, cubierto: true } });
         }
         continue;
       }

@@ -1,5 +1,5 @@
 // Luka$ — service worker. Cambiar VERSION en cada publicación (luka-v5, luka-v5…).
-const VERSION = 'luka-v13';
+const VERSION = 'luka-v14';
 
 const ARCHIVOS = [
   './', './index.html', './manifest.webmanifest', './config.js',

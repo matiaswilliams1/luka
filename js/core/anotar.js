@@ -115,6 +115,20 @@ export function negocioPorDefecto({ ultimoNegocioId, negocios, explicitos }) {
   return 'neg-personal';
 }
 
+const CATS_DE_TRABAJO = ['cat-gasolina', 'cat-transporte', 'cat-celular', 'cat-papeleria', 'cat-lavado', 'cat-peajes', 'cat-mantenimiento', 'cat-soat', 'cat-carreras'];
+
+// W3: negocio de un registro. Gasto con categoría: el último negocio usado con esa categoría; si no hay,
+// quien tiene UN solo negocio además de Personal lo recibe en gastos de trabajo; si no, Personal. Lo demás: V3.
+export function negocioDeCategoria({ movimientos, negocios, categoriaId, tipo, ultimoNegocioId, explicitos }) {
+  if (tipo !== 'gasto' || !categoriaId) return negocioPorDefecto({ ultimoNegocioId, negocios, explicitos });
+  const lista = (negocios || []).filter((n) => n && !n.deleted);
+  const m = vivos(movimientos).filter((x) => x.tipo === 'gasto' && x.categoriaId === categoriaId && !x.recurrenteId && lista.some((n) => n.id === x.negocioId))
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
+  if (m) return m.negocioId;
+  const otros = lista.filter((n) => n.id !== 'neg-personal');
+  return otros.length === 1 && CATS_DE_TRABAJO.includes(categoriaId) ? otros[0].id : 'neg-personal';
+}
+
 // V17: la última categoría usada; si no, la primera del oficio que exista en ese tipo; si no «Otros».
 // R6 #23: `excluir` = categorías de gastos/ingresos fijos; nunca son la de un registro suelto por defecto.
 export function categoriaPorDefecto({ ultimaCategoriaId, categorias, tipo, delOficio = [], excluir = [] }) {
@@ -129,4 +143,33 @@ export function categoriaPorDefecto({ ultimaCategoriaId, categorias, tipo, delOf
 // R6 #23: ids de categorías que usan los gastos/ingresos fijos vivos de ese tipo.
 export function categoriasDeFijos(recurrentes, tipo) {
   return [...new Set((recurrentes || []).filter((r) => r && !r.deleted && r.tipo === tipo && r.categoriaId).map((r) => r.categoriaId))];
+}
+
+// Adivina la categoría por lo que la persona escribe en «¿En qué?». Solo propone ids que existan y estén vivos.
+const PALABRAS_CATEGORIA = [
+  ['cat-gasolina', ['gasolina', 'tanqueo', 'tanquear', 'acpm', 'combustible']],
+  ['cat-hormiga', ['galleta', 'tinto', 'cafe', 'snack', 'papas', 'gaseosa', 'dulce', 'chicle', 'helado', 'empanada', 'mecato', 'golosina', 'chocolate', 'agua']],
+  ['cat-comida', ['almuerzo', 'desayuno', 'cena', 'comida', 'hotdog', 'perro', 'hamburguesa', 'pizza', 'restaurante', 'corrientazo', 'arepa', 'pollo', 'rappi', 'domicilio']],
+  ['cat-mercado', ['mercado', 'supermercado', 'tienda', 'd1', 'ara', 'exito', 'olimpica', 'carulla', 'jumbo', 'verdura', 'fruta', 'huevos', 'leche', 'pan']],
+  ['cat-transporte', ['bus', 'taxi', 'uber', 'didi', 'pasaje', 'transmilenio', 'metro', 'sitp', 'parqueadero', 'peaje']],
+  ['cat-compras', ['ropa', 'zapatos', 'camisa', 'regalo', 'compra', 'tenis', 'pantalon']],
+  ['cat-salud', ['medico', 'cita', 'droga', 'drogueria', 'remedio', 'pastilla', 'medicamento']],
+  ['cat-diversion', ['cine', 'cerveza', 'trago', 'rumba', 'fiesta', 'concierto', 'paseo']],
+  ['cat-celular', ['recarga', 'plan celular', 'minutos', 'datos']],
+];
+const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ');
+export function categoriaPorTexto(texto, categorias) {
+  const t = ` ${sinTildes(texto).replace(/\s+/g, ' ').trim()} `;
+  if (t.trim().length < 3) return null;
+  const vivas = new Set((categorias || []).filter((c) => c && !c.deleted && c.tipo === 'gasto').map((c) => c.id));
+  for (const [id, palabras] of PALABRAS_CATEGORIA) {
+    if (!vivas.has(id)) continue;
+    // La palabra al inicio de una palabra del texto: «galletas» cuenta por «galleta», «hot dog» por «hotdog» abajo.
+    // Palabras cortas (pan, ara, d1) solo enteras: «pan» no debe atrapar «pantalón».
+    const esta = (p) => (p.length <= 4 ? t.includes(` ${p} `) || t.includes(` ${p}s `) : t.includes(` ${p}`) || (p.length >= 6 && t.replace(/ /g, '').includes(p)));
+    if (palabras.some(esta)) return id;
+  }
+  // Las categorías propias también cuentan: «moto» elige la categoría «Moto».
+  const propia = (categorias || []).find((c) => c && !c.deleted && c.tipo === 'gasto' && sinTildes(c.nombre).trim().length >= 3 && t.includes(` ${sinTildes(c.nombre).trim()}`));
+  return propia ? propia.id : null;
 }

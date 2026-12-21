@@ -455,7 +455,8 @@ export function resumenDeudasInicio(datos, hoy, { presupuesto } = {}) {
   const minimos = items.reduce((s, x) => s + Math.min(x.minimo, x.saldo), 0);
   const guardado = datos.ajustes?.presupuestoDeudas;
   const pres = Number.isInteger(presupuesto) && presupuesto > 0 ? presupuesto : Number.isInteger(guardado) && guardado > 0 ? guardado : presupuestoInicial(datos, Math.max(minimos, minimosDe(datos, `${hoy.slice(0, 7)}-01`)));
-  const mesLibre = planDePago(items, pres, 'cara', hoy).mesLibre;
+  const plan = planDePago(items, pres, 'cara', hoy);
+  const mesLibre = plan.mesLibre;
   const pt = pagadoTotal(datos, hoy);
   const bajasteMes = Math.max(0, debesEn(datos, `${hoy.slice(0, 7)}-01`) - pt.debes);
 
@@ -467,10 +468,12 @@ export function resumenDeudasInicio(datos, hoy, { presupuesto } = {}) {
     ...fechasTarjetas(datos, { desde: null, hasta: limite, hoy }),
   ].filter((i) => i.tipo === 'pago' && !i.marca && i.monto > 0)
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
-  const c = candidatos[0];
-  const siguiente = c ? (c.modulo === 'tarjetas'
+  // W18: primero lo que vence en 7 días o está atrasado; si no hay nada urgente, el extra va a la 1.ª del plan.
+  const c = candidatos.find((i) => i.fecha <= sumarDias(hoy, 7));
+  const p1 = plan.orden?.[0];
+  const siguiente = !c ? (p1 ? { tipo: items.find((x) => x.id === p1.id)?.tipo === 'tarjeta' ? 'tarjeta' : 'deuda', id: p1.id, nombre: p1.nombre, extra: true, valor: 0, fecha: null, vencido: false } : null) : (c.modulo === 'tarjetas'
     ? { tipo: 'tarjeta', id: c.extra.tarjetaId, nombre: nombreDe('tarjetas', c.extra.tarjetaId)?.nombre || c.titulo, valor: c.monto, fecha: c.fecha, vencido: c.fecha < hoy, cuentaTexto: c.cuentaTexto }
-    : { tipo: 'deuda', id: c.extra.deudaId, nombre: nombreDe('deudas', c.extra.deudaId)?.acreedor || c.titulo, valor: c.monto, fecha: c.fecha, vencido: c.fecha < hoy, cuentaTexto: c.cuentaTexto }) : null;
+    : { tipo: 'deuda', id: c.extra.deudaId, nombre: nombreDe('deudas', c.extra.deudaId)?.acreedor || c.titulo, valor: c.monto, fecha: c.fecha, vencido: c.fecha < hoy, cuentaTexto: c.cuentaTexto });
 
   const mes = pagosDelMes(datos, hoy);
   const mejor = planDePago(items, pres + 100000, 'cara', hoy).mesLibre;

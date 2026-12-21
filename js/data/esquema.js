@@ -31,7 +31,8 @@ const sembrado = (campos) => ({ ...campos, createdAt: FECHA_FABRICA, updatedAt: 
 
 export function categoriasPorDefecto() {
   const g = [
-    ['cat-comida', '🍽️', 'Comida'], ['cat-transporte', '🚌', 'Transporte'], ['cat-arriendo', '🏠', 'Arriendo'],
+    ['cat-comida', '🍽️', 'Comida'], ['cat-mercado', '🛒', 'Mercado'], ['cat-hormiga', '🐜', 'Gastos hormiga'],
+    ['cat-transporte', '🚌', 'Transporte'], ['cat-gasolina', '⛽', 'Gasolina'], ['cat-compras', '🛍️', 'Compras'], ['cat-arriendo', '🏠', 'Arriendo'],
     ['cat-servicios', '💡', 'Servicios'], ['cat-celular', '📱', 'Celular'], ['cat-suscripciones', '📺', 'Suscripciones'],
     ['cat-salud', '🩺', 'Salud'], ['cat-seguridad-social', '🛡️', 'Seguridad social'], ['cat-diversion', '🎉', 'Diversión'],
     ['cat-otros-gasto', '📦', 'Otros'], ['cat-intereses-pagados', '🏦', 'Intereses y cuota de manejo'],
