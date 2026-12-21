@@ -306,15 +306,15 @@ button.pill { cursor: pointer; }
 .opcion-registro__emoji { font-size: 32px; line-height: 1; }
 
 /* ---------- Toast ---------- */
-.toasts { position: fixed; z-index: 90; left: 0; right: 0; bottom: calc(var(--nav-alto) + var(--seg-abajo) + var(--e-3)); display: flex; flex-direction: column; align-items: center; gap: var(--e-2); pointer-events: none; padding: 0 var(--e-4); }
-@media (min-width: 900px) { .toasts { bottom: var(--e-5); padding-left: var(--riel); } }
-.sin-shell .toasts { bottom: calc(var(--seg-abajo) + var(--e-4)); }
-.toast { pointer-events: auto; display: flex; align-items: center; gap: var(--e-3); max-width: 480px; padding: 12px var(--e-4); border-radius: var(--r-m); background: var(--texto); color: #fff; font-size: var(--t-s); font-weight: 600; box-shadow: var(--sombra-2); animation: toast-entra 250ms var(--curva) backwards; }
+.toasts { position: fixed; z-index: 90; left: 0; right: 0; top: calc(var(--barra-alto, 0px) + var(--seg-arriba, 0px) + var(--e-2)); display: flex; flex-direction: column; align-items: center; gap: var(--e-2); pointer-events: none; padding: 0 var(--e-4); }
+@media (min-width: 900px) { .toasts { top: var(--e-5); padding-left: var(--riel); } }
+.sin-shell .toasts { top: calc(var(--seg-arriba, 0px) + var(--e-4)); }
+.toast { pointer-events: none; display: flex; align-items: center; gap: var(--e-3); max-width: 480px; padding: 12px var(--e-4); border-radius: var(--r-m); background: var(--texto); color: #fff; font-size: var(--t-s); font-weight: 600; box-shadow: var(--sombra-2); animation: toast-entra 250ms var(--curva) backwards; }
 .toast--ok { background: var(--luka-700); }
 .toast--error { background: var(--peligro); }
-.toast--sale { opacity: 0; transform: translateY(8px); transition: all 200ms ease-in; }
-.toast__accion { background: rgba(255,255,255,.2); color: #fff; border: 0; border-radius: var(--r-s); padding: 6px 12px; font-weight: 800; font-size: var(--t-s); }
-@keyframes toast-entra { from { opacity: 0; transform: translateY(16px) scale(.96); } }
+.toast--sale { opacity: 0; transform: translateY(-8px); transition: all 200ms ease-in; }
+.toast__accion { pointer-events: auto; min-height: 44px; background: rgba(255,255,255,.2); color: #fff; border: 0; border-radius: var(--r-s); padding: 6px 12px; font-weight: 800; font-size: var(--t-s); }
+@keyframes toast-entra { from { opacity: 0; transform: translateY(-16px) scale(.96); } }
 
 /* ---------- Celebración ---------- */
 .confeti { position: fixed; inset: 0; z-index: 100; overflow: hidden; pointer-events: none; }

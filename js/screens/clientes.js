@@ -7,12 +7,13 @@ import {
 import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos } from '../core/dinero.js';
 import { hoy, formatoCorto } from '../core/fechas.js';
-import { estadoPrestamo } from '../core/prestamos.js';
+import { estadoPrestamo, lineaCuentaAbierta } from '../core/prestamos.js';
 import {
   loQueDebe, enlaceWhatsApp, textoRecordatorio, fechaDeCobro, cobrosDelCliente, quienMeDebe, historialCliente,
   resumenAnualCliente, textoEstadoCuenta, textoCobroPersona, nombreSaludo, lineaAlDia, formatoTelefono, enlaceWhatsAppLibre,
 } from '../core/clientes.js';
 import { palabrasCredito } from '../core/perfil.js';
+import * as perfilMod from '../core/perfil.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import './quien-debe.js';
 
@@ -66,8 +67,11 @@ async function comprimirImagen(archivo, max = 1280) {
   return blob;
 }
 
-registrarPantalla('clientes', { titulo: 'Clientes', pestaña: 'clientes', render: renderClientes });
-registrarPantalla('cliente', { titulo: 'Cliente', pestaña: 'clientes', atras: 'clientes', render: renderCliente });
+// Plan 8: «Personas» para quien solo es pensionado y presta; «Clientes» para el resto.
+const palabra = () => { try { return perfilMod.palabraClientes?.(store.datos()) || 'Clientes'; } catch { return 'Clientes'; } };
+const esPersonas = () => palabra() === 'Personas';
+registrarPantalla('clientes', { titulo: () => palabra(), pestaña: 'clientes', render: renderClientes });
+registrarPantalla('cliente', { titulo: () => (esPersonas() ? 'Persona' : 'Cliente'), pestaña: 'clientes', atras: 'clientes', render: renderCliente });
 
 // ---------- Lista ----------
 
@@ -82,7 +86,7 @@ function filasClientes(d, hoyF) {
   if (!lista.length) {
     return d.clientes.length
       ? listaVacia({ icono: '🔍', titulo: 'Sin resultados', texto: 'Prueba con otro nombre.' })
-      : listaVacia({ icono: '🙋', titulo: 'Aún no tienes clientes', texto: 'Se crean solos al registrar un préstamo, una venta a crédito o un servicio. También puedes crearlos aquí.' });
+      : listaVacia({ icono: '🙋', titulo: `Aún no tienes ${palabra().toLowerCase()}`, texto: 'Se crean solos al registrar un préstamo, una venta a crédito o un servicio. También puedes crearlos aquí.' });
   }
   return html`<div class="lista">${lista.map((c) => {
     const { total } = loQueDebe(d, c.id, hoyF);
@@ -104,7 +108,7 @@ function renderClientes(cont) {
     <div class="pila pila--grande">
       ${campoTexto({ nombre: 'buscar', etiqueta: 'Buscar', tipo: 'search', valor: busqueda, placeholder: 'Buscar por nombre' })}
       <div data-lista>${filasClientes(d, hoyF)}</div>
-      ${boton('Nuevo cliente', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nuevo' } })}
+      ${boton(esPersonas() ? 'Nueva persona' : 'Nuevo cliente', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nuevo' } })}
     </div>`, { nuevo: () => abrirFormCliente() });
   raiz.addEventListener('input', (ev) => {
     if (ev.target.name !== 'buscar') return;
@@ -155,6 +159,8 @@ function renderCliente(cont, { id } = {}) {
   };
   const filaHistorial = (h) => html`<span class="cb-historial__fecha">${formatoCorto(h.fecha)}</span><span>${h.texto}</span><span class="negrita">${formatoPesos(h.valor)}</span>`;
 
+  // V30: el producto de una venta fiada o a cuotas (si la venta lo guardó).
+  const productoDe = (p) => d.movInventario.find((m) => !m.deleted && m.productoId && (m.prestamoId === p.id || m.id === p.ventaId))?.productoId || null;
   const dato = (rotulo, valor) => (valor ? html`<div><div class="texto-3">${rotulo}</div><div>${valor}</div></div>` : '');
 
   const raiz = pintar(cont, html`
@@ -194,12 +200,12 @@ function renderCliente(cont, { id } = {}) {
 
       ${debe.prestamos.length ? html`<div class="pila pila--chica">
         <div class="seccion-titulo">Préstamos · ${formatoPesos(debe.totalPrestamos)}</div>
-        <div class="lista">${conSaldo.filter((x) => debe.prestamos.some((y) => y.id === x.p.id)).map((x) => filaDeuda(x, formatoPesos(x.p.totalDevolver) + ' · ' + x.p.frecuencia))}</div>
+        <div class="lista">${conSaldo.filter((x) => debe.prestamos.some((y) => y.id === x.p.id)).map((x) => filaDeuda(x, formatoPesos(x.p.totalDevolver) + ' · ' + (x.p.abierto || x.p.fiado ? lineaCuentaAbierta(x.p) : x.p.frecuencia)))}</div>
       </div>` : ''}
 
       ${debe.ventas.length ? html`<div class="pila pila--chica">
         <div class="seccion-titulo">${palabras.plural} · ${formatoPesos(debe.totalVentas)}</div>
-        <div class="lista">${conSaldo.filter((x) => debe.ventas.some((y) => y.id === x.p.id)).map((x) => html`<div>${filaDeuda(x, debe.ventas.find((y) => y.id === x.p.id).texto)}${contacto(x.p.id) ? html`<div class="cb-servicio">${contacto(x.p.id)}</div>` : ''}</div>`)}</div>
+        <div class="lista">${conSaldo.filter((x) => debe.ventas.some((y) => y.id === x.p.id)).map((x) => html`<div>${filaDeuda(x, debe.ventas.find((y) => y.id === x.p.id).texto)}${productoDe(x.p) ? html`<div class="cb-servicio">${boton('Ver el producto ▸', { variante: 'texto', chico: true, attrs: { 'data-accion': 'ver-producto', 'data-id': productoDe(x.p) } })}</div>` : ''}${contacto(x.p.id) ? html`<div class="cb-servicio">${contacto(x.p.id)}</div>` : ''}</div>`)}</div>
       </div>` : ''}
 
       ${debe.servicios.length ? html`<div class="pila pila--chica">
@@ -257,6 +263,7 @@ function renderCliente(cont, { id } = {}) {
     },
     'ver-historial': () => abrirHoja({ titulo: 'Historial', ancho: 'ancho', contenido: html`<div class="cb-historial">${historial.map(filaHistorial)}</div>` }),
     prestamo: () => abrirFormPrestamo({ clienteId: id }),
+    'ver-producto': (el) => ir('producto', { id: el.dataset.id }),
     'cobrar-servicio': async (el) => { await abrirCobroServicio(el.dataset.id); renderCliente(cont, { id }); },
     foto: (el) => el.closest('.pantalla')?.querySelector('[data-subir]')?.click(),
     'ver-foto': (el) => verFoto(el.dataset.id),
@@ -382,15 +389,16 @@ export function abrirFormCliente({ id = null } = {}) {
   const c = id ? store.obtener('clientes', id) : null;
   const usaPrestamos = (() => { const dd = store.datos(); return modulosEfectivos(dd.ajustes, dd).has('prestamos'); })();
   const fi = c?.fiador || {};
+  const pers = esPersonas();
   return hojaForm({
-    titulo: c ? 'Editar cliente' : 'Nuevo cliente',
+    titulo: `${c ? 'Editar' : pers ? 'Nueva' : 'Nuevo'} ${pers ? 'persona' : 'cliente'}`,
     ancho: 'ancho',
     contenido: html`
       <form class="pila" novalidate>
         ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: c?.nombre || '', requerido: true, placeholder: 'Nombre completo' })}
-        ${segmentado({ nombre: 'trato', etiqueta: 'Cómo saludarlo en los mensajes', valor: c?.trato || '', opciones: [{ valor: '', texto: 'Por su nombre' }, { valor: 'don', texto: 'Don' }, { valor: 'dona', texto: 'Doña' }] })}
+        ${usaPrestamos ? segmentado({ nombre: 'trato', etiqueta: 'Cómo saludarlo en los mensajes', valor: c?.trato || '', opciones: [{ valor: '', texto: 'Por su nombre' }, { valor: 'don', texto: 'Don' }, { valor: 'dona', texto: 'Doña' }, { valor: 'empresa', texto: 'Empresa' }] }) : ''}
         ${campoTexto({ nombre: 'telefono', etiqueta: 'Teléfono (opcional)', valor: c?.telefono || '', tipo: 'tel', placeholder: '300 123 4567' })}
-        ${usaPrestamos ? campoTexto({ nombre: 'cedula', etiqueta: 'Cédula (opcional)', valor: c?.cedula || '' }) : ''}
+        ${usaPrestamos ? campoTexto({ nombre: 'cedula', etiqueta: 'Cédula o documento (opcional)', valor: c?.cedula || '' }) : ''}
         ${campoTexto({ nombre: 'direccion', etiqueta: 'Dirección o barrio (opcional)', valor: c?.direccion || '' })}
         ${usaPrestamos ? segmentado({ nombre: 'calificacion', etiqueta: 'Calificación', valor: c?.calificacion || '', opciones: [{ valor: '', texto: 'Sin calificar' }, { valor: 'bueno', texto: '🟢 Bueno' }, { valor: 'regular', texto: '🟡 Regular' }, { valor: 'malo', texto: '🔴 Malo' }] }) : ''}
         ${usaPrestamos ? html`<details class="detalles" ${(c?.fiador) ? crudo('open') : ''}>

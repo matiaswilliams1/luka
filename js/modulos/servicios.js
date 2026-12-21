@@ -2,6 +2,7 @@
 import { registrarModulo } from './registro.js';
 import { aportePatrimonio, transaccionesServicios, fechasServicios, porCobrar } from '../core/servicios.js';
 import { abrirServicioPrestado, abrirCobroServicio, accionIguala } from '../screens/servicios.js';
+import { cuentaPorDefecto } from '../screens/inventario.js';
 import { formatoPesos } from '../core/dinero.js';
 
 registrarModulo({
@@ -13,7 +14,7 @@ registrarModulo({
   usaClientes: true,
   pestana: { id: 'servicios', texto: 'Servicios', icono: 'servicios', ruta: 'servicios' },
   registrar: [{ clave: 'servicio', emoji: '💼', texto: 'Servicio prestado', abrir: () => abrirServicioPrestado() }],
-  fechas: (datos, { desde, hasta, hoy }) => fechasServicios(datos, { desde, hasta, hoy }),
+  fechas: (datos, { desde, hasta, hoy }) => fechasServicios(datos, { desde, hasta, hoy, cuentaId: cuentaPorDefecto(datos) }),
   ejecutar: async (clave, item) => {
     if (clave === 'cobrado') await abrirCobroServicio(item.extra.id);
     else if (['recibido', 'por-cobrar', 'omitir'].includes(clave)) await accionIguala(clave, item.extra.recurrenteId, item.fecha);

@@ -4,13 +4,13 @@ import {
   html, $, toast, confirmar, celebrar, boton, cifra, etiqueta, fila, listaVacia,
   campoTexto, campoDinero, campoFecha, selector, segmentado,
 } from '../ui/ui.js';
-import { registrarPantalla } from '../ui/router.js';
+import { registrarPantalla, ir } from '../ui/router.js';
 import { ayuda } from '../ui/ayuda.js';
 import { formatoPesos } from '../core/dinero.js';
 import { esFechaValida, formatoCorto, formatoFecha, diasEntre, hoy, sumarDias, formatoRelativo } from '../core/fechas.js';
 import { normalizarRecurrente, siguienteFecha } from '../core/recurrentes.js';
 import { validarServicioPrestado, abonarServicio, porCobrar, generarDesdeRecurrente } from '../core/servicios.js';
-import { enlaceWhatsApp, textoCobroServicio } from '../core/clientes.js';
+import { enlaceWhatsApp, textoCobroServicio, quienMeDebe } from '../core/clientes.js';
 import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import { pintar, hojaForm, alEnviar, pausa, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { cuentaPorDefecto, opcionesClientes, conectarNuevoCliente } from './inventario.js';
@@ -45,6 +45,7 @@ function renderServicios(cont) {
   const clientes = new Map(d.clientes.map((c) => [c.id, c.nombre]));
   const telefonos = new Map(d.clientes.filter((c) => c.telefono).map((c) => [c.id, String(c.telefono)]));
   const pc = porCobrar(d, hoyF);
+  const fijos = quienMeDebe(d, hoyF).fijosPorCobrar || 0; // V11: lo que Inicio suma de más, dicho aparte
   const catalogo = d.servicios.filter((s) => !s.archivado).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   const igualas = d.recurrentes.filter((r) => r.tipo === 'servicio').sort((a, b) => String(a.proximaFecha).localeCompare(String(b.proximaFecha)));
   const mes = hoyF.slice(0, 7);
@@ -56,6 +57,7 @@ function renderServicios(cont) {
       <div class="tarjeta tarjeta--luka">
         <div class="ng-hero-titulo">Servicios por cobrar ${ayuda('por-cobrar')}</div>
         ${cifra(pc.total, { tam: 'xl' })}
+        ${fijos > 0 ? html`<div class="ng-hero-aviso">+ ${formatoPesos(fijos)} de cobros fijos que tocan hoy o ya vencieron · ${boton('Ver quién me debe ▸', { variante: 'texto', chico: true, attrs: { 'data-accion': 'quien-debe' } })}</div>` : ''}
         ${pc.vencido > 0 ? html`<div class="ng-hero-aviso">${formatoPesos(pc.vencido)} ya venció. ¡Es hora de cobrar!</div>` : ''}
         <div class="ng-stats">
           <div class="ng-stat"><div class="ng-stat__valor">${pc.lista.length}</div><div class="ng-stat__rotulo">por cobrar</div></div>
@@ -107,6 +109,7 @@ function renderServicios(cont) {
       </div>
     </div>`, {
     nuevo: () => abrirServicioPrestado(),
+    'quien-debe': () => ir('quien-debe'),
     editar: (el) => abrirServicioPrestado({ id: el.dataset.id }),
     cobrado: (el) => cobrarServicio(el.dataset.id),
     iguala: () => abrirFormIguala(),
@@ -179,8 +182,9 @@ export async function accionIguala(accion, recId, fecha) {
   const { prestado, cambiosRecurrente } = generarDesdeRecurrente(rec, fecha, { cobrado, cuentaId, hoy: hoy() });
   const s = await store.crear('serviciosPrestados', prestado);
   await store.actualizar('recurrentes', recId, cambiosRecurrente);
-  if (cobrado) celebrar(`¡Recibido! ${formatoPesos(rec.valor)}`);
-  toast(cobrado ? 'Entró a tu cuenta' : 'Quedó por cobrar', { tipo: 'ok', accion: { texto: 'Editar', alTocar: () => abrirServicioPrestado({ id: s.id }) } });
+  // V12: dice a qué cuenta entró y deja cambiarla con un toque.
+  const nombreCuenta = cobrado ? store.obtener('cuentas', cuentaId)?.nombre : '';
+  toast(cobrado ? `Cobrado ${formatoPesos(rec.valor)}${nombreCuenta ? ` · a ${nombreCuenta}` : ''}` : 'Quedó por cobrar', { tipo: 'ok', accion: { texto: cobrado ? 'Cambiar cuenta' : 'Editar', alTocar: () => abrirServicioPrestado({ id: s.id }) } });
   return s.id;
 }
 

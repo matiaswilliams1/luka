@@ -181,7 +181,7 @@ export function gananciaNegocios({ datos, transacciones = [], desde, hasta, hoy,
     if (t.sinCosto) { fila(id).fiadoSinCosto += t.valor; continue; } // fiado rápido: sin producto ni costo, no entra en la ganancia
     // shortcut: sueldos e ingresos sueltos de la casa no son «ventas»; solo los de un negocio (o de servicios/intereses) cuentan.
     if (t.tipo === 'ingreso' && t.categoriaId === 'cat-intereses') fila(id).intereses += t.valor; // C15: aparte de lo vendido
-    else if (t.tipo === 'ingreso' && !(id === 'neg-personal' && t.origen === 'movimientos')) fila(id).vendiste += t.valor;
+    else if (t.tipo === 'ingreso' && !(id === 'neg-personal' && t.origen === 'movimientos' && t.categoriaId !== 'cat-ventas')) fila(id).vendiste += t.valor;
     else if (t.tipo === 'gasto' && id !== 'neg-personal') fila(id).gastos += t.valor;
   }
   for (const s of vivos(datos.serviciosPrestados)) {

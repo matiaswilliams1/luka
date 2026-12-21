@@ -1,6 +1,7 @@
 // Registro de módulos (puro: no importa store ni ui). Inicio, navegación, «+ Registrar», agenda, patrimonio,
 // reportes, consejos y logros solo leen este registro; cada módulo se declara en js/modulos/<id>.js.
 import { modulosEfectivos } from '../data/esquema.js';
+import { palabraClientes } from '../core/perfil.js';
 
 const defs = new Map();
 
@@ -38,7 +39,7 @@ export function pestanas(datos) {
   for (const m of elegidos(datos)) {
     if (m.pestana && !vistas.has(m.pestana.id)) { vistas.add(m.pestana.id); out.push({ orden: m.orden, emoji: m.emoji, ...m.pestana }); }
   }
-  if (usaClientes(datos) && !vistas.has('clientes')) out.push({ id: 'clientes', texto: 'Clientes', emoji: '🙋', icono: 'clientes', ruta: 'clientes', orden: 15 });
+  if (usaClientes(datos) && !vistas.has('clientes')) out.push({ id: 'clientes', texto: palabraClientes(datos), emoji: '🙋', icono: 'clientes', ruta: 'clientes', orden: 15 });
   return out.sort((a, b) => a.orden - b.orden);
 }
 

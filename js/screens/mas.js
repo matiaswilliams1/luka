@@ -2,6 +2,7 @@
 import * as store from '../data/store.js';
 import { enlaces, usaClientes, pestanas, bloquesInicio, activos } from '../modulos/registro.js';
 import { hoy } from '../core/fechas.js';
+import { palabraClientes } from '../core/perfil.js';
 import { registrarPantalla } from '../ui/router.js';
 import { html, montar } from '../ui/ui.js';
 
@@ -17,7 +18,7 @@ registrarPantalla('mas', {
       { texto: 'Agenda', emoji: '📅', ruta: 'agenda' },
       ...(usaClientes(d) ? [{ texto: 'Quién me debe', emoji: '📋', ruta: 'quien-debe' }] : []),
       ...enlaces(d),
-      ...(usaClientes(d) ? [{ texto: 'Clientes', emoji: '🙋', ruta: 'clientes' }] : []),
+      ...(usaClientes(d) ? [{ texto: palabraClientes(d), emoji: '🙋', ruta: 'clientes' }] : []),
       { texto: 'Mis módulos', emoji: '🧩', ruta: 'modulos' },
       { texto: 'Guía de inicio', emoji: '🧭', ruta: 'guia' },
       { texto: 'Ajustes', emoji: '⚙️', ruta: 'ajustes' },

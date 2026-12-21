@@ -6,13 +6,25 @@ import { normalizarNombre } from './nota.js';
 
 const TITULOS = ['don', 'doña', 'dona', 'dr', 'dra', 'sr', 'sra', 'señor', 'señora', 'senor', 'senora'];
 /** Palabra para saludar: «Doña Rosa» si empieza por un tratamiento, si no la primera palabra. */
+const PALABRAS_EMPRESA = ['estudio', 'cafe', 'tienda', 'taller', 'ferreteria', 'drogueria', 'restaurante', 'panaderia', 'almacen', 'distribuidora', 'inversiones', 'grupo', 'constructora', 'consultorio', 'despacho'];
+const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** V21: ¿el nombre es de una empresa? (por su primera palabra o por terminar en S.A.S./Ltda). */
+const pareceEmpresa = (nombre) => {
+  const t = String(nombre || '').trim();
+  return PALABRAS_EMPRESA.includes(sinTildes(t.split(/\s+/)[0])) || /\b(s\.?a\.?s\.?|ltda\.?)$/i.test(t);
+};
 export function nombreSaludo(nombre, trato = '') {
+  if (trato === 'empresa' || (!trato && pareceEmpresa(nombre))) return String(nombre || '').trim();
   const [a = '', b] = String(nombre || '').trim().split(/\s+/);
   if (trato === 'don' || trato === 'dona') return `${trato === 'don' ? 'Don' : 'Doña'} ${a}`.trim();
   return b && TITULOS.includes(a.replace(/\.$/, '').toLowerCase()) ? `${a} ${b}` : a;
 }
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
+/** V11: un ingreso fijo no se cuenta si el mismo cliente ya tiene un servicio mensual activo con el mismo valor (±10 %) o nombre. */
+const duplicaServicio = (r, lista) => r.tipo === 'ingreso' && lista.some((x) => x !== r && x.tipo === 'servicio' && x.activo !== false && !x.deleted
+  && (r.clienteId ? x.clienteId === r.clienteId && (normalizarNombre(x.nombre) === normalizarNombre(r.nombre) || Math.abs(x.valor - r.valor) <= 0.1 * Math.max(x.valor, r.valor)) // mismo cliente y mismo valor (±10 %) o nombre
+    : !x.clienteId && normalizarNombre(x.nombre) === normalizarNombre(r.nombre)));
 const suma = (l, k) => l.reduce((s, x) => s + x[k], 0);
 
 /** «Fiado», «Arroz», «Arroz y Gaseosa», «Arroz, Gaseosa y 2 más»... según lo que se llevó. */
@@ -44,7 +56,7 @@ export function loQueDebe(datos, clienteId, hoy) {
     .map((s) => ({ id: s.id, valor: s.valor, descripcion: s.descripcion || 'Servicio', fechaVence: s.fechaVence || null }));
   // Cobros fijos de ingreso ya vencidos o de hoy: los mismos que cuenta quienMeDebe, para que ambas cifras cuadren.
   const fijos = vivos(datos.recurrentes)
-    .filter((r) => r.clienteId === clienteId && (r.tipo === 'ingreso' || r.tipo === 'servicio') && r.activo !== false && r.valor > 0 && r.proximaFecha && r.proximaFecha <= hoy)
+    .filter((r) => r.clienteId === clienteId && !duplicaServicio(r, vivos(datos.recurrentes)) && (r.tipo === 'ingreso' || r.tipo === 'servicio') && r.activo !== false && r.valor > 0 && r.proximaFecha && r.proximaFecha <= hoy)
     .map((r) => ({ id: r.id, valor: r.valor, nombre: r.nombre || 'Cobro fijo' }));
   const totalPrestamos = suma(prestamos, 'saldo'); const totalVentas = suma(ventas, 'saldo'); const totalServicios = suma(servicios, 'valor'); const totalFijos = suma(fijos, 'valor');
   return { prestamos, ventas, servicios, fijos, totalPrestamos, totalVentas, totalServicios, totalFijos, total: totalPrestamos + totalVentas + totalServicios + totalFijos };
@@ -134,8 +146,9 @@ export function quienMeDebe(datos, hoy) {
     });
   }
   // Cobros fijos de ingreso (honorarios, arriendos) que ya tocaba recibir y no se han marcado.
-  for (const r of vivos(datos.recurrentes)) {
-    if ((r.tipo !== 'ingreso' && r.tipo !== 'servicio') || r.activo === false || !(r.valor > 0) || !r.proximaFecha || r.proximaFecha > hoy) continue;
+  const todosFijos = vivos(datos.recurrentes);
+  for (const r of todosFijos) {
+    if ((r.tipo !== 'ingreso' && r.tipo !== 'servicio') || r.activo === false || !(r.valor > 0) || !r.proximaFecha || r.proximaFecha > hoy || duplicaServicio(r, todosFijos)) continue;
     const nombre = r.nombre || 'Cobro fijo';
     const dias = Math.max(0, diasEntre(r.proximaFecha, hoy));
     (r.clienteId ? doCliente(r.clienteId) : persona(`fijo:${normalizarNombre(nombre)}`, null, nombre, null)).items.push({
@@ -149,7 +162,7 @@ export function quienMeDebe(datos, hoy) {
     // Sin fecha de cobro no hay atraso: el servicio solo está «por cobrar».
     const dias = s.fechaVence ? Math.max(0, diasEntre(s.fechaVence, hoy)) : 0;
     doCliente(s.clienteId).items.push({
-      tipo: 'servicio', id: s.id, texto: `Servicio ${s.descripcion || ''}`.trim(), saldo: s.valor, fecha,
+      tipo: 'servicio', id: s.id, descripcion: s.descripcion || '', texto: `Servicio ${s.descripcion || ''}`.trim(), saldo: s.valor, fecha,
       diasAtraso: dias, vencido: dias > 0 ? s.valor : 0, ruta: s.clienteId ? `cliente?id=${s.clienteId}` : 'servicios',
     });
   }
@@ -172,6 +185,9 @@ export function quienMeDebe(datos, hoy) {
   lista.sort((a, b) => b.diasAtraso - a.diasAtraso || b.total - a.total);
   return {
     total: suma(lista, 'total'), vencido: suma(lista, 'vencido'), personas: lista,
+    // Cobros fijos (iguala, arriendo) que tocan hoy o ya vencieron: Servicios los muestra aparte.
+    fijosPorCobrar: lista.reduce((n, x) => n + suma(x.items.filter((i) => i.tipo === 'fijo'), 'saldo'), 0),
+    fijosHoy: lista.reduce((n, x) => n + suma(x.items.filter((i) => i.tipo === 'fijo' && i.fecha === hoy), 'saldo'), 0),
     nVencidos: lista.reduce((n, x) => n + x.items.filter((i) => i.vencido > 0).length, 0),
   };
 }
@@ -216,7 +232,7 @@ export function historialCliente(datos, clienteId, { palabra = 'venta a crédito
     const venta = p.fiado || p.origen === 'venta';
     out.push({
       fecha: p.fechaInicio, tipo: venta ? 'venta' : 'prestamo', valor: venta ? p.totalDevolver : p.entregado ?? p.totalDevolver,
-      texto: p.fiado ? 'Fiado' : venta ? `Venta a crédito: ${textoVenta(p, movs, productos)}` : 'Préstamo entregado',
+      texto: p.fiado ? (p.nota ? `Fiado · ${p.nota}` : 'Fiado') : venta ? `Venta a crédito: ${textoVenta(p, movs, productos)}` : 'Préstamo entregado',
     });
   }
   for (const g of vivos(datos.pagos)) {
@@ -227,7 +243,8 @@ export function historialCliente(datos, clienteId, { palabra = 'venta a crédito
   for (const s of vivos(datos.serviciosPrestados)) {
     if (s.clienteId !== clienteId) continue;
     if (!s.abonoDe) out.push({ fecha: s.fecha, tipo: 'servicio', valor: s.valorOriginal ?? s.valor, texto: `Servicio: ${s.descripcion || 'Servicio'}` });
-    if (s.estado === 'cobrado' && s.fechaCobro) out.push({ fecha: s.fechaCobro, tipo: 'cobro', valor: s.valor, texto: `Cobro: ${s.descripcion || 'Servicio'}` });
+    // V37: lo que entra de un servicio se llama siempre «Abono».
+    if (s.estado === 'cobrado' && s.fechaCobro) out.push({ fecha: s.fechaCobro, tipo: 'cobro', valor: s.valor, texto: `Abono: ${s.descripcion || 'Servicio'}` });
   }
   return out.filter((x) => x.fecha).sort((a, b) => b.fecha.localeCompare(a.fecha));
 }
@@ -247,10 +264,10 @@ export function textoEstadoCuenta(datos, clienteId, hoyF, { palabra } = {}) {
   const p = quienMeDebe(datos, hoyF).personas.find((x) => x.clienteId === clienteId);
   const anio = String(hoyF).slice(0, 4);
   const pagos = historialCliente(datos, clienteId, { palabra }).filter((x) => (x.tipo === 'abono' || x.tipo === 'cobro') && x.fecha.startsWith(anio));
-  const L = [`Hola ${nombreSaludo(c?.nombre, c?.trato)}, este es su estado de cuenta al ${formatoCorto(hoyF)}:`];
+  const L = [`Hola, ${nombreSaludo(c?.nombre, c?.trato)}, este es su estado de cuenta al ${formatoCorto(hoyF)}:`];
   if (p) {
     L.push('Debe:');
-    for (const i of p.items) L.push(`• ${i.texto}: ${formatoPesos(i.saldo)}${i.diasAtraso > 0 ? ` (venció ${hace(i.diasAtraso)})` : ''}`);
+    for (const i of p.items) L.push(`• ${i.tipo === 'servicio' && i.descripcion ? i.descripcion : i.texto}: ${formatoPesos(i.saldo)}${i.diasAtraso > 0 ? ` (venció ${hace(i.diasAtraso)})` : ''}`);
     L.push(`Total que debe: ${formatoPesos(p.total)}`);
   } else L.push('No tiene saldos pendientes.');
   if (pagos.length) {

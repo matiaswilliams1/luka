@@ -3,8 +3,8 @@ import { registrarModulo } from './registro.js';
 import {
   fechasTarjetas, aportePatrimonio, transaccionesTarjetas, alertasTarjetas, tarjetaPagadaTotal,
 } from '../core/tarjetas.js';
-import '../screens/deudas.js'; // la pantalla «deudas» muestra también las tarjetas
-import { abrirCompraTarjeta, abrirPagarTarjeta } from '../screens/tarjetas.js';
+import { pintarBloqueDeudas, alAccionBloqueDeudas } from '../screens/deudas.js'; // la pantalla «deudas» muestra también las tarjetas
+import { abrirCompraTarjeta, abrirPagarTarjeta, pagarMinimoRapido } from '../screens/tarjetas.js';
 
 registrarModulo({
   id: 'tarjetas',
@@ -17,9 +17,12 @@ registrarModulo({
     { clave: 'compra-tarjeta', emoji: '💳', texto: 'Compra con tarjeta', abrir: () => abrirCompraTarjeta({}) },
     { clave: 'pago-tarjeta', emoji: '✅', texto: 'Pago de tarjeta', abrir: () => abrirPagarTarjeta() },
   ],
+  // Si Deudas está prendido, el bloque «Tus deudas» ya lo pinta ese módulo (incluye las tarjetas).
+  bloques: [{ id: 'plan-tarjetas', orden: 20, pintar: (ctx) => (ctx?.activos?.has('deudas') ? '' : pintarBloqueDeudas(ctx, 'plan-tarjetas')), alAccion: alAccionBloqueDeudas }],
   fechas: (datos, { desde, hasta, hoy }) => fechasTarjetas(datos, { desde, hasta, hoy }),
   ejecutar: async (clave, item) => {
-    if (clave === 'pagar') await abrirPagarTarjeta(item.extra?.tarjetaId || null);
+    if (clave === 'pagar' && item.extra?.tarjetaId) await pagarMinimoRapido(item.extra.tarjetaId); // un toque con Deshacer; otro valor: la ficha
+    else if (clave === 'pagar') await abrirPagarTarjeta(null);
   },
   editar: {
     comprasTarjeta: (id) => abrirCompraTarjeta({ id }),

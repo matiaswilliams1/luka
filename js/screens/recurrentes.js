@@ -5,8 +5,11 @@ import { html, $, toast, confirmar, mostrarErrores, boton, cifra, fila, listaVac
 import { registrarPantalla } from '../ui/router.js';
 import { hoy, formatoCorto, sumarDias } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
-import { normalizarRecurrente, validarRecurrente, totalMensual, siguienteFecha, categoriaPorNombre } from '../core/recurrentes.js';
-import { ultimosUsados } from '../core/anotar.js';
+import { normalizarRecurrente, validarRecurrente, totalMensual, siguienteFecha, categoriaPorNombre, fijoDuplicado } from '../core/recurrentes.js';
+import { ultimosUsados, categoriaPorDefecto, ordenarCategorias } from '../core/anotar.js';
+import { pagosDelMes } from '../core/deudas.js';
+import * as perfilMod from '../core/perfil.js';
+import { modulosEfectivos } from '../data/esquema.js';
 import { pintar, hojaForm, alEnviar, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 
 // El botón «?» es de otra pieza: si no está, la pantalla funciona igual.
@@ -35,6 +38,7 @@ async function abrir(editado, tipoIni) {
   };
   const clientes = (d.clientes || []).filter((c) => !c.deleted).map((c) => ({ valor: c.id, texto: c.nombre }));
   // Categorías del perfil primero (mismo criterio que al anotar).
+  const delOficio = () => perfilMod.categoriasDelOficio?.(d.ajustes, modulosEfectivos(d.ajustes, d)) ?? [...delPerfil];
   const delPerfil = new Set(perfilesDe(d.ajustes).flatMap((id) => PERFILES_GUIA.find((p) => p.id === id)?.categorias || []));
   const cuentaIni = editado?.cuentaId || cuentaDe(tipoIni);
   return hojaForm({
@@ -63,11 +67,10 @@ async function abrir(editado, tipoIni) {
     const sel = form.elements.categoriaId;
     const llenar = (tipo) => {
       const previa = sel.value || editado?.categoriaId;
-      sel.replaceChildren(...d.categorias.filter((c) => c.tipo === tipo).sort((a, b) => delPerfil.has(b.id) - delPerfil.has(a.id)).map((c) => new Option(`${c.emoji} ${c.nombre}`, c.id)));
+      sel.replaceChildren(...ordenarCategorias(d.categorias.filter((c) => c.tipo === tipo), delOficio()).map((c) => new Option(`${c.emoji} ${c.nombre}`, c.id)));
       // Sin categoría elegida: «Otros» (no la primera de la lista).
-      const otros = tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso';
       if ([...sel.options].some((o) => o.value === previa)) sel.value = previa;
-      else if ([...sel.options].some((o) => o.value === otros)) sel.value = otros;
+      else sel.value = categoriaPorDefecto({ ultimaCategoriaId: null, categorias: d.categorias, tipo, delOficio: delOficio() }) || sel.value;
     };
     const verCadaDias = () => { $('[name="cadaDias"]', form).closest('.campo').hidden = form.elements.frecuencia.value !== 'cada-n'; };
     const verCliente = (tipo) => { const w = $('[data-rec-cliente]', form); if (w) w.hidden = tipo !== 'ingreso'; };
@@ -120,6 +123,11 @@ async function abrir(editado, tipoIni) {
         mostrarErrores(form, { ...resto, ...(fechaInicio || proximaFecha ? { fecha: fechaInicio || proximaFecha } : {}) });
         return;
       }
+      // V11: un ingreso fijo que ya existe como servicio mensual del mismo cliente se cobraría dos veces.
+      if (!editado && campos.tipo === 'ingreso') {
+        const dup = fijoDuplicado({ id: null, nombre: campos.nombre, clienteId: campos.clienteId }, store.datos().recurrentes);
+        if (dup && !(await confirmar({ titulo: '¿Ya lo tienes?', mensaje: `Ya tienes «${dup.nombre}» por ${formatoPesos(dup.valor)} cada mes. Si creas este también, te lo cobraríamos dos veces.`, aceptar: 'Crear igual', cancelar: 'No crear' }))) return;
+      }
       // T13: fecha ya pasada al crear → ¿ya lo pagaste? Si sí, arranca en la siguiente; si no, sale en Hoy como atrasado.
       let yaPagado = false;
       if (!editado && v.fecha < hoy()) {
@@ -151,11 +159,14 @@ registrarPantalla('recurrentes', {
     const recs = store.datos().recurrentes.filter((r) => r.tipo !== 'servicio').sort((a, b) => a.proximaFecha.localeCompare(b.proximaFecha));
     const gastos = recs.filter((r) => r.tipo === 'gasto');
     const ingresos = recs.filter((r) => r.tipo === 'ingreso');
+    let cuotas = { total: 0 };
+    try { cuotas = pagosDelMes(store.datos(), hoy()); } catch (e) { console.error('Cuotas del mes:', e?.message); }
     pintar(cont, html`
       <div class="pila pila--grande">
         <div class="tarjeta">
           <div class="texto-2">Tus gastos fijos suman ${ayuda('recurrente')}</div>
           <div class="hilera" style="align-items:baseline">${cifra(totalMensual(gastos, 'gasto'), { tam: 'xl' })}<span class="texto-2">al mes</span></div>
+          ${cuotas.total > 0 ? html`<p class="texto-2 pequeno">Además este mes pagas ${formatoPesos(cuotas.total)} en cuotas de deudas y mínimos de tarjetas · <a href="#/deudas">Ver deudas ▸</a></p>` : ''}
           ${ingresos.length ? html`<p class="texto-2 pequeno">Y esperas ${formatoPesos(totalMensual(ingresos, 'ingreso'))} al mes de ingresos fijos.</p>` : ''}
         </div>
         <section class="pila pila--chica">

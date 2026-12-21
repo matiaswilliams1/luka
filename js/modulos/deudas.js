@@ -5,7 +5,7 @@ import { toast } from '../ui/ui.js';
 import {
   fechasDeudas, aportePatrimonio, transaccionesDeudas, alertasDeudas, estadoDeuda,
 } from '../core/deudas.js';
-import { abrirFormDeuda, abrirPagarDeuda, pagueRapido } from '../screens/deudas.js';
+import { abrirFormDeuda, abrirPagarDeuda, pagueRapido, pintarBloqueDeudas, alAccionBloqueDeudas } from '../screens/deudas.js';
 
 registrarModulo({
   id: 'deudas',
@@ -19,6 +19,7 @@ registrarModulo({
     { clave: 'pago-deuda', emoji: '🧾', texto: 'Pago de deuda', abrir: () => abrirPagarDeuda() },
     { clave: 'nueva-deuda', emoji: '➕', texto: 'Nueva deuda', abrir: () => abrirFormDeuda() },
   ],
+  bloques: [{ id: 'plan-deudas', orden: 20, pintar: (ctx) => pintarBloqueDeudas(ctx, 'plan-deudas'), alAccion: alAccionBloqueDeudas }],
   fechas: (datos, { desde, hasta, hoy }) => fechasDeudas(datos, { desde, hasta, hoy }),
   ejecutar: async (clave, item) => {
     if (clave === 'pague') await pagueRapido(item.extra.deudaId, item.monto);

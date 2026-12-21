@@ -24,11 +24,16 @@ const filaItem = (it, h, n) => {
   </div>`;
 };
 
+const textoLejana = (t) => {
+  try { const x = tarjetas.textoProximoPago?.(t); if (x) return x; } catch (e) { /* respaldo */ }
+  return `${t.nombre} · paga antes del ${formatoCorto(t.fecha)} · mínimo ${formatoPesos(t.minimo)}${t.estimado ? ' (aprox.)' : ''}`;
+};
+
 registrarPantalla('agenda', {
   titulo: 'Agenda',
   pestaña: 'mas',
   atras: 'mas',
-  render(cont) {
+  render: function pintar(cont) {
     const d = store.datos();
     const h = hoy();
     const vencidos = itemsFecha(d, { desde: null, hasta: sumarDias(h, -1), hoy: h }).filter((i) => i.vencido);
@@ -44,7 +49,7 @@ registrarPantalla('agenda', {
     } catch (e) { console.error('Agenda: próximo pago de tarjetas:', e?.message); }
     montar(cont, html`
       <div class="pila pila--grande n-agenda">
-        ${boton('📅 Descargar recordatorios (.ics)', { variante: 'secundario', bloque: true, attrs: { 'data-ag-ics': '1' } })}
+        ${boton('📅 Pasar los avisos a mi calendario', { variante: 'secundario', bloque: true, attrs: { 'data-ag-ics': '1' } })}
         ${vencidos.length ? html`
           <section class="pila pila--chica">
             <h2 class="seccion-titulo">Atrasado · ${vencidos.length}</h2>
@@ -58,7 +63,7 @@ registrarPantalla('agenda', {
         ${lejanas.length ? html`
           <section class="pila pila--chica">
             <h2 class="seccion-titulo">Más adelante</h2>
-            <div class="lista">${lejanas.map((t) => html`<div class="cb-fila"><a class="cb-fila__enlace" href="#/tarjeta?id=${t.tarjetaId}"><span class="cb-fila__texto"><span class="cb-fila__l1"><span class="cb-fila__titulo">💳 ${t.nombre} · paga antes del ${formatoCorto(t.fecha)} · mínimo ${formatoPesos(t.minimo)}${t.estimado ? ' (aprox.)' : ''}</span></span></span></a></div>`)}</div>
+            <div class="lista">${lejanas.map((t) => html`<div class="cb-fila"><a class="cb-fila__enlace" href="#/tarjeta?id=${t.tarjetaId}"><span class="cb-fila__texto"><span class="cb-fila__l1"><span class="cb-fila__titulo">💳 ${textoLejana(t)}</span></span>${t.cubierto ? html`<span class="cb-fila__l2">${etiqueta('Ya pagaste el mínimo', 'ok')}</span>` : ''}</span></a></div>`)}</div>
           </section>` : ''}
         ${!vencidos.length && !dias.length && !lejanas.length ? listaVacia({ icono: '📅', titulo: 'Agenda libre', texto: 'No tienes cobros ni pagos en los próximos 45 días.' }) : ''}
       </div>`);
@@ -76,7 +81,7 @@ registrarPantalla('agenda', {
       const clave = btn.dataset.agClave || it?.acciones?.[0]?.clave;
       if (!it || !clave || btn.disabled) return;
       btn.disabled = true;
-      try { await ejecutar(it, clave); } catch (e) { toast('No se pudo completar. Intenta de nuevo.', { tipo: 'error' }); }
+      try { await ejecutar(it, clave); pintar(cont); } catch (e) { toast('No se pudo completar. Intenta de nuevo.', { tipo: 'error' }); }
       finally { btn.disabled = false; }
     });
   },

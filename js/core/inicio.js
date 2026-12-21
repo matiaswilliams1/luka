@@ -3,21 +3,24 @@ import { estadoDeuda } from './deudas.js';
 import { sumarDias, diasEntre } from './fechas.js';
 import { capitalTotal } from './capital.js';
 import { estadoProducto } from './inventario.js';
+import { siguienteFecha } from './recurrentes.js';
+import { formatoPesos } from './dinero.js';
 
 // perfil.js (pieza C) trae esTienda; si aún no está, un respaldo sencillo: «tienda» puesta a mano o un negocio propio.
-const { esTienda } = await import('./perfil.js').catch(() => ({
-  esTienda: ({ negocios, ajustes }) => ajustes?.perfil === 'tienda' || (negocios || []).some((n) => n && !n.deleted && n.id !== 'neg-personal'),
-}));
+const perfilMod = await import('./perfil.js').catch(() => ({}));
+const esTienda = perfilMod.esTienda || (({ negocios, ajustes }) => ajustes?.perfil === 'tienda' || (negocios || []).some((n) => n && !n.deleted && n.id !== 'neg-personal'));
+const perfilesDe = perfilMod.perfilesDe || ((aj) => [aj?.perfil].filter(Boolean));
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
 const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const RE_CONDUCTOR = /conduc|taxi|uber|didi|indrive|plataforma|domicili|moto|carro/;
+const RE_CONDUCTOR = /conduc|taxi|uber|didi|indrive|plataforma|moto|carro/; // «domicilios» ya no: puede ir en bici o a pie (V36)
 
 // `explicitos` = modulosEfectivos(...): lo que la persona escogió (Préstamos se prende solo con Compraventa y no cuenta).
 export function perfilInicio({ explicitos, ajustes, negocios }) {
   const e = explicitos || new Set();
-  if (e.has('prestamos')) return 'prestamista';
-  const conduce = ajustes?.perfil === 'conductor'
+  const perfiles = perfilesDe(ajustes);
+  if (e.has('prestamos') && !perfiles.includes('pensionado')) return 'prestamista';
+  const conduce = ajustes?.perfil === 'conductor' || perfiles.includes('conductor')
     || vivos(negocios).some((n) => n.id !== 'neg-personal' && RE_CONDUCTOR.test(sinTildes(n.nombre)));
   if (conduce) return 'conductor';
   if (e.has('compraventa') && esTienda({ negocios, ajustes })) return 'tienda';
@@ -27,16 +30,86 @@ export function perfilInicio({ explicitos, ajustes, negocios }) {
 
 const esCobro = (it) => it.modulo === 'prestamos' && it.extra?.prestamoId;
 export function resumenCobros(items) {
-  let total = 0, clientes = 0, llevas = 0, faltan = 0;
+  let total = 0, clientes = 0, llevas = 0, faltan = 0, cobrado = 0, faltanMonto = 0;
+  const pendientes = [];
   for (const it of items || []) {
     if (!esCobro(it)) continue;
     const debia = Number.isFinite(it.extra.debia) ? it.extra.debia : (it.marca ? 0 : it.monto || 0);
+    const pagado = it.extra.pagadoHoy || 0;
     total += debia;
     if (debia > 0) clientes++;
-    llevas += it.extra.pagadoHoy || 0;
-    if (it.marca ? (it.extra.pagadoHoy || 0) > 0 && it.extra.pagadoHoy < debia : it.acciones?.some((a) => a.clave === 'pago')) faltan++; // un pago parcial todavía debe; «No pagó» ya es una respuesta
+    llevas += pagado;
+    cobrado += pagado;
+    if (it.marca ? pagado > 0 && pagado < debia : it.acciones?.some((a) => a.clave === 'pago')) faltan++; // un pago parcial todavía debe; «No pagó» ya es una respuesta
+    const falta = Math.max(0, debia - pagado); // con tope por cliente: lo que sobra de uno no tapa lo de otro (V2)
+    faltanMonto += falta;
+    if (falta > 0) pendientes.push({ nombre: it.extra.nombre || String(it.titulo || '').replace(/^Cobrar( fiado)?: /, ''), monto: falta });
   }
-  return { total, clientes, llevas, faltan };
+  pendientes.sort((a, b) => b.monto - a.monto);
+  return { total, clientes, llevas, faltan, cobrado, faltanMonto, alDia: total - faltanMonto, pendientes };
+}
+
+// V8: el próximo ingreso fijo (sueldo, pensión, servicio mensual) pone el horizonte de «Puedes gastar»; sin ingreso, 30 días; tope 35.
+export function horizonteLibre(datos, hoy) {
+  const tope = sumarDias(hoy, 35);
+  let mejor = null;
+  for (const r of vivos(datos?.recurrentes)) {
+    if ((r.tipo !== 'ingreso' && r.tipo !== 'servicio') || r.activo === false || !r.proximaFecha) continue;
+    let fecha = r.proximaFecha;
+    if (fecha <= hoy) { try { fecha = siguienteFecha(r, hoy); } catch { continue; } }
+    if (fecha > hoy && (!mejor || fecha < mejor.fecha)) mejor = { nombre: r.nombre || 'tu ingreso', fecha };
+  }
+  if (!mejor) return { hasta: sumarDias(hoy, 30), ingreso: null };
+  return mejor.fecha > tope ? { hasta: tope, ingreso: null } : { hasta: mejor.fecha, ingreso: mejor };
+}
+
+// Lo libre hasta `hasta`: pagos sin marcar + tarjetas no cubiertas (que no estén ya como fila) hasta esa fecha.
+export function libreHasta({ enCuentas, items, tarjetas, apartado = 0, hasta }) {
+  const lista = items || [];
+  const base = libreSemana(enCuentas, lista.filter((it) => !it.fecha || it.fecha <= hasta), apartado);
+  const ya = new Set(lista.map((it) => it.extra?.tarjetaId).filter(Boolean));
+  const tarj = (tarjetas || []).filter((t) => t.fecha <= hasta && !t.cubierto && !ya.has(t.tarjetaId))
+    .map((t) => ({ tarjetaId: t.tarjetaId, nombre: t.nombre, fecha: t.fecha, monto: t.minimo || 0 }));
+  const sumaTarj = tarj.reduce((s, t) => s + t.monto, 0);
+  const descontado = base.restados.reduce((s, r) => s + r.monto, 0) + sumaTarj;
+  return { libre: base.libre - sumaTarj, restados: base.restados, tarjetas: tarj, descontado };
+}
+
+// V24: lo hecho hoy separado: cobros, «No pagó», lo que entró y lo que salió.
+export function resumenHechoDetalle(items) {
+  let n = 0, cobros = 0, noPago = 0, entro = 0, salio = 0;
+  for (const it of items || []) {
+    if (!it.marca && !(it.extra?.pagadoHoy > 0)) continue; // un abono parcial sigue en la lista, pero la plata ya entró
+    if (it.extra?.noPago) { noPago++; continue; }
+    if (String(it.clave || '').startsWith('rec-salto:')) continue;
+    n++;
+    const v = it.extra?.pagadoHoy ?? it.monto ?? 0;
+    if (it.tipo === 'cobro') { cobros++; entro += v; } else if (it.tipo === 'pago') salio += v;
+  }
+  return { n, cobros, cobrado: entro, noPago, entro, salio };
+}
+
+// «ayer no pagó · debe $25.000 + mora $2.500» (V2)
+export function textoAtraso({ diasAtraso = 0, ultimoNoPago = null, debe = 0, mora = 0, hoy, noPagoHoy = false }) {
+  const resto = `debe ${formatoPesos(debe)}${mora > 0 ? ` + mora ${formatoPesos(mora)}` : ''}`;
+  if (noPagoHoy) return `hoy no pagó · ${resto}`;
+  if (ultimoNoPago && hoy && ultimoNoPago === sumarDias(hoy, -1)) return `ayer no pagó · ${resto}`;
+  if (diasAtraso > 0) return `${diasAtraso} ${diasAtraso === 1 ? 'día' : 'días'} de atraso · ${resto}`;
+  return '';
+}
+
+// V38: línea corta del capital.
+export function textoCapital(cap) {
+  return `En cuentas ${formatoPesos(cap.enCuentas)} · En la calle ${formatoPesos(cap.enLaCalle)}${cap.interesesPorCobrar > 0 ? ` (incl. ${formatoPesos(cap.interesesPorCobrar)} de intereses)` : ''}`;
+}
+
+// Gasto hormiga del mes contra su tope (opcional).
+export function hormigaMes(movimientos, hoy, tope = 0) {
+  const mes = String(hoy).slice(0, 7);
+  const gastado = vivos(movimientos).filter((m) => m.tipo === 'gasto' && m.categoriaId === 'cat-hormiga' && String(m.fecha).slice(0, 7) === mes && m.fecha <= hoy)
+    .reduce((s, m) => s + (m.valor || 0), 0);
+  const t = tope > 0 ? tope : 0;
+  return { gastado, tope: t, pct: t ? Math.round(100 * gastado / t) : 0, pasado: t > 0 && gastado > t };
 }
 
 export function libreSemana(enCuentas, items, apartado = 0) {
@@ -50,11 +123,12 @@ export function libreSemana(enCuentas, items, apartado = 0) {
   return { libre: (enCuentas || 0) - restados.reduce((s, r) => s + r.monto, 0) - (apartado || 0), restados, apartado: apartado || 0 };
 }
 
+const NO_DEL_DIA = new Set(['cat-sueldo', 'cat-pension', 'cat-mesada']); // ingresos mensuales: no inflan el día (V36)
 export function limpioHoy(movimientos, hoy, aparta = 0) {
   let entro = 0, salio = 0;
   for (const m of vivos(movimientos)) {
-    if (m.fecha !== hoy) continue;
-    if (m.tipo === 'ingreso') entro += m.valor || 0;
+    if (m.fecha !== hoy || m.recurrenteId) continue; // lo de un fijo (pagos o cobros mensuales) no es «lo del día»
+    if (m.tipo === 'ingreso') { if (!NO_DEL_DIA.has(m.categoriaId)) entro += m.valor || 0; }
     else if (m.tipo === 'gasto') salio += m.valor || 0;
   }
   return { entro, salio, aparta, limpio: entro - salio }; // lo apartado se muestra aparte, nunca se resta (C9)
@@ -99,9 +173,10 @@ export function cuotaCarro(datos, hoy) {
     if (!(est.saldo > 0)) continue;
     const pendiente = est.vencido + (est.cuotaHoy?.faltante || 0);
     const cuota = pendiente > 0 ? pendiente : est.proximaCuota?.faltante || 0;
-    const fecha = est.cuotas.find((c) => c.faltante > 0)?.fecha || null;
+    const primera = est.cuotas.find((c) => c.faltante > 0) || null;
+    const fecha = primera?.fecha || null;
     if (!(cuota > 0)) continue;
-    if (!mejor || (fecha || '9') < (mejor.fecha || '9')) mejor = { d, cuota, fecha };
+    if (!mejor || (fecha || '9') < (mejor.fecha || '9')) mejor = { d, cuota, fecha, primera };
   }
   // Un gasto fijo activo «Cuota del carro» también cuenta (si no hay deuda, o si su fecha llega antes).
   for (const r of vivos(datos.recurrentes)) {
@@ -110,8 +185,9 @@ export function cuotaCarro(datos, hoy) {
     if (!mejor || (fecha || '9') < (mejor.fecha || '9')) mejor = { d: null, r, cuota: r.valor, fecha };
   }
   if (!mejor) return null;
-  const { d, r, cuota, fecha } = mejor;
+  const { d, r, cuota, fecha, primera } = mejor;
   const ultimo = d ? vivos(datos.pagosDeuda).filter((p) => p.deudaId === d.id).map((p) => p.fecha).sort().pop() : null;
+  // Se cuenta desde el día siguiente al último pago: lo de ese día ya salió en el pago, no se cuenta dos veces.
   const desde = ultimo ? sumarDias(ultimo, 1) : d ? d.fechaInicio : sumarDias(hoy, -30); // fijo: lo de los últimos 30 días
   let neto = 0, netoAyer = 0;
   for (const m of vivos(datos.movimientos)) {
@@ -124,7 +200,8 @@ export function cuotaCarro(datos, hoy) {
   const llevas = Math.min(cuota, Math.max(0, neto));
   // Con lo de hoy ya cubierta la cuota no se aparta nada; si no, nunca más de lo que falta.
   const apartaDia = Math.min(apartarPorDia({ cuota, llevasAyer, fecha, hoy }), cuota - llevas);
-  return { deudaId: d ? d.id : null, acreedor: d ? d.acreedor : r.nombre, llevas, cuota, fecha, llevasAyer, apartaDia };
+  return { deudaId: d ? d.id : null, acreedor: d ? d.acreedor : r.nombre, llevas, cuota, fecha, llevasAyer, apartaDia,
+    abonado: primera?.abonado || 0, faltante: primera ? primera.faltante : cuota, montoCuota: primera ? primera.monto : cuota };
 }
 
 export function cuentasNegativas(saldos) {

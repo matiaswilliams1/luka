@@ -95,6 +95,27 @@ export function fechaCubierta(rec, mov) {
   return k < 0 ? rec.fechaInicio : ocurrencia(rec, k);
 }
 
+// V9: al borrar el pago de un fijo, la fecha que vuelve a quedar pendiente (o null si no se puede saber).
+// `movimientos` es la lista sin el pago borrado o con él (se ignora por id).
+export function fechaAlBorrarPago(rec, mov, movimientos) {
+  const cubierta = fechaCubierta(rec, mov);
+  const hayPosterior = (movimientos || []).some((o) => !o.deleted && o.id !== mov.id && o.recurrenteId === rec.id && (o.recurrenteFecha || fechaCubierta(rec, o)) > cubierta);
+  return rec.proximaFecha > cubierta && !hayPosterior ? cubierta : null;
+}
+
+// V31: «¿Pagar por adelantado?» solo si faltan más de 7 días.
+export function pedirAdelanto(fecha, hoy) {
+  return !!fecha && diasEntre(hoy, fecha) > 7;
+}
+
+const normNombre = (s) => sinTildes(s).replace(/\s+/g, ' ').trim();
+// V11: otro ingreso o servicio mensual vivo y activo del mismo cliente (o mismo nombre).
+export function fijoDuplicado(rec, recurrentes) {
+  const n = normNombre(rec.nombre);
+  return vivos(recurrentes).find((o) => o.id !== rec.id && o.activo !== false && (o.tipo === 'servicio' || o.tipo === 'ingreso')
+    && ((rec.clienteId && o.clienteId === rec.clienteId) || (n && normNombre(o.nombre) === n))) || null;
+}
+
 export function omitir(rec) {
   return { proximaFecha: siguienteFecha(rec, rec.proximaFecha) };
 }

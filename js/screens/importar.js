@@ -6,6 +6,7 @@ import { formatoPesos, formatoMiles, leerPesos } from '../core/dinero.js';
 import { hoy, esFechaValida } from '../core/fechas.js';
 import { analizarNota, prestamoDesdeFila, cuentaDesdeFila, normalizarNombre } from '../core/nota.js';
 import { pintar, TIPOS_CUENTA } from './cuentas.js';
+import * as anotar from '../core/anotar.js';
 
 registrarPantalla('importar', { titulo: 'Pegar mi lista de préstamos', pestaña: 'ajustes', atras: 'ajustes', vivo: false, render: paso1 });
 
@@ -38,6 +39,7 @@ const FRECUENCIAS = [
   { valor: 'quincenal', texto: 'Quincenal' }, { valor: 'mensual', texto: 'Mensual' },
 ];
 
+const num = (s) => { const n = parseFloat(String(s ?? '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
 const textoAviso = (a) => (a === 'Falta la cuota' ? 'Falta la cuota: escríbela' : a === 'Fecha no reconocida' ? 'No entendí la fecha' : a);
 const opciones = (lista, sel) => lista.map((o) => html`<option value="${o.valor}" ${o.valor === sel ? crudo('selected') : ''}>${o.texto}</option>`);
 
@@ -52,6 +54,7 @@ function leerFila(tr) {
     frecuencia: g('frecuencia')?.value || null,
     cuota: g('cuota') ? (leerPesos(g('cuota').value) || null) : null,
     fechaProxima: g('fecha')?.value || null,
+    entregado: g('entregado') ? (leerPesos(g('entregado').value) || 0) : 0,
   };
 }
 
@@ -59,7 +62,12 @@ function paso2(cont, res, texto) {
   const d = store.datos();
   const existentes = new Set(d.cuentas.map((c) => normalizarNombre(c.nombre)));
   const ver = res.verificacion;
-  const freqDefecto = store.ajustes().frecuenciaDefecto || 'mensual';
+  // Si todas las filas de la nota traen la misma frecuencia, el selector «para todos» arranca con esa.
+  const frecuencias = new Set((res.prestamos || []).map((x) => x.frecuencia));
+  const freqDefecto = frecuencias.size === 1 && [...frecuencias][0] ? [...frecuencias][0] : store.ajustes().frecuenciaDefecto || 'mensual';
+  const vivas = d.cuentas.filter((c) => !c.archivada && !c.deleted);
+  const reciente = anotar.cuentaReciente?.(d, 'entra');
+  const cuentaIni = vivas.find((c) => c.id === reciente)?.id || (vivas.find((c) => c.tipo === 'efectivo') || vivas[0])?.id || '';
 
   const raiz = pintar(cont, html`
     <div class="pila pila--grande">
@@ -72,6 +80,10 @@ function paso2(cont, res, texto) {
       <div class="rejilla-2 im-todos">
         <label class="campo"><span class="campo__etiqueta">¿Cuándo cobras la próxima?</span><input type="date" class="campo__control" data-todos="fecha" value="${hoy()}" aria-label="¿Cuándo cobras la próxima? (para todos)"></label>
         <label class="campo"><span class="campo__etiqueta">Frecuencia (para todos)</span><select class="campo__control" data-todos="frecuencia" aria-label="Frecuencia para todos">${opciones(FRECUENCIAS.slice(1), freqDefecto)}</select></label>
+        <label class="campo"><span class="campo__etiqueta">¿Cuánto ganas?</span><select class="campo__control" data-todos="modoGana" aria-label="Cómo se cuenta lo que ganas">
+          <option value="fila" selected>Lo escribo en cada fila</option><option value="pct">Un % de ganancia para todos</option></select></label>
+        <label class="campo im-pct" data-pct hidden><span class="campo__etiqueta">% de ganancia</span><input class="campo__control" data-todos="pct" inputmode="decimal" placeholder="Ej: 20" aria-label="Porcentaje de ganancia para todos"></label>
+        <label class="campo"><span class="campo__etiqueta">¿A qué cuenta entran los cobros?</span><select class="campo__control" data-todos="cuenta" aria-label="Cuenta donde entran los cobros">${vivas.length ? vivas.map((c) => html`<option value="${c.id}" ${c.id === cuentaIni ? crudo('selected') : ''}>${c.nombre}</option>`) : html`<option value="">Efectivo</option>`}</select></label>
       </div>
 
       <div class="pila pila--chica">
@@ -92,13 +104,14 @@ function paso2(cont, res, texto) {
       <div class="pila pila--chica">
         <div class="seccion-titulo">Préstamos (${res.prestamos.length})</div>
         ${res.prestamos.length ? html`<div class="p-tabla-scroll"><table class="tabla tabla--editable im-tabla">
-          <thead><tr><th>✓</th><th>Cliente</th><th>Saldo</th><th>Frecuencia</th><th>Cuota</th><th>Próxima fecha</th><th>Observaciones</th></tr></thead>
+          <thead><tr><th>✓</th><th>Cliente</th><th>Saldo</th><th>Frecuencia</th><th>Cuota</th><th>Le entregaste (opcional)</th><th>Próxima fecha</th><th>Observaciones</th></tr></thead>
           <tbody>${res.prestamos.map((f, i) => { const du = f.dudoso || {}; const inv = (k) => (du[k] ? crudo('aria-invalid="true"') : ''); const cl = (k) => `campo__control${du[k] ? ' im-dudoso' : ''}`; return html`<tr data-fila="prestamo" data-i="${i}">
             <td data-etiqueta="Incluir"><input type="checkbox" data-c="incluir" aria-label="Incluir" ${f.incluir ? crudo('checked') : ''}></td>
             <td data-etiqueta="Cliente"><input class="campo__control" data-c="nombre" value="${f.nombreCliente}" aria-label="Cliente"></td>
             <td data-etiqueta="Saldo"><input class="${cl('saldo')}" ${inv('saldo')} data-c="saldo" data-dinero inputmode="numeric" value="${formatoMiles(f.saldo)}" aria-label="Saldo"></td>
             <td data-etiqueta="Frecuencia"><select class="campo__control" data-c="frecuencia" aria-label="Frecuencia">${opciones(FRECUENCIAS, f.frecuencia || '')}</select></td>
             <td data-etiqueta="Cuota"><input class="${cl('cuota')}" ${inv('cuota')} data-c="cuota" data-dinero inputmode="numeric" value="${f.cuota ? formatoMiles(f.cuota) : ''}" aria-label="Cuota"></td>
+            <td data-etiqueta="Le entregaste (opcional)"><input class="campo__control" data-c="entregado" data-dinero inputmode="numeric" value="" aria-label="Le entregaste (opcional)" aria-describedby="im-ayuda-ent"><div class="texto-3" id="im-ayuda-ent">Si ya te abonó, escribe solo el capital que falta</div><div class="im-aviso im-falta-ent" role="status"></div></td>
             <td data-etiqueta="Próxima fecha"><input type="date" class="${cl('fecha')}" ${inv('fecha')} data-c="fecha" value="${f.fechaProxima || ''}" aria-label="Próxima fecha" data-vacia="1"></td>
             <td data-etiqueta="Observaciones" class="texto-3">${[...f.avisos.map(textoAviso), f.pagadoHoy ? 'Pagó hoy' : ''].filter(Boolean).map((x, k) => (k < f.avisos.length && (du.cuota || du.fecha || du.saldo) && x !== 'Sin frecuencia' ? html`<div class="im-aviso" role="alert">${x}</div>` : html`<div>${x}</div>`))}</td>
           </tr>`; })}</tbody></table></div>` : html`<p class="texto-2">No encontré préstamos.</p>`}
@@ -145,14 +158,29 @@ function paso2(cont, res, texto) {
       nota.textContent = td.querySelector('input')?.value ? '' : `Se usará ${f.split('-').reverse().join('/')}`;
     }
   };
-  raiz.addEventListener('input', pintarDefecto);
+  // «Falta lo que entregaste» solo si no hay ni entregado en la fila ni % para todos.
+  const pintarEntregado = () => {
+    const pct = raiz.querySelector('[data-todos="modoGana"]')?.value === 'pct' && num(raiz.querySelector('[data-todos="pct"]')?.value) > 0;
+    const cx = raiz.querySelector('[data-pct]'); if (cx) cx.hidden = raiz.querySelector('[data-todos="modoGana"]')?.value !== 'pct';
+    for (const tr of filas('prestamo')) {
+      const av = tr.querySelector('.im-falta-ent');
+      if (av) av.textContent = pct || leerFila(tr).entregado > 0 ? '' : 'Falta lo que entregaste';
+    }
+  };
+  raiz.addEventListener('input', () => { pintarDefecto(); pintarEntregado(); });
+  raiz.addEventListener('change', pintarEntregado);
   pintarDefecto();
+  pintarEntregado();
 }
 
 async function guardar(raiz, res, btn) {
   if (btn.disabled) return;
   const fd = raiz.querySelector('[data-todos="fecha"]')?.value;
-  const extra = { fechaDefecto: esFechaValida(fd) ? fd : undefined, frecuenciaDefecto: raiz.querySelector('[data-todos="frecuencia"]')?.value || undefined };
+  const pct = raiz.querySelector('[data-todos="modoGana"]')?.value === 'pct' ? num(raiz.querySelector('[data-todos="pct"]')?.value) : null;
+  const extra = {
+    fechaDefecto: esFechaValida(fd) ? fd : undefined, frecuenciaDefecto: raiz.querySelector('[data-todos="frecuencia"]')?.value || undefined,
+    porcentajeGanancia: pct > 0 ? pct : undefined, cuentaId: raiz.querySelector('[data-todos="cuenta"]')?.value || undefined,
+  };
   const filasC = [...raiz.querySelectorAll('tr[data-fila="cuenta"]')].map((tr) => ({ ...res.cuentas[+tr.dataset.i], ...leerFila(tr) })).filter((x) => x.incluir);
   const filasP = [...raiz.querySelectorAll('tr[data-fila="prestamo"]')].map((tr) => ({ base: res.prestamos[+tr.dataset.i], ...leerFila(tr) })).filter((x) => x.incluir);
   if (!filasC.length && !filasP.length) { toast('No hay nada marcado para guardar.', { tipo: 'info' }); return; }
@@ -177,7 +205,7 @@ async function guardar(raiz, res, btn) {
         const c = await store.crear('clientes', { nombre: f.nombre, telefono: '', cedula: '', direccion: '', fiador: null, notas: '', calificacion: null });
         clienteId = c.id; mapa.set(clave, clienteId); nClientes++;
       }
-      const fila = { ...f.base, nombreCliente: f.nombre, saldo: f.saldo, frecuencia: f.frecuencia, cuota: f.cuota, fechaProxima: f.fechaProxima };
+      const fila = { ...f.base, nombreCliente: f.nombre, saldo: f.saldo, frecuencia: f.frecuencia, cuota: f.cuota, fechaProxima: f.fechaProxima, entregado: f.entregado };
       await store.crear('prestamos', prestamoDesdeFila(fila, { hoy: hoyF, clienteId, ajustes }, extra));
       nPrestamos++;
     }
@@ -187,6 +215,7 @@ async function guardar(raiz, res, btn) {
     return;
   }
   celebrar('¡Nota importada!');
-  toast(`Listo: ${nCuentas} cuentas, ${nClientes} clientes nuevos y ${nPrestamos} préstamos.`, { tipo: 'ok', duracion: 5000 });
+  const pl = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+  toast(`Listo: ${pl(nCuentas, 'cuenta', 'cuentas')}, ${pl(nClientes, 'cliente nuevo', 'clientes nuevos')} y ${pl(nPrestamos, 'préstamo', 'préstamos')}.`, { tipo: 'ok', duracion: 5000 });
   ir('inicio');
 }

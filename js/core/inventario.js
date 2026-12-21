@@ -7,9 +7,12 @@ const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
 const esEntero = (n) => Number.isInteger(n);
 const porFecha = (a, b) => String(a.fecha).localeCompare(String(b.fecha)) || String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
 
+// V14: «Ya lo tenía» es lo que había antes de todo: va primero sin importar la fecha en que se anotó.
+const esInicial = (m) => m.tipo === 'compra' && !m.cuentaId && m.nota === 'Inventario inicial';
+
 /** Unidades, costo promedio y ganancia de un producto a partir de sus movimientos. */
 export function estadoProducto(producto, movs) {
-  const lista = vivos(movs).filter((m) => m.productoId === producto.id).sort(porFecha);
+  const lista = vivos(movs).filter((m) => m.productoId === producto.id).sort((a, b) => (esInicial(b) - esInicial(a)) || porFecha(a, b));
   let u = 0, cp = 0, vendidas = 0, gananciaTotal = 0, minUnidades = 0;
   const ventas = [], perdidas = [];
   for (const m of lista) {
@@ -76,12 +79,21 @@ export function validarVenta({ producto, movs, unidades, valor, cuentaId, credit
  * Venta a crédito = movimiento de inventario + préstamo enlazado (origen 'venta').
  * plan = { totalDevolver, numCuotas, frecuencia, fechaPrimeraCuota?, valorCuota? }
  */
+/** V30: «3 × Blusa floral»; con varios productos, «Blusa floral, Jean y 1 más». */
+export function notaVenta(lineas) {
+  const l = (lineas || []).filter((x) => x?.producto?.nombre);
+  if (!l.length) return '';
+  if (l.length === 1) return `${l[0].unidades} × ${l[0].producto.nombre}`;
+  const n = l.map((x) => x.producto.nombre);
+  return n.length === 2 ? `${n[0]} y ${n[1]}` : `${n[0]}, ${n[1]} y ${n.length - 2} más`;
+}
+
 export function crearVentaCredito({ ventaId, prestamoId, producto, unidades, valorContado, clienteId, fecha, plan, ajustes }) {
   const prestamo = {
     id: prestamoId,
     ...normalizarPrestamo({
       ...plan, clienteId, entregado: valorContado, cuentaId: null, fechaInicio: fecha,
-      origen: 'venta', ventaId, negocioId: producto.negocioId,
+      origen: 'venta', ventaId, negocioId: producto.negocioId, nota: notaVenta([{ producto, unidades }]),
     }, ajustes || {}),
   };
   const mov = {
@@ -160,10 +172,21 @@ export function crearVentaCarrito({ lineas, ids, modo = 'contado', cuentaId = nu
     id: prestamoId,
     ...normalizarPrestamo({
       ...planFinal, clienteId, entregado, cuentaId: null, fechaInicio: fecha, origen: 'venta', ventaId: grupoVenta,
-      negocioId: juntas[0]?.producto.negocioId, ...(modo === 'fiado' ? { fiado: true } : {}),
+      negocioId: juntas[0]?.producto.negocioId, nota: notaVenta(juntas), ...(modo === 'fiado' ? { fiado: true } : {}),
     }, ajustes || {}),
   };
   return { movs, prestamo };
+}
+
+/** V22: todo lo que se borra con una venta: sus líneas, el préstamo enlazado y los pagos de ese préstamo. */
+export function planBorrarVenta(datos, movId) {
+  const movs = vivos(datos.movInventario);
+  const m = movs.find((x) => x.id === movId);
+  if (!m) return { movIds: [], prestamoId: null, pagoIds: [] };
+  const grupo = m.grupoVenta ? movs.filter((x) => x.grupoVenta === m.grupoVenta) : [m];
+  const prestamoId = grupo.map((x) => x.prestamoId).find(Boolean) || null;
+  const pagoIds = prestamoId ? vivos(datos.pagos).filter((g) => g.prestamoId === prestamoId).map((g) => g.id) : [];
+  return { movIds: grupo.map((x) => x.id), prestamoId, pagoIds };
 }
 
 export function valorInventario(datos) {

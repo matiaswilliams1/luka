@@ -4,10 +4,10 @@
 const DIAS = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const FRECUENCIAS = [
-  [/^diarios?$/, 'diaria'],
-  [/^semanal(es)?$/, 'semanal'],
-  [/^quincenal(es)?$/, 'quincenal'],
-  [/^mensual(es)?$/, 'mensual']
+  [/\bdiarios?$/, 'diaria'],
+  [/\bsemanal(es)?$/, 'semanal'],
+  [/\bquincenal(es)?$/, 'quincenal'],
+  [/\bmensual(es)?$/, 'mensual']
 ];
 const RE_EMOJI = /[\p{Extended_Pictographic}\uFE0F\u200D\u20E3]/gu;
 
@@ -143,7 +143,9 @@ export function analizarNota(texto, { hoy }) {
     // Encabezados
     if (soloLetras === 'capital general') return;
     if (soloLetras.startsWith('detallado')) { zona = 'prestamos'; return; }
-    const sec = FRECUENCIAS.find(([re]) => re.test(soloLetras));
+    // «Préstamos diarios» también es encabezado, pero una fila con monto o dos puntos («Ana: 3000 mensual») no.
+    const encabezadoLimpio = t.replace(/\(\s*\d+\s*\)/g, '').replace(/:\s*$/, ''); // «Préstamos diarios:» y «Préstamos diarios (4)» también
+    const sec = FRECUENCIAS.find(([re]) => re.test(soloLetras) && (new RegExp(`^${re.source.replace('\\b', '')}`).test(soloLetras) || !/[\d:]/.test(encabezadoLimpio)));
     if (sec && !/\$/.test(t)) { frecuencia = sec[1]; zona = 'prestamos'; return; }
 
     // Línea con monto
@@ -204,7 +206,7 @@ export function analizarNota(texto, { hoy }) {
 }
 
 export function prestamoDesdeFila(fila, { hoy, clienteId, ajustes = {}, ...resto }, extra = {}) {
-  const { fechaDefecto, frecuenciaDefecto } = { ...resto, ...extra }; // C17: valores para todas las filas que no los traen
+  const { fechaDefecto, frecuenciaDefecto, porcentajeGanancia, cuentaId } = { ...resto, ...extra }; // C17: valores para todas las filas que no los traen
   const frecuencia = fila.frecuencia || frecuenciaDefecto || 'mensual';
   const valorCuota = fila.cuota || fila.saldo;
   let primera = fila.fechaProxima;
@@ -219,15 +221,19 @@ export function prestamoDesdeFila(fila, { hoy, clienteId, ajustes = {}, ...resto
     primera = frecuencia === 'mensual' ? sumarMeses(base, k) : sumarDias(base, k * { diaria: 1, semanal: 7, quincenal: 15 }[frecuencia]);
   }
   const fechaInicio = hoy;
+  // V16: lo entregado viene por fila, o se calcula con un % de ganancia para todos; sin ninguno queda «Faltan datos».
+  let entregado = 0;
+  if (Number.isInteger(fila.entregado) && fila.entregado > 0 && fila.entregado <= fila.saldo) entregado = fila.entregado;
+  else if (porcentajeGanancia > 0 && fila.saldo > 0) entregado = Math.round(fila.saldo / (1 + porcentajeGanancia / 100));
   const mora = ajustes.moraDefecto || { porcentaje: 5, base: 'saldo', periodicidad: 'mensual' };
   return {
-    clienteId, entregado: 0, arrastre: 0,
+    clienteId, entregado, arrastre: 0,
     totalDevolver: fila.saldo, numCuotas: fila.saldo > 0 ? Math.ceil(fila.saldo / valorCuota) : 0, valorCuota,
-    frecuencia, fechaInicio, fechaPrimeraCuota: primera, cuentaId: null,
+    frecuencia, fechaInicio, fechaPrimeraCuota: primera, cuentaId: cuentaId || null,
     saltar: ajustes.saltarDefecto || 'ninguno', mora: { ...mora },
     parcial: ajustes.parcialDefecto || 'pendiente', exceso: ajustes.excesoDefecto || 'adelanta',
     estado: 'activo', fechaEstado: null, motivoPerdida: '', renovadoDe: null, renovadoEn: null,
-    porCompletar: true,
+    porCompletar: !(entregado > 0),
     importado: { saldoNota: fila.saldo, pagadoHoy: !!fila.pagadoHoy, textoOriginal: fila.texto },
     nota: ''
   };

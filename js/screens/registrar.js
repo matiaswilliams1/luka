@@ -8,7 +8,9 @@ import {
   boton, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado,
 } from '../ui/ui.js';
 import { formatoPesos, formatoMiles, revisarPesos } from '../core/dinero.js';
-import { ultimosUsados, atajosFrecuentes, cambiosDeSaldo, ultimoMovimiento, ordenarCategorias, textoEco } from '../core/anotar.js';
+import { ultimosUsados, atajosFrecuentes, cambiosDeSaldo, ultimoMovimiento, ordenarCategorias, textoEco, negocioPorDefecto, categoriaPorDefecto } from '../core/anotar.js';
+import { fechaAlBorrarPago } from '../core/recurrentes.js';
+import { modulosEfectivos } from '../data/esquema.js';
 import { saldoCuenta } from '../core/capital.js';
 import { elegirCuenta } from '../ui/saldo.js';
 import { esFechaValida, hoy } from '../core/fechas.js';
@@ -26,7 +28,7 @@ const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 function grupos() {
   const d = store.datos();
   const gs = entradasRegistrar(d).map(({ modulo, entradas }) => ({ id: modulo.id, titulo: modulo.nombre, entradas }));
-  if (usaClientes(d)) gs.push({ id: 'clientes', titulo: 'Clientes', entradas: [{ clave: 'cliente', emoji: '🙋', texto: 'Nuevo cliente', abrir: () => abrirFormCliente() }] });
+  if (usaClientes(d)) { const pers = perfilMod.palabraClientes?.(d) === 'Personas'; gs.push({ id: 'clientes', titulo: pers ? 'Personas' : 'Clientes', entradas: [{ clave: 'cliente', emoji: '🙋', texto: pers ? 'Nueva persona' : 'Nuevo cliente', abrir: () => abrirFormCliente() }] }); }
   return gs;
 }
 
@@ -38,6 +40,9 @@ function idsDelPerfil(ajustes) {
   const ps = typeof perfilMod.perfilesDe === 'function' ? perfilMod.perfilesDe(ajustes) : [ajustes?.perfil].filter(Boolean);
   return (ps || []).flatMap((id) => perfilMod.PERFILES_GUIA.find((p) => p.id === id)?.categorias || []);
 }
+
+// V17: categorías del oficio (más usadas primero); mismo orden en Anotar y en Editar.
+const categoriasOficio = (d) => perfilMod.categoriasDelOficio?.(d.ajustes, modulosEfectivos(d.ajustes, d)) ?? idsDelPerfil(d.ajustes);
 
 // C14: gasto grande en un negocio con inventario → ¿es mercancía? true = anotar como compra.
 async function esMercancia(d, { tipo, valor, negocioId }) {
@@ -51,14 +56,14 @@ async function esMercancia(d, { tipo, valor, negocioId }) {
 }
 
 // Hoja «Anotar»: valor + una línea «Gasolina · de Nequi · cambiar»; atajos de un toque arriba.
-export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuentaId = null } = {}) {
+export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuentaId = null, nota = '' } = {}) {
   if (!(await asegurarCuenta())) return null;
   const d = store.datos();
   const hoyF = hoy();
   const cuentas = opcionesCuentas(d);
   const nombreCuenta = (id) => d.cuentas.find((c) => c.id === id)?.nombre || '';
   const cat = (id) => d.categorias.find((c) => c.id === id);
-  const primeras = idsDelPerfil(d.ajustes);
+  const primeras = categoriasOficio(d);
   const otros = grupos()
     .map((g) => (g.id === 'personal' ? { ...g, entradas: g.entradas.filter((a) => a.clave !== 'gasto' && a.clave !== 'ingreso') } : g))
     .filter((g) => g.entradas.length);
@@ -85,13 +90,13 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         <div class="pila" data-reg="cambiar" hidden>
           <div data-reg="cat"></div>
           <div data-reg="cuenta"></div>
+          ${verNegocio ? html`<div data-reg="neg"></div>` : ''}
         </div>
         <p class="p-anotar-aviso" data-reg="aviso" hidden>Para que cuente como venta y baje el inventario, usa <button type="button" class="btn btn--texto" data-vender>Vender ▸</button></p>
         <details class="detalles"><summary>Más opciones</summary>
           <div class="detalles__cuerpo">
             ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoyF, requerido: true })}
-            ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)' })}
-            ${verNegocio ? html`<div data-reg="neg"></div>` : ''}
+            ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: nota || '' })}
           </div>
         </details>
         <div class="p-anotar-guardar">${boton('Guardar', { tipo: 'submit', bloque: true })}</div>
@@ -116,7 +121,8 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         const t = tipoActual();
         const c = cat(form.querySelector('[name="categoriaId"]:checked')?.value);
         const cu = nombreCuenta(form.elements.cuentaId?.value);
-        linea.textContent = `${c ? `${c.emoji} ${c.nombre}` : 'Sin categoría'} · ${t === 'gasto' ? 'de' : 'a'} ${cu} · cambiar`;
+        const negNombre = verNegocio ? d.negocios.find((n) => n.id === form.elements.negocioId?.value)?.nombre : '';
+        linea.textContent = `${c ? `${c.emoji} ${c.nombre}` : 'Sin categoría'} · ${t === 'gasto' ? 'de' : 'a'} ${cu}${negNombre ? ` · 🏷️ ${negNombre}` : ''} · cambiar`;
         const aviso = $('[data-reg="aviso"]', form);
         if (aviso) aviso.hidden = !(ventasActivo && t === 'ingreso' && c?.id === 'cat-ventas');
       };
@@ -143,7 +149,7 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         const n = ev.target?.name;
         if (n === 'tipo') pintarTipo(ev.target.value);
         else if (n === 'cuentaId') { const c = ev.target.closest('.campo'); c?.classList.remove('campo--error'); c?.querySelector('.campo__error')?.remove(); actualizarLinea(); }
-        else if (n === 'categoriaId') actualizarLinea();
+        else if (n === 'categoriaId' || n === 'negocioId') actualizarLinea();
       });
       form.addEventListener('input', (ev) => { if (ev.target?.name === 'valor' && eco) eco.textContent = textoEco(leerValor(ev.target.value)); });
       linea.addEventListener('click', () => { panel.hidden = !panel.hidden; linea.setAttribute('aria-expanded', String(!panel.hidden)); });
@@ -221,11 +227,8 @@ function porDefecto(d, tipo) {
   const vivas = d.cuentas.filter((c) => !c.archivada);
   const viva = (id) => !!id && vivas.some((c) => c.id === id);
   const cuentaId = viva(u.cuentaId) ? u.cuentaId : (vivas.find((c) => c.tipo === 'efectivo') || vivas[0])?.id || '';
-  const cats = d.categorias.filter((c) => c.tipo === tipo);
-  const otros = tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso';
-  const primera = idsDelPerfil(d.ajustes).map((id) => cats.find((c) => c.id === id)).find(Boolean); // sin historial, la primera del perfil (ej. Gasolina)
-  const categoriaId = cats.some((c) => c.id === u.categoriaId) ? u.categoriaId : (primera || cats.find((c) => c.id === otros) || cats[0])?.id || null;
-  const negocioId = d.negocios.some((n) => n.id === u.negocioId) ? u.negocioId : 'neg-personal';
+  const categoriaId = categoriaPorDefecto({ ultimaCategoriaId: u.categoriaId, categorias: d.categorias, tipo, delOficio: categoriasOficio(d) });
+  const negocioId = negocioPorDefecto({ ultimoNegocioId: u.negocioId, negocios: d.negocios, explicitos: modulosEfectivos(d.ajustes, d) });
   const destinoId = viva(u.cuentaDestinoId) && u.cuentaDestinoId !== cuentaId ? u.cuentaDestinoId : vivas.find((c) => c.id !== cuentaId)?.id || '';
   return { cuentaId, categoriaId, negocioId, destinoId };
 }
@@ -264,7 +267,7 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {})
   const hoyF = hoy();
   const def = porDefecto(d, tipo);
   const negocioIni = editado ? editado.negocioId || 'neg-personal' : def.negocioId;
-  const cats = d.categorias.filter((c) => c.tipo === tipo);
+  const cats = ordenarCategorias(d.categorias.filter((c) => c.tipo === tipo), categoriasOficio(d));
   const negocios = d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
   const esTransf = tipo === 'transferencia';
   const origenPedido = !editado && esTransf && cuentas.some((c) => c.valor === cuentaId) ? cuentaId : null;
@@ -293,10 +296,23 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {})
     });
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
       if (await confirmar({ titulo: 'Borrar', mensaje: `¿Borrar este movimiento de ${formatoPesos(editado.valor)}?`, aceptar: 'Borrar', peligro: true })) {
+        const rec = editado.recurrenteId ? store.obtener('recurrentes', editado.recurrenteId) : null;
+        const antes = rec?.proximaFecha;
         await store.borrar('movimientos', id);
-        toast('Movimiento borrado', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
-          try { await store.actualizar('movimientos', id, { deleted: false }); toast('Listo, se deshizo', { tipo: 'ok' }); }
-          catch (e) { console.error('Deshacer borrado:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
+        // V9: borrar el pago de un fijo lo deja otra vez pendiente.
+        let aviso = 'Movimiento borrado';
+        let devuelta = false;
+        if (rec) {
+          const f = fechaAlBorrarPago({ ...rec, proximaFecha: antes }, editado, store.datos().movimientos);
+          if (f) { await store.actualizar('recurrentes', rec.id, { proximaFecha: f }); devuelta = true; aviso += '. El gasto fijo volvió a quedar pendiente'; }
+          else aviso += '. Revisa la fecha del gasto fijo';
+        }
+        toast(aviso, { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
+          try {
+            await store.actualizar('movimientos', id, { deleted: false });
+            if (devuelta) await store.actualizar('recurrentes', rec.id, { proximaFecha: antes });
+            toast('Listo, se deshizo', { tipo: 'ok' });
+          } catch (e) { console.error('Deshacer borrado:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
         } } });
         cerrar(null);
       }
@@ -330,10 +346,9 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {})
         cerrar(id);
       } else {
         if (tipo !== 'ingreso') {
-          const cid = await elegirCuenta({ cuentaId: v.cuentaId, valor });
+          const cid = await elegirCuenta({ cuentaId: v.cuentaId, valor, excluir: esTransf ? [v.cuentaDestinoId] : [], transferencia: esTransf });
           if (!cid) return;
           if (cid !== v.cuentaId) {
-            if (esTransf && cid === v.cuentaDestinoId) { mostrarErrores(form, { cuentaId: 'Elige una cuenta distinta a la de destino' }); return; }
             campos.cuentaId = cid;
             if (form.elements.cuentaId) form.elements.cuentaId.value = cid;
           }

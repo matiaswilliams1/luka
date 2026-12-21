@@ -8,3 +8,5 @@
 .p-anotar-aviso { margin: 0; color: var(--texto-2); }
 .p-anotar-guardar { position: sticky; bottom: 0; z-index: 2; padding: var(--e-3) 0 calc(var(--e-1) + env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--superficie) 80%, transparent); }
 .p-anotar-guardar .btn { min-height: 48px; }
+/* La línea con negocio puede ser larga: parte en 2 renglones sin cortar palabras. */
+.p-anotar-linea { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }

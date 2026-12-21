@@ -13,6 +13,7 @@ import { tasaReal, tasaVisible } from '../core/tasa.js';
 import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { abrirFormCliente } from './clientes.js';
 import { elegirCuenta } from '../ui/saldo.js';
+import * as perfilMod from '../core/perfil.js';
 
 const num = (s) => {
   const n = parseFloat(String(s ?? '').replace(',', '.'));
@@ -40,8 +41,10 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
   const cuentas = opcionesCuentas(d);
   const cuentaIni = existente?.cuentaId
     || (d.cuentas.find((c) => !c.archivada && c.tipo === 'efectivo') || d.cuentas.find((c) => !c.archivada))?.id || '';
+  // Plan 8: quien presta como pensionado ve solo 3 campos; lo demás va en «Más opciones».
+  const sencillo = !existente && !viejo && !!perfilMod.rasgosPerfil?.(aj)?.pensionado;
   const v = existente || {
-    entregado: null, totalDevolver: null, numCuotas: null, valorCuota: null, frecuencia: 'diaria',
+    abierto: sencillo, entregado: null, totalDevolver: null, numCuotas: null, valorCuota: null, frecuencia: 'diaria',
     fechaInicio: hoyF, fechaPrimeraCuota: '', saltar: aj.saltarDefecto, mora: { ...aj.moraDefecto },
     parcial: aj.parcialDefecto, exceso: aj.excesoDefecto,
   };
@@ -61,7 +64,45 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
                  <div class="texto-2">Saldo anterior: <span class="negrita">${formatoPesos(arrastre)}</span> (se suma al préstamo nuevo)</div></div>`
           : selector({ nombre: 'clienteId', etiqueta: esVenta ? 'Compradora o comprador' : 'Cliente', valor: cliId, opciones: opcionesClientes, requerido: true })}
         ${existente?.porCompletar ? html`<div class="banner banner--alerta">Completa lo que sepas. Si no sabes cuánto entregaste, déjalo en 0 y se queda «por completar». Lo que pongas como entregado queda solo como dato: no cambia el saldo de tus cuentas.</div>` : ''}
-        ${campoDinero({ nombre: 'entregado', etiqueta: viejo ? 'Plata nueva que entregas' : esVenta ? 'Precio de contado' : 'Monto entregado', valor: v.entregado ?? null, requerido: !viejo })}
+        ${sencillo ? html`
+        ${campoDinero({ nombre: 'entregado', etiqueta: viejo ? 'Plata nueva que entregas' : esVenta ? 'Precio de contado' : sencillo ? '¿Cuánto le prestaste?' : 'Monto entregado', valor: v.entregado ?? null, requerido: !viejo })}
+        <label class="hilera"><input type="checkbox" name="abierto" ${v.abierto ? crudo('checked') : ''}> <span>Me abona cuando pueda (sin cuotas ni fecha)</span></label>
+        <div data-cuando ${v.abierto ? '' : crudo('hidden')}>${campoFecha({ nombre: 'fechaCobro', etiqueta: '¿Cuándo te paga? (opcional)', valor: v.fechaCobro || '' })}</div>
+        <details class="detalles" data-mas><summary>Más opciones</summary><div class="pila">
+        <div class="rejilla-2">
+          ${campoDinero({ nombre: 'totalDevolver', etiqueta: esVenta ? 'Total que pagará' : 'Total a devolver', valor: v.totalDevolver ?? null, requerido: true })}
+          ${campoTexto({ nombre: 'porcentaje', etiqueta: esVenta ? '% de recargo' : '% de ganancia', valor: fmtPct(pctIni), placeholder: 'Ej: 20', attrs: { inputmode: 'decimal' } })}
+        </div>
+        <div class="rejilla-2" data-cuotas>
+          ${campoTexto({ nombre: 'numCuotas', etiqueta: 'Número de cuotas', valor: v.numCuotas ?? '', tipo: 'number', requerido: true, attrs: { min: '1', step: '1', inputmode: 'numeric' } })}
+          ${campoDinero({ nombre: 'valorCuota', etiqueta: 'Valor de la cuota', valor: v.valorCuota ?? null, ayuda: 'Se calcula solo; puedes cambiarlo.' })}
+        </div>
+        <div data-frec>${segmentado({ nombre: 'frecuencia', etiqueta: 'Frecuencia', valor: v.frecuencia, opciones: [{ valor: 'diaria', texto: 'Diaria' }, { valor: 'semanal', texto: 'Semanal' }, { valor: 'quincenal', texto: 'Quincenal' }, { valor: 'mensual', texto: 'Mensual' }] })}</div>
+        <div class="rejilla-2">
+          ${campoFecha({ nombre: 'fechaInicio', etiqueta: 'Fecha de inicio', valor: v.fechaInicio, requerido: true })}
+          <div data-primera>${campoFecha({ nombre: 'fechaPrimeraCuota', etiqueta: 'Primera cuota', valor: v.fechaPrimeraCuota, requerido: true })}</div>
+        </div>
+        ${existente?.importado || existente?.origen === 'venta' ? '' : selector({ nombre: 'cuentaId', etiqueta: 'Cuenta de donde salió la plata', valor: cuentaIni, opciones: [{ valor: '', texto: 'Elige una cuenta' }, ...cuentas] })}
+        <div class="pila pila--chica" data-recargo><label class="hilera"><input type="checkbox" name="cobrarRecargo" ${(v.mora?.porcentaje ?? 0) > 0 ? crudo('checked') : ''}> <span>Cobrar recargo si se atrasa</span></label>
+        <div class="texto-2" data-recargo-linea></div></div>
+        <div class="tarjeta tarjeta--plana p-resumen-vivo" data-resumen aria-live="polite"></div>
+        <details class="detalles" data-avanzadas>
+          <summary>Opciones avanzadas</summary>
+          <div class="pila">
+            <div data-saltar>
+              ${selector({ nombre: 'saltar', etiqueta: 'Cobro en domingos y festivos (diarios)', valor: v.saltar, opciones: [{ valor: 'ninguno', texto: 'Se cobra todos los días' }, { valor: 'domingos', texto: 'Saltar domingos' }, { valor: 'festivos', texto: 'Saltar festivos de Colombia' }, { valor: 'ambos', texto: 'Saltar domingos y festivos' }] })}
+            </div>
+            <div class="rejilla-2">
+              ${campoTexto({ nombre: 'moraPorcentaje', etiqueta: 'Mora (%)', valor: fmtPct(v.mora?.porcentaje ?? 0), attrs: { inputmode: 'decimal' }, ayuda: 'Escribe 0 si no cobras mora.' })}
+              ${selector({ nombre: 'moraBase', etiqueta: 'La mora se calcula sobre', valor: v.mora?.base || 'saldo', opciones: [{ valor: 'saldo', texto: 'Saldo pendiente' }, { valor: 'total', texto: esVenta ? 'Total de la venta' : 'Total del préstamo' }] })}
+            </div>
+            ${selector({ nombre: 'moraPeriodicidad', etiqueta: 'Cada cuánto se cobra la mora', valor: v.mora?.periodicidad || 'mensual', opciones: [{ valor: 'unica', texto: 'Una sola vez' }, { valor: 'semanal', texto: 'Cada semana' }, { valor: 'mensual', texto: 'Cada mes' }] })}
+            ${selector({ nombre: 'parcial', etiqueta: 'Si paga solo una parte de la cuota', valor: v.parcial, opciones: [{ valor: 'pendiente', texto: 'Lo que falta queda pendiente' }, { valor: 'proxima', texto: 'Lo que falta se suma a la próxima cuota' }] })}
+            ${selector({ nombre: 'exceso', etiqueta: 'Si paga de más', valor: v.exceso, opciones: [{ valor: 'adelanta', texto: 'Cubre las cuotas siguientes' }, { valor: 'saldo', texto: 'Solo baja el saldo' }] })}
+          </div>
+        </details>
+        </div></details>` : html`
+        ${campoDinero({ nombre: 'entregado', etiqueta: viejo ? 'Plata nueva que entregas' : esVenta ? 'Precio de contado' : sencillo ? '¿Cuánto le prestaste?' : 'Monto entregado', valor: v.entregado ?? null, requerido: !viejo })}
         <div class="rejilla-2">
           ${campoDinero({ nombre: 'totalDevolver', etiqueta: esVenta ? 'Total que pagará' : 'Total a devolver', valor: v.totalDevolver ?? null, requerido: true })}
           ${campoTexto({ nombre: 'porcentaje', etiqueta: esVenta ? '% de recargo' : '% de ganancia', valor: fmtPct(pctIni), placeholder: 'Ej: 20', attrs: { inputmode: 'decimal' } })}
@@ -96,6 +137,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
             ${selector({ nombre: 'exceso', etiqueta: 'Si paga de más', valor: v.exceso, opciones: [{ valor: 'adelanta', texto: 'Cubre las cuotas siguientes' }, { valor: 'saldo', texto: 'Solo baja el saldo' }] })}
           </div>
         </details>
+        `}
         ${boton(viejo ? 'Renovar préstamo' : existente ? 'Guardar cambios' : 'Crear préstamo', { tipo: 'submit', bloque: true })}
       </form>`,
   }, (el, cerrar) => {

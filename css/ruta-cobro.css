@@ -1,0 +1,6 @@
+/* Ruta de cobro: hoja «Pagó otra cantidad» (prefijo rc2-). Objetivos táctiles de 44 px o más. */
+.rc2-chips { display: flex; flex-wrap: wrap; gap: var(--e-2, 8px); }
+.rc2-chip { min-height: 44px; padding: 0 16px; font-weight: 600; }
+.rc2-contacto { display: flex; flex-wrap: wrap; gap: var(--e-2, 8px); align-items: center; }
+.rc2-contacto .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.rc2-contacto > a:last-child { margin-left: auto; }

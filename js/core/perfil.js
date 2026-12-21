@@ -2,9 +2,12 @@
 import { modulosEfectivos } from '../data/esquema.js';
 
 export const PERFILES_GUIA = [
-  { id: 'conductor', nombre: 'Conductor', emoji: '🚗', texto: 'Manejo carro o moto', sub: 'taxi, plataforma, domicilios', categorias: ['cat-carreras', 'cat-gasolina', 'cat-lavado', 'cat-peajes', 'cat-soat', 'cat-mantenimiento'], fijos: [{ emoji: '🚗', nombre: 'Cuota del carro o moto', categoriaId: 'cat-transporte' }] },
-  { id: 'empleado', nombre: 'Empleado o pensionado', emoji: '👔', texto: 'Soy empleado/a o pensionado/a', sub: 'sueldo o pensión', categorias: ['cat-sueldo', 'cat-pension', 'cat-mercado', 'cat-colegio', 'cat-medicamentos'], fijos: [] },
-  { id: 'gastos', nombre: 'Gastos del hogar', emoji: '📒', texto: 'Solo quiero controlar mis gastos', sub: 'sin negocio ni préstamos', categorias: ['cat-mercado', 'cat-colegio', 'cat-medicamentos', 'cat-hormiga'], fijos: [] },
+  { id: 'conductor', nombre: 'Conductor', emoji: '🚗', texto: 'Manejo carro o moto', sub: 'taxi, plataforma, mototaxi', categorias: ['cat-carreras', 'cat-gasolina', 'cat-lavado', 'cat-peajes', 'cat-soat', 'cat-mantenimiento'], fijos: [{ emoji: '🚗', nombre: 'Cuota del carro o moto', categoriaId: 'cat-transporte' }] },
+  { id: 'domicilios', nombre: 'Domiciliario en bici o a pie', emoji: '🚲', texto: 'Hago domicilios en bici o a pie', sub: 'Rappi, mensajería, a pie', categorias: ['cat-domicilios', 'cat-comida', 'cat-transporte', 'cat-hormiga'], fijos: [] },
+  { id: 'empleado', nombre: 'Empleado', emoji: '👔', texto: 'Soy empleado/a', sub: 'recibo sueldo', categorias: ['cat-sueldo', 'cat-mercado', 'cat-transporte', 'cat-comida', 'cat-hormiga'], fijos: [{ emoji: '💵', nombre: 'Sueldo', categoriaId: 'cat-sueldo', tipo: 'ingreso' }] },
+  { id: 'pensionado', nombre: 'Pensionado', emoji: '🧓', texto: 'Soy pensionado/a', sub: 'recibo pensión', categorias: ['cat-pension', 'cat-mercado', 'cat-medicamentos', 'cat-servicios', 'cat-salud'], fijos: [{ emoji: '🧓', nombre: 'Pensión', categoriaId: 'cat-pension', tipo: 'ingreso' }] },
+  { id: 'estudiante', nombre: 'Estudiante', emoji: '🎓', texto: 'Estudio', sub: 'mesada o trabajo por horas', categorias: ['cat-mesada', 'cat-hormiga', 'cat-comida', 'cat-transporte', 'cat-diversion'], fijos: [{ emoji: '💌', nombre: 'Mesada', categoriaId: 'cat-mesada', tipo: 'ingreso' }] },
+  { id: 'gastos', nombre: 'Gastos del hogar', emoji: '📒', texto: 'Solo quiero controlar mis gastos', sub: 'sin negocio ni préstamos', categorias: ['cat-mercado', 'cat-hormiga', 'cat-servicios', 'cat-colegio', 'cat-medicamentos'], fijos: [] },
 ];
 
 export const CATEGORIAS_PERFIL = [
@@ -20,6 +23,8 @@ export const CATEGORIAS_PERFIL = [
   { id: 'cat-colegio', emoji: '🎒', nombre: 'Colegio y útiles', tipo: 'gasto' },
   { id: 'cat-medicamentos', emoji: '💊', nombre: 'Medicamentos', tipo: 'gasto' },
   { id: 'cat-hormiga', emoji: '🐜', nombre: 'Gastos hormiga', tipo: 'gasto' },
+  { id: 'cat-domicilios', emoji: '🛵', nombre: 'Domicilios', tipo: 'ingreso' },
+  { id: 'cat-mesada', emoji: '💌', nombre: 'Mesada', tipo: 'ingreso' },
 ];
 
 const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
@@ -35,17 +40,10 @@ export function categoriasACrear(idsPerfil, categoriasExistentes) {
     && !vivas.some((x) => x.id === c.id || (x.tipo === c.tipo && norm(x.nombre) === norm(c.nombre))));
 }
 
-export function perfilDeGuia(ids) {
-  const s = ids || [];
-  return ['conductor', 'empleado', 'gastos'].find((p) => s.includes(p)) || null;
-}
-
-const ORDEN_PERFIL = ['conductor', 'empleado', 'gastos'];
+export const ORDEN_PERFIL = ['conductor', 'domicilios', 'empleado', 'pensionado', 'estudiante', 'gastos'];
+export const perfilDeGuia = (ids) => ORDEN_PERFIL.find((p) => (ids || []).includes(p)) || null;
 // C11: todos los perfiles marcados en la guía, en orden.
-export function perfilesDeGuia(ids) {
-  const s = ids || [];
-  return ORDEN_PERFIL.filter((p) => s.includes(p));
-}
+export const perfilesDeGuia = (ids) => ORDEN_PERFIL.filter((p) => (ids || []).includes(p));
 
 // Perfiles guardados: ajustes.perfiles, o el único ajustes.perfil de antes.
 export function perfilesDe(ajustes) {
@@ -76,3 +74,74 @@ export function palabrasCredito(datos) {
 export const negocioAlGuardar = (valor, existente, porDefecto = 'neg-personal') => valor || existente?.negocioId || porDefecto;
 
 export const mostrarNegocio = (datos, existente) => !!(usaNegocios(datos) || (existente?.negocioId && existente.negocioId !== 'neg-personal'));
+
+// ---------- Perfiles que se notan (tanda D) ----------
+
+export function rasgosPerfil(ajustes) {
+  const ps = perfilesDe(ajustes);
+  return Object.fromEntries(ORDEN_PERFIL.map((p) => [p, ps.includes(p)]));
+}
+
+const MODS_OFICIO = {
+  prestamos: ['cat-transporte', 'cat-celular', 'cat-comida'],
+  compraventa: ['cat-ventas', 'cat-transporte', 'cat-servicios', 'cat-arriendo'],
+  servicios: ['cat-honorarios', 'cat-seguridad-social', 'cat-transporte', 'cat-celular'],
+  comisiones: ['cat-comisiones', 'cat-transporte'],
+};
+
+// Categorías de arranque según el oficio, sin repetir. `explicitos`: módulos que la persona eligió.
+export function categoriasDelOficio(ajustes, explicitos = new Set()) {
+  const ps = perfilesDe(ajustes);
+  const ex = new Set(explicitos || []);
+  const out = [];
+  const poner = (l) => l.forEach((c) => { if (!out.includes(c)) out.push(c); });
+  for (const id of ORDEN_PERFIL) if (ps.includes(id)) poner(PERFILES_GUIA.find((p) => p.id === id).categorias);
+  for (const m of Object.keys(MODS_OFICIO)) if (ex.has(m)) poner(MODS_OFICIO[m]);
+  return out.length ? out : ['cat-comida', 'cat-transporte', 'cat-hormiga', 'cat-servicios'];
+}
+
+// «Personas» para quien solo es pensionado y presta; «Clientes» si además vende o presta servicios.
+export function palabraClientes(datos) {
+  const mods = modulosEfectivos(datos?.ajustes, datos);
+  const trabajo = ['compraventa', 'servicios', 'comisiones'].some((m) => mods.has(m));
+  return perfilesDe(datos?.ajustes).includes('pensionado') && !trabajo ? 'Personas' : 'Clientes';
+}
+
+const FRASES_PERFIL = {
+  conductor: 'Inicio te muestra cuánto te queda limpio hoy y la cuota del carro',
+  domicilios: 'Botón «+ Domicilio» en Inicio, sin gasolina, SOAT ni peajes',
+  empleado: 'Con tu día de sueldo calculamos cuánto puedes gastar hasta que llegue',
+  pensionado: 'Ves cuánta plata tienes en cada cuenta y puedes usar letra grande',
+  estudiante: 'Atajos «Tinto» y «Snack», y cuánto llevas en gastos hormiga',
+  gastos: 'Inicio te dice cuánto puedes gastar después de tus pagos',
+};
+const FRASES_MOD = {
+  prestamos: 'Inicio te muestra lo que cobras hoy y tu capital total',
+  deudas: 'Inicio te muestra tu plan para salir de deudas y el siguiente pago',
+  tarjetas: 'Ves la fecha de pago de cada tarjeta y la apartamos de lo que puedes gastar',
+  metas: 'Lo que apartes para tu meta se resta de lo que puedes gastar',
+  compraventa: 'Vendes en pocos toques y ves cuánto ganas',
+  servicios: 'Ves quién te debe y cobras con un toque',
+  comisiones: 'Anotas tus comisiones por cobrar',
+};
+const NOMBRE_MOD = { prestamos: 'Presto plata', compraventa: 'Compro y vendo', servicios: 'Presto servicios', comisiones: 'Gano comisiones' };
+
+// Frases cortas (máx. 5) de qué cambia en la app con lo elegido. `mods`: Set o lista de módulos.
+export function queCambia(perfiles, mods) {
+  const ps = perfilesDeGuia(perfiles);
+  const m = new Set(mods || []);
+  const out = ps.map((p) => FRASES_PERFIL[p]);
+  for (const k of Object.keys(FRASES_MOD)) {
+    if (!m.has(k)) continue;
+    out.push(k === 'prestamos' && ps.includes('pensionado') ? 'Ves quién te debe y anotas sus abonos en 2 toques' : FRASES_MOD[k]);
+  }
+  return out.slice(0, 5);
+}
+
+// «Estudiante · Domiciliario en bici o a pie»; sin perfiles, las actividades de trabajo; si no, «Gastos del hogar».
+export function resumenPerfil(perfiles, mods) {
+  const m = new Set(mods || []);
+  const nombres = perfilesDeGuia(perfiles).map((id) => PERFILES_GUIA.find((p) => p.id === id).nombre);
+  const trabajo = Object.keys(NOMBRE_MOD).filter((k) => m.has(k)).map((k) => NOMBRE_MOD[k]);
+  return [...nombres, ...trabajo].join(' · ') || 'Gastos del hogar';
+}

@@ -8,6 +8,9 @@
 .cb-fila__l2 { overflow-wrap: anywhere; }
 .cb-fila > .btn { flex: none; margin-left: auto; white-space: normal; min-height: 44px; }
 .cb-servicio { padding: var(--e-3) var(--e-4); }
+.n-ag-accion { display: flex; flex-direction: column; align-items: flex-end; gap: var(--e-1); margin-left: auto; flex-shrink: 0; max-width: 100%; text-align: right; }
+.n-ag-accion small { overflow-wrap: anywhere; }
+.cb-fila__l1 { gap: var(--e-4); }
 
 /* Cobranza: Llamar y WhatsApp, Quién me debe, ficha del cliente. */
 .cb-contacto { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--e-2); }

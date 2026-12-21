@@ -78,4 +78,4 @@
   .mo-celebra, .mo-medalla, .mo-medalla__emoji { animation: none; }
 }
 
-.mo-resumen .di-ayuda { background: rgba(255,255,255,.92); color: var(--luka-900); }
+.mo-resumen.di-oscuro .di-ayuda, .mo-resumen .di-ayuda { background: rgba(255,255,255,.92); color: var(--luka-900); }

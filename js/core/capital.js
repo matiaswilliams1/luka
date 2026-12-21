@@ -108,10 +108,10 @@ export function carteraPorCobrar(datos, hoy) {
     if (est.saldo > 0) {
       total += est.saldo; mora += est.moraPendiente; prestamos.push({ id: p.id, saldo: est.saldo });
       // Parte del saldo que es ganancia aún no cobrada (proporcional, como interesesCobrados).
-      if (p.entregado > 0 && p.totalDevolver > p.entregado) intereses += Math.round(est.saldoSinMora * (p.totalDevolver - p.entregado) / p.totalDevolver);
+      if (p.entregado > 0 && p.totalDevolver > p.entregado) intereses += est.saldoSinMora * (p.totalDevolver - p.entregado) / p.totalDevolver; // se redondea al final: por préstamo daba $260.001
     }
   }
-  return { total, mora, intereses, prestamos };
+  return { total, mora, intereses: Math.round(intereses), prestamos };
 }
 
 export function capitalTotal(datos, hoy) {

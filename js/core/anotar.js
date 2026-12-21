@@ -5,7 +5,7 @@ const vivos = (movs) => (movs || []).filter((m) => m && !m.deleted);
 
 // Cuenta, negocio y categoría del registro más reciente (por createdAt) de ese tipo.
 export function ultimosUsados(movimientos, tipo) {
-  const m = vivos(movimientos).filter((x) => x.tipo === tipo)
+  const m = vivos(movimientos).filter((x) => x.tipo === tipo && !x.recurrenteId) // V17: el pago de un fijo no manda la categoría
     .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
   if (!m) return null;
   return { cuentaId: m.cuentaId || null, negocioId: m.negocioId || null, categoriaId: m.categoriaId || null, cuentaDestinoId: m.cuentaDestinoId || null };
@@ -69,9 +69,58 @@ export function textoEco(valor) {
 }
 
 // Otras cuentas vivas que alcanzan para `valor`, de mayor a menor saldo.
-export function opcionesPago({ cuentas, saldos, valor, cuentaId }) {
-  return (cuentas || []).filter((c) => c && !c.deleted && !c.archivada && c.id !== cuentaId)
+// `excluir`: más cuentas que no se ofrecen (ej. el destino de una transferencia).
+export function opcionesPago({ cuentas, saldos, valor, cuentaId, excluir = [] }) {
+  return (cuentas || []).filter((c) => c && !c.deleted && !c.archivada && c.id !== cuentaId && !excluir.includes(c.id))
     .map((c) => ({ id: c.id, nombre: c.nombre, saldo: Number(saldos?.[c.id]) || 0 }))
     .filter((c) => c.saldo >= valor)
     .sort((a, b) => b.saldo - a.saldo);
+}
+
+// V12: última cuenta usada para pagar ('sale') o para cobrar ('entra'); respaldo efectivo, primera viva, ''.
+export function cuentaReciente(datos, sentido, { sinRespaldo = false } = {}) {
+  const d = datos || {};
+  const vivas = (d.cuentas || []).filter((c) => c && !c.deleted && !c.archivada);
+  const candidatos = [];
+  const sale = sentido === 'sale';
+  const sumar = (lista, ok) => { for (const x of vivos(lista)) if (x.cuentaId && ok(x)) candidatos.push(x); };
+  if (sale) {
+    sumar(d.movimientos, (m) => m.tipo === 'gasto');
+    sumar(d.pagosDeuda, () => true);
+    sumar(d.pagosTarjeta, () => true);
+    sumar(d.movInventario, (m) => m.tipo === 'compra');
+  } else {
+    sumar(d.movimientos, (m) => m.tipo === 'ingreso');
+    sumar(d.pagos, (p) => p.tipo === 'pago');
+    sumar(d.serviciosPrestados, (s) => s.estado === 'cobrado');
+    sumar(d.movInventario, (m) => m.tipo === 'venta');
+    sumar(d.comisiones, (c) => c.estado === 'cobrada');
+  }
+  candidatos.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const hallada = candidatos.find((x) => vivas.some((c) => c.id === x.cuentaId));
+  if (hallada) return hallada.cuentaId;
+  if (sinRespaldo) return '';
+  return (vivas.find((c) => c.tipo === 'efectivo') || vivas[0])?.id || '';
+}
+
+// V3: último negocio usado; sin historial, el único negocio de trabajo si el oficio vende, da servicios o cobra comisiones.
+export function negocioPorDefecto({ ultimoNegocioId, negocios, explicitos }) {
+  const lista = (negocios || []).filter((n) => n && !n.deleted);
+  if (ultimoNegocioId && lista.some((n) => n.id === ultimoNegocioId)) return ultimoNegocioId;
+  const ex = explicitos instanceof Set ? explicitos : new Set(explicitos || []);
+  if (ex.has('compraventa') || ex.has('servicios') || ex.has('comisiones')) {
+    const trabajo = lista.filter((n) => n.id !== 'neg-personal' && (n.id !== 'neg-prestamos' || ex.has('prestamos')));
+    if (trabajo.length === 1) return trabajo[0].id;
+  }
+  return 'neg-personal';
+}
+
+// V17: la última categoría usada; si no, la primera del oficio que exista en ese tipo; si no «Otros».
+export function categoriaPorDefecto({ ultimaCategoriaId, categorias, tipo, delOficio = [] }) {
+  const cats = (categorias || []).filter((c) => c && !c.deleted && c.tipo === tipo);
+  if (cats.some((c) => c.id === ultimaCategoriaId)) return ultimaCategoriaId;
+  const o = (delOficio || []).find((id) => cats.some((c) => c.id === id));
+  if (o) return o;
+  const otros = tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso';
+  return (cats.find((c) => c.id === otros) || cats[0])?.id || null;
 }

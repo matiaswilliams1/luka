@@ -31,22 +31,26 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
   const nombre = nombreDe(datos, p);
   const recargo = est.moraPendiente > 0 ? est.moraPendiente : 0;
   const pagadoHoy = datos.pagos.filter((x) => !x.deleted && x.prestamoId === p.id && x.tipo === 'pago' && x.fecha === hoy).reduce((s, x) => s + x.valor, 0);
+  const cli = datos.clientes.find((c) => c.id === p.clienteId);
+  const ultimoNoPago = datos.pagos.filter((x) => !x.deleted && x.prestamoId === p.id && x.tipo === 'nopago' && x.fecha <= hoy).map((x) => x.fecha).sort().pop() || null;
   const item = {
     clave: `prestamo:${p.id}:${cuota.n}`, modulo: 'prestamos', tipo: 'cobro', fecha: cuota.fecha,
     titulo: `Cobrar: ${nombre}`, detalle: `Cuota ${cuota.n} de ${est.cuotas.length}`, monto: sugerido,
     vencido: (cuota.fecha < hoy || est.cuotasVencidas > 0) && !marcaHoy, diasAtraso: est.diasAtraso, ruta: `prestamo?id=${p.id}`, enCalendario: p.frecuencia !== 'diaria',
-    acciones: [], marca: null, extra: { prestamoId: p.id, esVenta: p.origen === 'venta', debia: sugerido, pagadoHoy },
+    acciones: [], marca: null, extra: { prestamoId: p.id, esVenta: p.origen === 'venta', debia: sugerido, pagadoHoy, nombre, barrio: cli?.direccion || '', mora: recargo, diasAtraso: est.diasAtraso || 0, ultimoNoPago },
   };
   if (recargo > 0) item.recargo = recargo;
   const nomCta = (datos.cuentas || []).find((c) => c.id === cuentaParaCobro(datos, p))?.nombre;
-  if (nomCta) item.cuentaTexto = `a ${nomCta}`;
-  // C1: si el abono no deja al día, la fila sigue en Hoy como vencida y con sus botones.
-  if (marcaHoy && marcaHoy.tipo === 'pago' && !futura && (est.cuotasVencidas > 0 || est.vencido > 0)) {
-    const m = marcaPagoHoy(p, datos.pagos, hoy);
+  if (nomCta) item.cuentaTexto = `Se cobra en ${nomCta}`; // V37: la cuenta no se mezcla con el detalle
+  // C1 y V2: si el abono no deja al día, la fila sigue en Hoy con sus botones (vencida solo si de verdad hay atraso).
+  const mHoy = marcaHoy && marcaHoy.tipo === 'pago' && !futura ? marcaPagoHoy(p, datos.pagos, hoy) : null;
+  const atrasado = est.cuotasVencidas > 0 || est.vencido > 0;
+  if (mHoy && (atrasado || mHoy.pagado < mHoy.debia)) {
+    const m = mHoy;
     const n = cuotasQueDebe(est);
-    const debe = est.aCobrarHoy > 0 ? est.aCobrarHoy : est.vencido;
-    item.vencido = true; item.marca = null; item.monto = debe;
-    item.detalle = `Abonó ${$(pagadoHoy)} hoy · aún debe ${n} cuota${plural(n, '', 's')} · ${$(debe)}`;
+    const debe = est.aCobrarHoy > 0 ? est.aCobrarHoy : est.vencido > 0 ? est.vencido : Math.max(0, m.debia - m.pagado);
+    item.vencido = atrasado; item.marca = null; item.monto = debe;
+    item.detalle = atrasado ? `Abonó ${$(pagadoHoy)} hoy · aún debe ${n} cuota${plural(n, '', 's')} · ${$(debe)}` : `Abonó ${$(pagadoHoy)} hoy · faltan ${$(debe)}`;
     item.extra.pagoId = marcaHoy.pagoId; item.extra.debia = m.debia; item.extra.pagadoHoy = pagadoHoy;
     item.acciones = [
       { clave: 'pago', texto: `Pagó ${$(debe)}`, variante: 'primario' },
@@ -68,7 +72,7 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
         item.clave = `prestamo:${p.id}:abono:${hoy}`; item.enCalendario = false;
         item.titulo = `Abono de ${nombre}`;
       }
-    } else { item.marca = { texto: 'No pagó', tono: 'neutro', deshacer: 'deshacer' }; item.extra.debia = est.aCobrarHoy; }
+    } else { item.marca = { texto: 'No pagó hoy', tono: 'neutro', deshacer: 'deshacer' }; item.extra.debia = est.aCobrarHoy; item.extra.noPago = true; }
     return item;
   }
   if (futura) {
@@ -87,7 +91,6 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
       { clave: 'otro', texto: 'Otro valor', variante: 'secundario' },
       { clave: 'nopago', texto: 'No pagó', variante: 'texto' },
     ];
-    const cli = datos.clientes.find((c) => c.id === p.clienteId);
     const tel = cli?.telefono ? String(cli.telefono) : '';
     if (tel) {
       item.extra.tel = tel;
@@ -166,7 +169,7 @@ registrarModulo({
     const id = item.extra?.prestamoId;
     if (clave === 'pago' && item.extra?.valorFutura > 0) await abrirPagar(id, { valor: item.extra.valorFutura });
     else if (clave === 'pago') await pagoRapido(id);
-    else if (clave === 'otro') await abrirPagar(id);
+    else if (clave === 'otro') await abrirPagar(id, { ruta: true });
     else if (clave === 'nopago') await noPago(id);
     else if (clave === 'abonar') await abrirAbonoFiado(item.extra?.clienteId);
     else if (clave === 'deshacer' && item.extra?.pagoId) { await store.borrar('pagos', item.extra.pagoId); toast('Listo, se deshizo'); }

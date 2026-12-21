@@ -61,3 +61,12 @@
 .dt-detalles > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: var(--t-xs); color: var(--texto-2); }
 .fila__titulo, .fila__sub, .dt-titulo { overflow-wrap: break-word; white-space: normal; }
 [data-plan] p { margin: 0; }
+
+/* Bloque «Tus deudas» de Inicio y avisos amables */
+.dt-ok { color: var(--luka-700); }
+.dt-inicio { display: flex; flex-direction: column; gap: var(--e-3); }
+.dt-inicio__plan { font-size: var(--t-l); font-weight: 700; letter-spacing: -0.01em; color: var(--texto); overflow-wrap: anywhere; }
+.dt-inicio__bien { color: var(--luka-700); font-weight: 600; }
+.dt-inicio__paso { line-height: 1.4; overflow-wrap: anywhere; }
+.dt-inicio__enlace { display: inline-flex; align-items: center; min-height: 44px; color: var(--luka-700); font-weight: 600; text-decoration: none; }
+.dt-inicio .btn { min-height: 48px; }

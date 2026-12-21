@@ -6,7 +6,7 @@ import {
 import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos, formatoPorcentaje } from '../core/dinero.js';
 import { formatoCorto, formatoFecha, hoy } from '../core/fechas.js';
-import { estadoPrestamo, calcularPorcentaje, pagoSugerido } from '../core/prestamos.js';
+import { estadoPrestamo, calcularPorcentaje, pagoSugerido, puedeMarcarNoPago, tituloCreditoTexto, lineaCuentaAbierta } from '../core/prestamos.js';
 import { tasaReal, tasaVisible } from '../core/tasa.js';
 import { palabrasCredito } from '../core/perfil.js';
 import { pintar, iniciales, pausa } from './cuentas.js';
@@ -34,7 +34,9 @@ export function etiquetaEstado(est, p) {
 }
 
 registrarPantalla('prestamos', { titulo: 'Préstamos', pestaña: 'prestamos', render: renderLista });
-const tituloCredito = (p) => (p?.fiado ? 'Fiado' : p?.origen === 'venta' ? palabrasCredito(store.datos()).singular : 'Préstamo');
+const tituloCredito = (p) => tituloCreditoTexto(p || {}, palabrasCredito(store.datos()));
+// V13: fiado y «cuando pueda» son cuenta abierta: sin cuotas, próxima fecha ni cierre.
+const esAbierta = (p) => !!(p?.abierto || p?.fiado);
 registrarPantalla('prestamo', { titulo: ({ id } = {}) => tituloCredito(store.obtener('prestamos', id)), pestaña: 'prestamos', atras: 'prestamos', render: renderDetalle });
 
 // ---------- Lista ----------
@@ -97,7 +99,11 @@ function renderLista(cont) {
 }
 
 function subtituloFila(p, est, hoyF) {
-  const partes = [p.fiado ? 'Fiado' : p.origen === 'venta' ? palabrasCredito(store.datos()).singular : '', NOMBRE_FRECUENCIA[p.frecuencia] || ''];
+  if (esAbierta(p) && !est.cerrado) {
+    const atraso = est.diasAtraso > 0 && p.fechaCobro ? `${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'} de atraso` : '';
+    return [p.fiado ? tituloCreditoTexto(p, palabrasCredito(store.datos())) : '', lineaCuentaAbierta(p), atraso].filter(Boolean).join(' · ');
+  }
+  const partes = [p.fiado || p.origen === 'venta' ? tituloCreditoTexto(p, palabrasCredito(store.datos())) : '', NOMBRE_FRECUENCIA[p.frecuencia] || ''];
   if (est.cerrado) partes.push(est.estado === 'pagado' ? (p.origen === 'venta' || p.fiado ? 'Cuenta saldada' : 'Pagado') : 'Cerrado');
   else if (est.diasAtraso > 0) partes.push(`${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'} de atraso`);
   else if (est.proximaCuota) partes.push(`Próxima: ${formatoCorto(est.proximaCuota.fecha)} · ${formatoPesos(est.proximaCuota.faltante)}`);
@@ -132,6 +138,7 @@ function renderDetalle(cont, { id } = {}) {
   const tv = tasaVisible(p, tasa);
   const palabras = palabrasCredito(d);
   const tituloVenta = p.fiado ? 'Fiado' : palabras.singular;
+  const abierta = esAbierta(p);
   const lineasVenta = new Set(movsVenta.map((m) => m.productoId)).size;
   const avisoVenta = p.fiado ? `Fiado${p.nota ? html` de ${p.nota}` : ''}.`
     : html`${tituloVenta}${producto ? html` de ${producto.nombre}${lineasVenta > 1 ? ` y ${lineasVenta - 1} más` : ''}` : ''}. ${producto ? html`<a href="#/producto?id=${producto.id}">Ver el producto</a>` : ''}`;
@@ -154,7 +161,7 @@ function renderDetalle(cont, { id } = {}) {
           ${cifra(est.saldo, { tam: 'xl' })}
         </div>
         <div class="texto-2">
-          ${NOMBRE_FRECUENCIA[p.frecuencia]} · ${est.cuotasPagadas} de ${est.cuotas.length} cuota${est.cuotas.length === 1 ? '' : 's'} pagada${est.cuotas.length === 1 ? '' : 's'}
+          ${esAbierta(p) ? lineaCuentaAbierta(p) : html`${NOMBRE_FRECUENCIA[p.frecuencia]} · ${est.cuotasPagadas} de ${est.cuotas.length} cuota${est.cuotas.length === 1 ? '' : 's'} pagada${est.cuotas.length === 1 ? '' : 's'}`}
           ${est.moraCausada > 0 ? html` · Mora causada ${formatoPesos(est.moraCausada)}` : ''}
           ${est.descontado > 0 ? html` · Descuento ${formatoPesos(est.descontado)}` : ''}
         </div>
@@ -170,7 +177,7 @@ function renderDetalle(cont, { id } = {}) {
 
       ${!cerrado ? html`<div class="hilera hilera--envolver">
         ${boton('Registrar pago', { attrs: { 'data-accion': 'pagar' } })}
-        ${boton('No pagó', { variante: 'secundario', attrs: { 'data-accion': 'nopago' } })}
+        ${puedeMarcarNoPago(p, hoyF) ? boton('No pagó', { variante: 'secundario', attrs: { 'data-accion': 'nopago' } }) : ''}
         ${wa ? html`<a class="btn btn--secundario" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
       </div>` : ''}
 
@@ -178,11 +185,11 @@ function renderDetalle(cont, { id } = {}) {
         ${dato(esVenta ? 'Precio de contado' : 'Entregado', p.porCompletar && !p.entregado ? 'Sin dato' : formatoPesos(p.entregado || 0))}
         ${dato(esVenta ? 'Total que pagará' : 'Total a devolver', formatoPesos(p.totalDevolver))}
         ${tv.corto
-          ? dato(esVenta ? 'Recargo' : 'Ganas', tv.ganancia === null ? 'Sin dato' : tv.ganancia <= 0 ? 'Sin recargo' : (tv.plazoDias === null ? formatoPesos(tv.ganancia) : `${formatoPesos(tv.ganancia)} en ${tv.plazoDias} ${tv.plazoDias === 1 ? 'día' : 'días'}`))
+          ? dato(esVenta ? 'Recargo' : 'Ganas', tv.ganancia === null ? 'Sin dato' : tv.ganancia <= 0 ? 'Sin recargo' : (tv.plazoDias === null || abierta ? formatoPesos(tv.ganancia) : `${formatoPesos(tv.ganancia)} en ${tv.plazoDias} ${tv.plazoDias === 1 ? 'día' : 'días'}`))
           : dato(esVenta ? 'Recargo por vender a crédito' : 'Ganancia', gananciaTexto)}
-        ${dato('Valor de la cuota', formatoPesos(p.valorCuota))}
+        ${abierta ? '' : dato('Valor de la cuota', formatoPesos(p.valorCuota))}
         ${dato('Inicio', formatoFecha(p.fechaInicio))}
-        ${dato('Cierre estimado', est.fechaCierre ? formatoFecha(est.fechaCierre) : '—')}
+        ${abierta ? '' : dato('Cierre estimado', est.fechaCierre ? formatoFecha(est.fechaCierre) : '—')}
         ${!tv.corto ? dato('Tasa real mensual', tv.mensualTexto || 'No disponible') : ''}
         ${p.arrastre > 0 ? dato('Saldo traído', formatoPesos(p.arrastre)) : ''}
         ${est.vencido > 0 ? dato('Vencido', formatoPesos(est.vencido)) : ''}
@@ -204,7 +211,7 @@ function renderDetalle(cont, { id } = {}) {
         }))}</div><p class="texto-3">Toca un pago para editarlo o borrarlo.</p>` : html`<p class="texto-2">Todavía no hay pagos.</p>`}
       </div>
 
-      <details class="detalles">
+      ${abierta ? '' : html`<details class="detalles">
         <summary>Cronograma (${est.cuotas.length} cuota${est.cuotas.length === 1 ? '' : 's'})</summary>
         <div class="p-cronograma">
           ${est.cuotas.map((q) => html`
@@ -215,7 +222,7 @@ function renderDetalle(cont, { id } = {}) {
               <span class="derecha">${q.estado === 'pagada' ? etiqueta('Pagada', 'ok') : etiqueta(ESTADO_CUOTA[q.estado][0] + (q.faltante < q.monto && q.faltante > 0 ? ' · falta ' + formatoPesos(q.faltante) : ''), ESTADO_CUOTA[q.estado][1])}</span>
             </div>`)}
         </div>
-      </details>
+      </details>`}
 
       <div class="hilera hilera--envolver">
         ${boton('Editar', { variante: 'secundario', icono: 'editar', chico: true, attrs: { 'data-accion': 'editar' } })}
@@ -243,9 +250,10 @@ function renderDetalle(cont, { id } = {}) {
       const mensajeBorrar = () => {
         const n = pagos.filter((x) => x.tipo === 'pago').length;
         const cobrado = n ? ' El dinero cobrado sale de las cuentas donde entró.' : '';
-        if (esVenta) { const u = movsVenta.reduce((t, m) => t + (m.unidades || 0), 0); const vuelven = u ? ` Las ${u} unidades vuelven al inventario.` : ''; return `Se borran ${p.fiado ? 'el fiado' : 'la venta a crédito'} y sus ${n} pagos.${vuelven}${cobrado} ¿Continuar?`; }
+        const pagosTxt = n ? ` y sus ${n} pago${n === 1 ? '' : 's'}` : '';
+        if (esVenta) { const u = movsVenta.reduce((t, m) => t + (m.unidades || 0), 0); const vuelven = u ? ` Las ${u} unidades vuelven al inventario.` : ''; return n ? `Se borran ${p.fiado ? 'el fiado' : 'la venta a crédito'}${pagosTxt}.${vuelven}${cobrado} ¿Continuar?` : `¿Borrar ${p.fiado ? 'este fiado' : 'esta venta a crédito'}? No se puede deshacer.${vuelven}`; }
         const devuelve = p.cuentaId && p.entregado > 0 && !p.importado ? ` Los ${formatoPesos(p.entregado)} prestados vuelven a ${cuentas.get(p.cuentaId) || 'la cuenta'}.` : '';
-        return `Se borran el préstamo y sus ${n} pagos.${devuelve}${cobrado} ¿Continuar?`;
+        return n ? `Se borran el préstamo${pagosTxt}.${devuelve}${cobrado} ¿Continuar?` : `¿Borrar este préstamo? No se puede deshacer.${devuelve}`;
       };
       if (p.renovadoEn && store.obtener('prestamos', p.renovadoEn)) {
         toast('Este préstamo fue renovado. Borra primero el préstamo nuevo.', { tipo: 'error' });

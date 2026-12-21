@@ -51,8 +51,11 @@ export function porCobrar(datos, hoy) {
 
 const nombreCliente = (datos, id) => vivos(datos.clientes).find((c) => c.id === id)?.nombre || '';
 
-export function fechasServicios(datos, { desde, hasta, hoy }) {
+export function fechasServicios(datos, { desde, hasta, hoy, cuentaId = null }) {
   const out = [];
+  // V12: la cuenta recordada se ve en la fila («a Nequi»).
+  const cn = cuentaId ? vivos(datos.cuentas).find((c) => c.id === cuentaId)?.nombre : '';
+  const cuentaTexto = cn ? `a ${cn}` : '';
   for (const s of vivos(datos.serviciosPrestados)) {
     if (s.estado !== 'por-cobrar' || !s.fechaVence) continue;
     if (s.fechaVence > hasta || (desde && s.fechaVence < desde)) continue;
@@ -67,7 +70,7 @@ export function fechasServicios(datos, { desde, hasta, hoy }) {
       titulo: `Cobrar: ${quien}`,
       detalle: parcial ? `Abonó ${formatoPesos(s.valorOriginal - s.valor)} de ${formatoPesos(s.valorOriginal)} · faltan ${formatoPesos(s.valor)}` : (s.descripcion || ''), monto: s.valor,
       vencido: s.fechaVence < hoy, ruta: 'servicios', enCalendario: true,
-      acciones: [{ clave: 'cobrado', texto: 'Cobrar' }], marca: null, extra,
+      acciones: [{ clave: 'cobrado', texto: 'Cobrar' }], marca: null, extra, cuentaTexto,
     });
   }
   // Igualas: con desde null solo la próxima (si ya llegó); con desde, todas las del rango.
@@ -86,7 +89,7 @@ export function fechasServicios(datos, { desde, hasta, hoy }) {
             { clave: 'por-cobrar', texto: 'Queda por cobrar', variante: 'secundario' },
             { clave: 'omitir', texto: 'Omitir esta vez', variante: 'secundario' },
           ],
-          marca: null, extra: { recurrenteId: r.id },
+          marca: null, extra: { recurrenteId: r.id }, cuentaTexto,
         });
       }
       if (desde === null || desde === undefined) break;

@@ -61,7 +61,7 @@ export function bloquePlata(bal, { desdeEntro = [] } = {}) {
   return html`
     <div class="di-plata">
       <div class="di-linea di-linea--grande"><span>Entró ${ayuda('entro')}</span><strong>${formatoPesos(bal.entroTodo)}</strong></div>
-      ${desdeEntro.some(([, v]) => v > 0) ? html`<details class="di-plegable"><summary>De dónde entró</summary>${lineas(desdeEntro)}</details>` : ''}
+      ${desdeEntro.some(([, v]) => v > 0) ? html`<details class="di-plegable" open><summary>De dónde entró</summary>${lineas(desdeEntro)}</details>` : ''}
       <div class="di-linea di-linea--grande"><span>Salió ${ayuda('salio')}</span><strong>${formatoPesos(bal.salioTodo)}</strong></div>
       <div class="di-sublineas">${lineas(SALIDAS.map(([k, t]) => [t, sP[k]]))}</div>
       <div class="di-neto"><span class="texto-2">${bal.cambio > 0 ? 'Tus cuentas subieron' : bal.cambio < 0 ? 'Tus cuentas bajaron' : 'Tus cuentas quedaron igual'} ${ayuda('cuentas-cambio')}</span>${bal.cambio === 0 ? '' : html`<span class="di-cambio ${bal.cambio > 0 ? 'di-cambio--sube' : 'di-cambio--baja'}">${formatoPesos(Math.abs(bal.cambio))}</span>`}</div>
@@ -221,6 +221,7 @@ function mostrarDetalleMes(cont, el) {
 
 registrarPantalla('reportes', {
   titulo: 'Reportes',
+  pestaña: 'reportes',
   atras: 'inicio',
   render: async (cont) => {
     escuchas.get(cont)?.();

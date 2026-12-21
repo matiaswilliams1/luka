@@ -12,3 +12,10 @@
   .p-tabla-scroll .im-tabla { min-width: 0; }
   .p-tabla-scroll .im-tabla > tbody, .p-tabla-scroll .im-tabla > thead { min-width: 0; }
 }
+
+/* Para todos: ganancia y cuenta; ayuda bajo «Le entregaste» */
+.im-todos { align-items: end; }
+.im-pct[hidden] { display: none; }
+.im-falta-ent:empty { display: none; }
+
+.cb-abono { min-height: 44px; }

@@ -1,9 +1,9 @@
 // Luka$ — service worker. Cambiar VERSION en cada publicación (luka-v5, luka-v5…).
-const VERSION = 'luka-v11';
+const VERSION = 'luka-v12';
 
 const ARCHIVOS = [
   './', './index.html', './manifest.webmanifest', './config.js',
-  './css/luka.css', './css/pantallas.css', './css/nucleo.css', './css/negocios.css', './css/deudas.css', './css/calendario.css', './css/motivacion.css', './css/didactica.css', './css/inicio.css', './css/cobros.css', './css/recordatorios.css', './css/importar.css', './css/anotar.css', './css/cobranza.css',
+  './css/luka.css', './css/pantallas.css', './css/nucleo.css', './css/negocios.css', './css/deudas.css', './css/calendario.css', './css/motivacion.css', './css/didactica.css', './css/inicio.css', './css/cobros.css', './css/recordatorios.css', './css/importar.css', './css/anotar.css', './css/cobranza.css', './css/ruta-cobro.css', './css/perfiles.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png',
   './js/app.js',
   './js/modulos/registro.js', './js/modulos/personal.js', './js/modulos/prestamos.js', './js/modulos/compraventa.js', './js/modulos/servicios.js',

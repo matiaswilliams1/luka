@@ -3,11 +3,12 @@ import * as store from '../data/store.js';
 import {
   html, $, toast, confirmar, celebrar, mostrarErrores, boton, campoDinero, campoFecha, campoArea, selector, etiqueta, errorCampo,
 } from '../ui/ui.js';
-import { formatoPesos, leerPesos, revisarPesos } from '../core/dinero.js';
-import { esFechaValida, hoy } from '../core/fechas.js';
+import { formatoPesos, formatoMiles, leerPesos, revisarPesos } from '../core/dinero.js';
+import { enlaceWhatsApp, textoRecordatorio, fechaDeCobro } from '../core/clientes.js';
+import { esFechaValida, formatoCorto, hoy } from '../core/fechas.js';
 import {
   estadoPrestamo, pagoSugerido, cuotasQueDebe, validarPago, vistaPreviaPago, textoVistaPago, marcarPerdida, cuentaParaCobro as cuentaCobroDe,
-  crearPago, crearNoPago, crearDescuento,
+  crearPago, crearNoPago, crearDescuento, chipsPago, puedeMarcarNoPago,
 } from '../core/prestamos.js';
 import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 
@@ -89,6 +90,11 @@ export async function noPago(prestamoId) {
   const ctx = contexto(prestamoId);
   if (!ctx) return;
   const { p, pagos, hoyF } = ctx;
+  if (!puedeMarcarNoPago(p, hoyF)) {
+    if (p.fechaPrimeraCuota && hoyF < p.fechaPrimeraCuota) toast(`Todavía no le toca: la primera cuota es el ${formatoCorto(p.fechaPrimeraCuota)}`, { tipo: 'info' });
+    else toast('Esta cuenta no tiene cuotas: no se marca «No pagó»', { tipo: 'info' });
+    return;
+  }
   const marca = estadoPrestamo(p, pagos, hoyF).marcaHoy;
   try {
     if (marca) {
@@ -104,7 +110,7 @@ export async function noPago(prestamoId) {
 
 // ---------- Pagar ----------
 
-export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fecha = null } = {}) {
+export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fecha = null, ruta = false } = {}) {
   const ctx = contexto(prestamoId);
   if (!ctx) { toast('No encontramos ese préstamo', { tipo: 'error' }); return null; }
   const { d, p, hoyF } = ctx;
@@ -115,20 +121,32 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
   const est = estadoPrestamo(p, otros(), hoyF);
   const valorIni = editado ? editado.valor : (valor ?? pagoSugerido(p, est));
   const cliente = store.obtener('clientes', p.clienteId);
+  const chips = editado ? [] : chipsPago(valorIni || 0);
+  const tel = ruta && cliente?.telefono ? String(cliente.telefono) : '';
+  const wa = tel ? enlaceWhatsApp(tel, textoRecordatorio({ nombre: cliente.nombre, trato: cliente.trato, cuota: pagoSugerido(p, est), saldo: est.saldo, fecha: fechaDeCobro(est, hoyF), hoy: hoyF })) : null;
+  const sinMarcaHoy = !est.marcaHoy;
+  const verNoPago = ruta && !editado && sinMarcaHoy && puedeMarcarNoPago(p, hoyF);
 
   return hojaForm({
-    titulo: editado ? 'Editar pago' : 'Registrar pago',
+    titulo: editado ? 'Editar pago' : ruta ? 'Pagó otra cantidad' : 'Registrar pago',
     contenido: html`
       <form class="pila" novalidate>
         <p class="texto-2">${cliente?.nombre || 'Cliente'} · ${editado ? html`Saldo antes de este pago: ${formatoPesos(est.saldo)} · Hoy debe: ${formatoPesos(estadoPrestamo(p, store.datos().pagos.filter((x) => x.prestamoId === prestamoId), hoyF).saldo)}` : html`Saldo ${formatoPesos(est.saldo)}`}</p>
         ${est.cuotasVencidas > 0 ? (() => { const n = cuotasQueDebe(est); return html`<p class="hilera">${etiqueta(`Debe ${n} cuota${n === 1 ? '' : 's'}`, 'peligro')}<span class="texto-2">Atrasado ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}</span></p>`; })() : ''}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor recibido', valor: valorIni || null, requerido: true })}
+        ${chips.length ? html`<div class="rc2-chips" role="group" aria-label="Valores rápidos">${chips.map((v, i) => html`<button type="button" class="chip rc2-chip" data-chip="${v}">${i === 0 ? 'La mitad · ' : ''}${formatoPesos(v)}</button>`)}</div>` : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado ? editado.fecha : (fecha || hoyF), requerido: true, min: p.fechaInicio, max: hoyF })}
         ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: editado?.cuentaId || cuentaParaCobro(d, p) || '', opciones: opcionesCuentas(d), requerido: true })}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         <div class="p-vista-previa" data-vista aria-live="polite"></div>
         ${boton(editado ? 'Guardar cambios' : 'Registrar pago', { tipo: 'submit', bloque: true })}
         ${editado ? boton('Borrar pago', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
+        ${ruta && !editado ? html`<div class="rc2-contacto">
+          ${tel ? html`<a class="btn btn--secundario rc2-btn" href="tel:${tel}">Llamar</a>` : ''}
+          ${wa ? html`<a class="btn btn--secundario rc2-btn" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+          ${verNoPago ? boton('No pagó', { variante: 'texto', attrs: { 'data-nopago': '1' } }) : ''}
+          <a class="btn btn--texto rc2-btn" href="#/prestamo?id=${prestamoId}" data-ver>Ver el préstamo ▸</a>
+        </div>` : ''}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
@@ -157,6 +175,14 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
       const crudoValor = String(f.get('valor') || '');
       return { valor: (leerPesos(crudoValor) ?? 0), fecha: String(f.get('fecha') || ''), cuentaId: String(f.get('cuentaId') || ''), nota: String(f.get('nota') || '').trim() };
     };
+    form.querySelectorAll('[data-chip]').forEach((b) => b.addEventListener('click', () => {
+      const campo = form.elements.valor;
+      if (!campo) return;
+      campo.value = formatoMiles(Number(b.dataset.chip));
+      campo.dispatchEvent(new Event('input', { bubbles: true }));
+    }));
+    $('[data-nopago]', form)?.addEventListener('click', async () => { await noPago(prestamoId); cerrar(null); });
+    $('[data-ver]', form)?.addEventListener('click', () => cerrar(null));
     form.addEventListener('input', pintarVista);
     form.addEventListener('change', pintarVista);
     pintarVista();

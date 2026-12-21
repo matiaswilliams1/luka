@@ -1,0 +1,13 @@
+/* Perfiles que se notan: bloque «Esto cambia para ti» y «Letra grande» de la guía (prefijo pf-). */
+.pf-cambia { background: var(--luka-50, #EEF7F1); border-radius: var(--r-lg, 16px); padding: 14px 16px; }
+.pf-cambia__titulo { margin: 0 0 8px; font-size: 1.05rem; }
+.pf-cambia__lista { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.pf-cambia__lista li { line-height: 1.35; }
+
+.pf-letra { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 56px; padding: 10px 16px; border: 2px solid var(--luka-200, #BFE0CB); border-radius: var(--r-lg, 16px); background: #fff; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pf-letra__texto { display: grid; gap: 2px; }
+.pf-letra__texto small { color: var(--texto-2, #4A5A52); }
+.pf-letra .n-switch { display: block; }
+.pf-letra[aria-checked="true"] { border-color: var(--luka, #1E8E5A); }
+.pf-letra[aria-checked="true"] .n-switch { background: var(--luka, #1E8E5A); }
+.pf-letra[aria-checked="true"] .n-switch__bola { transform: translateX(20px); }

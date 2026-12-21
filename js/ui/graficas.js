@@ -113,14 +113,14 @@ export function barrasMeses(filas, { formato = formatoPesos } = {}) {
   const yEje = sup + f.length * fila; const H = yEje + 30;
   const marcas = [0, tope / 2, tope];
   const barra = (v, y, clase) => {
-    const w = Math.max((v || 0) * esc, v ? 3 : 0); const txt = compacto(v || 0); const tw = txt.length * 11.8 + 6;
+    const w = Math.max((v || 0) * esc, v ? 3 : 0); const txt = formatoPesos(v || 0); const tw = txt.length * 8.4 + 6;
     const dentro = ix + w + tw > W - ix && w >= tw + 6;
     return html`<rect class="${clase}" x="${ix}" y="${y}" width="${w.toFixed(1)}" height="24" rx="6"/>
       ${v ? html`<text class="gr-texto gr-texto--valor${dentro ? ' gr-texto--blanco' : ''}" x="${dentro ? (ix + w - 6).toFixed(1) : Math.min(ix + w + 6, W - ix - tw + 6).toFixed(1)}" y="${y + 18}" text-anchor="${dentro ? 'end' : 'start'}">${txt}</text>` : ''}`;
   };
   return html`<svg class="gr gr--meses" viewBox="0 0 ${W} ${H}" role="group" aria-label="Entró y salió por mes">
     ${marcas.map((m, i) => html`<line class="gr-guia" x1="${(ix + m * esc).toFixed(1)}" x2="${(ix + m * esc).toFixed(1)}" y1="${sup}" y2="${yEje}"/>
-      <text class="gr-texto gr-texto--eje" x="${(ix + m * esc).toFixed(1)}" y="${yEje + 22}" text-anchor="${i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}">${compacto(m)}</text>`)}
+      <text class="gr-texto gr-texto--eje" x="${(ix + m * esc).toFixed(1)}" y="${yEje + 22}" text-anchor="${i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}">${formatoPesos(m)}</text>`)}
     ${f.map((x, i) => {
       const y = sup + i * fila;
       const etiqueta = `${x.largo || x.nombre}: entró ${formato(x.entro || 0)}, salió ${formato(x.salio || 0)}`;

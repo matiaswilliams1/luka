@@ -183,7 +183,7 @@ registrarPantalla('ajustes', {
           <section class="pila pila--chica">
             <h2 class="seccion-titulo">Mis datos</h2>
             <div class="tarjeta pila">
-              ${boton('Pegar mi lista de préstamos', { variante: 'secundario', attrs: { 'data-accion': 'importar' } })}
+              ${modulosEfectivos(store.ajustes(), store.datos()).has('prestamos') ? boton('Pegar mi lista de préstamos', { variante: 'secundario', attrs: { 'data-accion': 'importar' } }) : ''}
               ${boton('Descargar copia de seguridad', { variante: 'secundario', attrs: { 'data-accion': 'exportar' } })}
               ${boton('Cargar copia', { variante: 'secundario', attrs: { 'data-accion': 'cargar' } })}
               <input type="file" accept=".json,application/json" class="oculto" data-ajuste="archivo" aria-label="Archivo de copia de seguridad">

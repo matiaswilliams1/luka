@@ -8,7 +8,7 @@ import { saldoCuenta } from '../core/capital.js';
 import { revisarPesos } from '../core/dinero.js';
 import { hoy } from '../core/fechas.js';
 import { normalizarNombre } from '../core/nota.js';
-import { PERFILES_GUIA, categoriasACrear, perfilDeGuia, perfilesDeGuia, perfilesDe, nombresPerfiles, usaNegocios } from '../core/perfil.js';
+import { PERFILES_GUIA, CATEGORIAS_PERFIL, categoriasACrear, perfilDeGuia, perfilesDeGuia, perfilesDe, resumenPerfil, queCambia, usaNegocios } from '../core/perfil.js';
 import { normalizarRecurrente, validarRecurrente, fechaEsteMes } from '../core/recurrentes.js';
 
 const OPCIONES = [
@@ -74,6 +74,8 @@ function estadoInicial() {
     nombresNegocio: {},
     fijos: FIJOS.map((f, i) => ({ ...f, key: `f${i}`, tipo: 'gasto', activo: false, valor: null, dia: null, fijo: true, recId: null, ya: (d.recurrentes || []).some((r) => mismoRec(r, 'gasto', f.nombre)) })),
     cuentaFijos: '',
+    letraGrande: !!d.ajustes?.letraGrande,
+    letraTocada: false,
     guardando: false,
   };
   sincronizarFijosPerfil(est);
@@ -85,19 +87,30 @@ const saltaNegocios = (est) => !['compraventa', 'servicios', 'comisiones', 'pres
 const totalPasos = (est) => (saltaNegocios(est) ? PASOS - 1 : PASOS);
 const numeroPaso = (est) => (saltaNegocios(est) && est.paso > 3 ? est.paso : est.paso + 1);
 
-// Los fijos de cada perfil marcado (ej. cuota del carro) se suman a la lista, apagados como los demás.
+// Los fijos de cada perfil marcado (cuota del carro, sueldo, pensión, mesada) se suman a la lista, apagados
+// como los demás. Los ingresos van ARRIBA: con ellos se calcula cuánto puedes gastar.
 function sincronizarFijosPerfil(est) {
   const d = store.datos();
-  est.fijos = est.fijos.filter((f) => !f.deperfil || (est.perfiles.has(f.deperfil) || f.activo));
+  const nuevo = (f, key, extra) => ({ tipo: 'gasto', ...f, key, activo: false, valor: null, dia: null, fijo: true, recId: null, ...extra, ya: (d.recurrentes || []).some((r) => mismoRec(r, f.tipo || 'gasto', f.nombre)) });
+  est.fijos = est.fijos.filter((f) => !f.deperfil || f.activo || (f.deperfil === 'plan' ? false : est.perfiles.has(f.deperfil)));
   for (const p of PERFILES_GUIA) {
     if (!est.perfiles.has(p.id)) continue;
     p.fijos.forEach((f, i) => {
       const key = `fp-${p.id}-${i}`;
-      if (est.fijos.some((x) => x.key === key)) return;
-      est.fijos.push({ ...f, key, tipo: 'gasto', activo: false, valor: null, dia: null, fijo: true, recId: null, deperfil: p.id, ya: (d.recurrentes || []).some((r) => mismoRec(r, 'gasto', f.nombre)) });
+      if (!est.fijos.some((x) => x.key === key)) est.fijos.push(nuevo(f, key, { deperfil: p.id }));
     });
   }
+  // Con deudas o tarjetas y ningún ingreso a la vista, se pide el sueldo para el plan.
+  const hayIngreso = est.fijos.some((f) => f.tipo === 'ingreso' && f.key !== 'fp-plan-ingreso')
+    || (d.recurrentes || []).some((r) => !r.deleted && r.activo !== false && r.tipo === 'ingreso');
+  if ((est.mods.has('deudas') || est.mods.has('tarjetas')) && !hayIngreso && !est.fijos.some((f) => f.key === 'fp-plan-ingreso')) {
+    est.fijos.push(nuevo({ emoji: '💵', nombre: 'Sueldo o ingreso del mes', categoriaId: 'cat-sueldo', tipo: 'ingreso' }, 'fp-plan-ingreso', { deperfil: 'plan' }));
+  }
+  est.fijos = [...est.fijos.filter((f) => f.tipo === 'ingreso'), ...est.fijos.filter((f) => f.tipo !== 'ingreso')];
 }
+
+// V27: el campo del negocio sale vacío (con el nombre de fábrica como ejemplo) salvo que ya haya algo propio.
+export const valorNombreNegocio = (escrito, guardado, defecto) => (typeof escrito === 'string' ? escrito : (guardado && guardado !== defecto ? guardado : ''));
 
 const nombreNegocio = (est, id, porDefecto) => (est.nombresNegocio[id] || '').trim() || store.obtener('negocios', id)?.nombre || porDefecto;
 
@@ -170,7 +183,7 @@ function pasoCuentas(est) {
 }
 
 const filasNegocios = (est) => [
-  ...Object.entries(NEGOCIOS_GUIA).filter(([mod]) => est.mods.has(mod)).map(([, [id, defecto]]) => ({ id, nombre: nombreNegocio(est, id, defecto), pista: id === 'neg-servicios' ? 'Ej. Despacho, Consultorio, Estudio' : '' })),
+  ...Object.entries(NEGOCIOS_GUIA).filter(([mod]) => est.mods.has(mod)).map(([, [id, defecto]]) => ({ id, defecto, nombre: nombreNegocio(est, id, defecto), pista: id === 'neg-servicios' ? 'Ej. Despacho, Consultorio, Estudio' : '' })),
 ];
 
 function pasoNegocios(est) {
@@ -184,7 +197,7 @@ function pasoNegocios(est) {
       ${previos.map((n) => html`<div class="n-guia__fila n-guia__fila--on"><span class="n-guia__tipo">✓</span><div class="n-guia__cuerpo"><strong>${n.nombre}</strong><div class="texto-2 pequeno">Ya lo tienes</div></div></div>`)}
       ${sistema.map((n) => html`
         <div class="n-guia__fila n-guia__fila--on"><span class="n-guia__tipo">🏷️</span>
-          <div class="n-guia__cuerpo"><label class="campo__etiqueta" for="neg-${n.id}">Nombre de tu negocio (puedes cambiarlo)</label><input class="campo__control" id="neg-${n.id}" data-k="negocio-nombre" data-id="${n.id}" value="${n.nombre}" maxlength="40" placeholder="Nombre del negocio">${n.pista ? html`<div class="campo__ayuda">${n.pista}</div>` : ''}</div>
+          <div class="n-guia__cuerpo"><label class="campo__etiqueta" for="neg-${n.id}">Nombre de tu negocio (puedes cambiarlo)</label><input class="campo__control" id="neg-${n.id}" data-k="negocio-nombre" data-id="${n.id}" value="${valorNombreNegocio(est.nombresNegocio[n.id], store.obtener('negocios', n.id)?.nombre, n.defecto)}" maxlength="40" placeholder="Ej. ${n.defecto}">${n.pista ? html`<div class="campo__ayuda">${n.pista}</div>` : ''}</div>
         </div>`)}
       ${est.negociosExtra.map((n, i) => html`
         <div class="n-guia__fila n-guia__fila--on"><span class="n-guia__tipo">🏷️</span>
@@ -222,6 +235,7 @@ function pasoFijos(est) {
   const trabajo = hayNegocioTrabajo(est);
   return html`
     ${cabeza('📆', 'Gastos e ingresos fijos', 'Lo que se repite cada mes. Luka$ te lo muestra en «Hoy» el día que toca y con un toque queda registrado.')}
+    ${est.fijos.some((f) => f.tipo === 'ingreso' && f.fijo && !f.ya) ? html`<p class="campo__ayuda">¿Cuánto recibes y qué día? Lo usamos para saber cuánto puedes gastar hasta que llegue.</p>` : ''}
     ${opciones.length ? html`
       <label class="campo"><span class="campo__etiqueta">Se paga o se recibe en</span>
         <select class="campo__control" data-k="cuenta-fijos" aria-label="Cuenta de los gastos fijos">${opciones.map((o) => html`<option value="${o.valor}" ${o.valor === est.cuentaFijos ? 'selected' : ''}>${o.texto}</option>`)}</select>
@@ -248,21 +262,29 @@ function pasoFijos(est) {
     </div>`;
 }
 
+const ofreceLetra = (est) => est.perfiles.has('pensionado') || !!store.datos().ajustes?.letraGrande;
+
 function pasoListo(est) {
   const nCuentas = est.cuentas.filter((c) => c.activa && !c.yaLaTiene && (c.nombre.trim() || c.porDefecto)).length;
   const nFijos = est.fijos.filter((f) => !f.ya && f.activo && f.nombre.trim() && f.valor > 0).length;
   const nombres = OPCIONES.filter((o) => est.mods.has(o.id));
   const negocios = [...filasNegocios(est).map((n) => n.nombre), ...est.negociosExtra.map((n) => n.nombre.trim()).filter(Boolean)];
-  const perfil = nombresPerfiles([...est.perfiles]);
+  const perfil = resumenPerfil([...est.perfiles], [...est.mods]);
+  const cambia = queCambia([...est.perfiles], [...est.mods]);
   return html`
     ${cabeza('🎉', '¡Todo listo!', 'Esto es lo que vamos a dejar configurado. Al tocar «Terminar» se guarda.')}
     <div class="n-guia__lista">
       <div class="n-guia__punto"><span>🧩</span><div><strong>Módulos</strong><br><span class="texto-2">${nombres.length ? nombres.map((o) => `${o.emoji} ${o.texto}`).join(' · ') : 'Solo finanzas personales'}</span></div></div>
-      ${perfil ? html`<div class="n-guia__punto"><span>🧭</span><div><strong>Tu perfil: ${perfil}</strong></div></div>` : ''}
+      <div class="n-guia__punto"><span>🧭</span><div><strong>Tu perfil: ${perfil}</strong></div></div>
       <div class="n-guia__punto"><span>👛</span><div><strong>${nCuentas} ${nCuentas === 1 ? 'cuenta nueva' : 'cuentas nuevas'}</strong></div></div>
       <div class="n-guia__punto"><span>🏷️</span><div><strong>Negocios</strong><br><span class="texto-2">${negocios.length ? negocios.join(' · ') : 'Solo Personal'}</span></div></div>
       <div class="n-guia__punto"><span>📆</span><div><strong>${nFijos} ${nFijos === 1 ? 'gasto o ingreso fijo' : 'gastos o ingresos fijos'}</strong></div></div>
-    </div>`;
+    </div>
+    ${cambia.length ? html`<div class="pf-cambia"><h2 class="pf-cambia__titulo">Esto cambia para ti</h2><ul class="pf-cambia__lista">${cambia.map((t) => html`<li>${t}</li>`)}</ul></div>` : ''}
+    ${ofreceLetra(est) ? html`<button type="button" class="pf-letra" role="switch" aria-checked="${est.letraGrande ? 'true' : 'false'}" data-accion="toggle-letra">
+      <span class="pf-letra__texto"><strong>Letra grande</strong><small>Agranda los textos de toda la app. La puedes cambiar en Ajustes.</small></span>
+      <span class="n-switch" aria-hidden="true"><span class="n-switch__bola"></span></span>
+    </button>` : ''}`;
 }
 
 // ---------- Guardado ----------
@@ -344,9 +366,17 @@ async function terminar(est) {
     await store.fijar('categorias', c.id, { nombre: c.nombre, emoji: c.emoji, tipo: c.tipo, deleted: false });
   }
   const modulos = Object.fromEntries(MODULOS_ACTIVABLES.map((k) => [k, est.mods.has(k)]));
-  const ajustesGuia = { modulos, guia: 'hecha' };
-  if (store.datos().ajustes?.perfil !== 'tienda') { ajustesGuia.perfil = perfilDeGuia([...est.perfiles]); ajustesGuia.perfiles = perfilesDeGuia([...est.perfiles]); }
+  // El sueldo del plan puede pedir «Sueldo» aunque ningún perfil la haya creado.
+  const sueldo = CATEGORIAS_PERFIL.find((c) => c.id === 'cat-sueldo');
+  if (est.fijos.some((f) => f.categoriaId === 'cat-sueldo' && f.recId) && !store.datos().categorias.some((c) => !c.deleted && c.id === sueldo.id)) {
+    await store.fijar('categorias', sueldo.id, { nombre: sueldo.nombre, emoji: sueldo.emoji, tipo: sueldo.tipo, deleted: false });
+  }
+  const ajustesGuia = { modulos, guia: 'hecha', perfiles: perfilesDeGuia([...est.perfiles]) };
+  if (store.datos().ajustes?.perfil !== 'tienda') ajustesGuia.perfil = perfilDeGuia([...est.perfiles]);
+  const letra = ofreceLetra(est);
+  if (letra) ajustesGuia.letraGrande = est.letraGrande;
   await store.guardarAjustes(ajustesGuia);
+  if (letra) document.documentElement.classList.toggle('letra-grande', est.letraGrande);
   celebrar('¡Luka$ está lista!');
   if (yaTenias.length) toast(`Ya tenías: ${yaTenias.join(', ')}. No se duplicaron.`, { duracion: 7000 });
   if (omitidos) toast(`${omitidos} gasto${omitidos === 1 ? '' : 's'} fijo${omitidos === 1 ? '' : 's'} sin valor o sin cuenta no se guardó. Puedes agregarlo en Más › Gastos e ingresos fijos`, { duracion: 7000 });
@@ -410,8 +440,9 @@ registrarPantalla('guia', {
         pintar();
       }
       else if (a === 'atras') { est.paso = Math.max(0, est.paso - 1); if (est.paso === 3 && saltaNegocios(est)) est.paso = 2; pintar(); }
-      else if (a === 'toggle-perfil') { const id = el.dataset.id; if (est.perfiles.has(id)) est.perfiles.delete(id); else est.perfiles.add(id); sincronizarFijosPerfil(est); pintar(false); }
-      else if (a === 'toggle-modulo') { const id = el.dataset.id; if (est.mods.has(id)) est.mods.delete(id); else est.mods.add(id); pintar(false); }
+      else if (a === 'toggle-perfil') { const id = el.dataset.id; if (est.perfiles.has(id)) est.perfiles.delete(id); else est.perfiles.add(id); if (id === 'pensionado' && !est.letraTocada) est.letraGrande = est.perfiles.has(id); sincronizarFijosPerfil(est); pintar(false); }
+      else if (a === 'toggle-modulo') { const id = el.dataset.id; if (est.mods.has(id)) est.mods.delete(id); else est.mods.add(id); sincronizarFijosPerfil(est); pintar(false); }
+      else if (a === 'toggle-letra') { est.letraGrande = !est.letraGrande; est.letraTocada = true; pintar(false); }
       else if (a === 'toggle-cuenta') { est.cuentas[i].activa = !est.cuentas[i].activa; pintar(false); }
       else if (a === 'otra-cuenta') { est.cuentas.push({ key: `n${100 + est.extras++}`, nombre: '', tipo: 'otra', emoji: '👛', activa: true, saldo: null, extra: true, yaLaTiene: false, creadoId: null }); pintar(false); }
       else if (a === 'otro-negocio') { est.negociosExtra.push({ nombre: '', creadoId: null }); pintar(false); }
@@ -440,11 +471,13 @@ registrarPantalla('guia', {
       else if (k === 'fijo-trabajo') est.fijos[i].trabajo = !!el.checked;
       else if (k === 'fijo-dia') { est.fijos[i].dia = el.value === '' ? null : Number(el.value); est.fijos[i].errorDia = false; }
     });
+    const alEnfocar = (ev) => { const t = ev.target; if (t?.matches?.('[data-k="negocio-nombre"]')) t.select?.(); };
+    cont.addEventListener('focusin', alEnfocar);
     const quitarCambios = delegar(cont, 'change', 'select[data-k]', (ev, el) => {
       const k = el.dataset.k; const i = Number(el.dataset.i);
       if (k === 'cuenta-tipo') est.cuentas[i].tipo = el.value;
       else if (k === 'cuenta-fijos') est.cuentaFijos = el.value;
     });
-    return () => { quitarClics(); quitarEntradas(); quitarCambios(); };
+    return () => { quitarClics(); quitarEntradas(); quitarCambios(); cont.removeEventListener('focusin', alEnfocar); };
   },
 });

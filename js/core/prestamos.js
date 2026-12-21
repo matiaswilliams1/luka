@@ -2,6 +2,7 @@
 import { sumarDias, sumarMeses, diasEntre, diaSemana, esFechaValida, compararFechas, formatoCorto, NOMBRES_DIAS } from './fechas.js';
 import { esFestivo } from './festivos.js';
 import { formatoPesos } from './dinero.js';
+import * as anotar from './anotar.js';
 
 export const FRECUENCIAS = ['diaria', 'semanal', 'quincenal', 'mensual'];
 export const DIAS_PERIODO = { diaria: 1, semanal: 7, quincenal: 15, mensual: 365 / 12 };
@@ -360,9 +361,12 @@ export function vistaPreviaPago(p, pagos, { valor, fecha }, hoy) {
   const antes = estadoPrestamo(p, pagos, hoy);
   const simulado = [...activos(pagos), { prestamoId: p.id, tipo: 'pago', fecha, valor, createdAt: '9999', deleted: false }];
   const despues = estadoPrestamo(p, simulado, hoy);
+  // Lo que el pago abona a cuotas que no alcanza a cubrir completas (después de mora y cuotas enteras).
+  const sobrante = despues.cuotas.reduce((s, c, i) => s + (c.faltante > 0 ? Math.max(0, c.abonado - (antes.cuotas[i]?.abonado || 0)) : 0), 0);
   return {
     saldoAntes: antes.saldo,
     saldoDespues: despues.saldo,
+    sobrante,
     cuotasCubiertas: Math.max(0, despues.cuotasPagadas - antes.cuotasPagadas),
     moraCubierta: Math.max(0, antes.moraPendiente - despues.moraPendiente),
     moraAntes: antes.moraPendiente,
@@ -384,12 +388,51 @@ export function textoVistaPago(vista, valor) {
   }
   const cuotas = `${n} cuota${n === 1 ? '' : 's'}`;
   const queda = `Queda debiendo ${$(vista.saldoDespues)}.`;
+  if (vista.sobrante > 0) {
+    const rec = antes > despues ? ` El recargo baja de ${$(antes)} a ${$(despues)}.` : '';
+    return `Tus ${$(valor)} cubren ${cuotas} y abonan ${$(vista.sobrante)} a la cuota que sigue.${rec} ${queda}`;
+  }
   if (antes > despues && despues > 0) return `Tus ${$(valor)} cubren ${cuotas}. El recargo baja de ${$(antes)} a ${$(despues)} porque ya debe menos. ${queda}`;
   if (antes > 0 && despues === 0) return `Tus ${$(valor)} cubren ${cuotas} y el recargo de ${$(antes)}. ${queda}`;
   return `Tus ${$(valor)} cubren ${cuotas}. ${queda}`;
 }
 
-/** C16: cuenta para un cobro: la del último pago vivo del mismo cliente, si no la del préstamo, si no efectivo. */
+/** Montos rápidos para «Pagó otra cantidad»: la mitad (a miles), 20.000 y 30.000; solo los menores que lo sugerido. */
+export function chipsPago(sugerido) {
+  const mitad = Math.ceil(sugerido / 2 / 1000) * 1000;
+  const out = [];
+  for (const v of [mitad, 20000, 30000]) if (v > 0 && v < sugerido && !out.includes(v)) out.push(v);
+  return out.slice(0, 3);
+}
+
+/** V32: «No pagó» no tiene sentido en cuenta abierta, fiado ni antes de la primera cuota. */
+export function puedeMarcarNoPago(p, hoy) {
+  return !(p.fiado || p.abierto || (p.fechaPrimeraCuota && hoy < p.fechaPrimeraCuota));
+}
+
+/** V30: título del crédito con producto y cantidad (la nota guarda «3 × Blusa»). */
+export function tituloCreditoTexto(p, palabras) {
+  if (p.fiado) return p.nota ? `Fiado · ${p.nota}` : 'Fiado';
+  if (p.origen === 'venta') return p.nota ? `${palabras.singular} · ${p.nota}` : palabras.singular;
+  return 'Préstamo';
+}
+
+/** V13: línea única de la cuenta abierta (sin cuotas, fecha ni cierre). */
+export function lineaCuentaAbierta(p) {
+  const f = p.fechaCobro && esFechaValida(p.fechaCobro) ? ` · quedó de pagar el ${formatoCorto(p.fechaCobro)}` : '';
+  return `Cuenta abierta · paga cuando pueda${f}`;
+}
+
+/** Plan 8: qué abre «Me abonó» para una persona de quienMeDebe. */
+export function accionAbono(persona) {
+  const items = (persona && persona.items) || [];
+  const it = items.find((i) => i.tipo === 'prestamo' || i.tipo === 'venta');
+  if (it) return { tipo: 'pago', prestamoId: it.prestamoId || it.id };
+  const f = items.find((i) => i.tipo === 'fiado');
+  return f ? { tipo: 'fiado', clienteId: persona.clienteId || persona.id } : null;
+}
+
+/** C16: cuenta para un cobro: la del último pago vivo del mismo cliente, luego la recordada, luego la del préstamo, si no efectivo. */
 export function cuentaParaCobro(datos, p) {
   const viva = (id) => id && (datos.cuentas || []).some((c) => c.id === id && !c.archivada && !c.deleted);
   const suyos = new Set(activos(datos.prestamos).filter((x) => p.clienteId && x.clienteId === p.clienteId).map((x) => x.id));
@@ -397,7 +440,10 @@ export function cuentaParaCobro(datos, p) {
     .sort((a, b) => compararFechas(a.fecha, b.fecha) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
     .pop();
   if (ult && viva(ult.cuentaId)) return ult.cuentaId;
-  if (viva(p.cuentaId)) return p.cuentaId;
+  if (p.importado && viva(p.cuentaId)) return p.cuentaId; // en los importados es la cuenta de cobros
+  const rec = anotar.cuentaReciente?.(datos, 'entra', { sinRespaldo: true });
+  if (viva(rec)) return rec;
+  if (viva(p.cuentaId)) return p.cuentaId; // en los demás es de donde salió la plata: va después de la cuenta recordada
   const vivas = (datos.cuentas || []).filter((c) => !c.archivada && !c.deleted);
   return (vivas.find((c) => c.tipo === 'efectivo') || vivas[0])?.id || null;
 }
