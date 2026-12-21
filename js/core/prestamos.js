@@ -257,6 +257,50 @@ export function proximosCobros(datos, hoy, dias = 7) {
   return items.sort((a, b) => compararFechas(a.fecha, b.fecha));
 }
 
+// Cobros de los días que vienen en préstamos diarios: un solo ítem por día para no llenar la agenda.
+// `filtro(p)` (opcional) deja pasar solo los préstamos que el módulo muestra.
+export function cobrosDiariosFuturos(datos, { desde, hasta, hoy }, filtro = () => true) {
+  const clientes = datos.clientes || [];
+  const porDia = new Map();
+  for (const p of activos(datos.prestamos)) {
+    if (p.estado !== 'activo' || p.frecuencia !== 'diaria' || !filtro(p)) continue;
+    const est = estadoPrestamo(p, datos.pagos, hoy);
+    if (est.cerrado) continue;
+    const nombre = clientes.find((c) => c.id === p.clienteId)?.nombre || 'Cliente';
+    for (const c of est.cuotas) {
+      if (c.faltante <= 0 || c.fecha <= hoy || c.fecha < desde || c.fecha > hasta) continue;
+      const d = porDia.get(c.fecha) || { n: 0, suma: 0, nombres: [], soloVentas: true };
+      if (p.origen !== 'venta') d.soloVentas = false;
+      d.n += 1; d.suma += c.faltante;
+      if (!d.nombres.includes(nombre)) d.nombres.push(nombre);
+      porDia.set(c.fecha, d);
+    }
+  }
+  return [...porDia.entries()].sort((a, b) => compararFechas(a[0], b[0])).map(([fecha, d]) => ({
+    clave: `diarios:${fecha}`, modulo: 'prestamos', tipo: 'cobro', fecha, titulo: `Cobros del día: ${d.n}`,
+    detalle: d.nombres.slice(0, 3).join(', ') + (d.nombres.length > 3 ? ` y ${d.nombres.length - 3} más` : ''),
+    monto: d.suma, vencido: false, ruta: d.soloVentas ? 'agenda' : 'prestamos', enCalendario: false, acciones: [], marca: null, extra: { fecha },
+  }));
+}
+
+// Texto claro del pago de hoy: completo, parcial o adelantado, y a qué cuota corresponde.
+export function marcaPagoHoy(p, pagos, hoy) {
+  const deHoy = (x) => x.prestamoId === p.id && x.tipo === 'pago' && x.fecha === hoy;
+  const antes = estadoPrestamo(p, activos(pagos).filter((x) => !deHoy(x)), hoy);
+  const ahora = estadoPrestamo(p, pagos, hoy);
+  const pagado = activos(pagos).filter(deHoy).reduce((s, x) => s + x.valor, 0);
+  const debia = antes.aCobrarHoy;
+  const falta = Math.max(0, ahora.aCobrarHoy);
+  const cuotaN = antes.cuotas.find((c) => c.estado === 'vencida')?.n ?? antes.cuotaHoy?.n ?? antes.proximaCuota?.n ?? null;
+  let texto, tono = 'ok';
+  if (ahora.saldo === 0) texto = 'Pagado ✓ · préstamo terminado';
+  else if (debia === 0) texto = `Pagó ✓ ${formatoPesos(pagado)} · pago adelantado`;
+  else if (falta > 0) { texto = `Pagó ${formatoPesos(pagado)} de ${formatoPesos(debia)} · faltan ${formatoPesos(falta)}`; tono = 'neutro'; }
+  else if (pagado > debia) texto = `Pagó ✓ ${formatoPesos(pagado)} · adelantó ${formatoPesos(pagado - debia)}`;
+  else texto = `Pagó ✓ ${formatoPesos(pagado)}`;
+  return { debia, pagado, falta, texto, tono, cuotaN };
+}
+
 // ---------- pagos y acciones ----------
 // Toca la cuota de hoy o la próxima tal como quedó (con lo que se sumó de un parcial); si no hay, la cuota normal.
 export function pagoSugerido(p, est) {

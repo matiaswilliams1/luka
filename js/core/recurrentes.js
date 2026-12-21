@@ -1,5 +1,6 @@
 // Gastos e ingresos que se repiten (arriendo, Netflix, honorarios fijos…). Módulo puro.
 import { sumarDias, sumarMeses, diasEntre, esFechaValida } from './fechas.js';
+import { formatoPesos } from './dinero.js';
 
 export const FRECUENCIAS_REC = ['semanal', 'quincenal', 'mensual', 'anual', 'cada-n'];
 
@@ -73,7 +74,7 @@ export function marcarHecho(rec, { fecha, valor = rec.valor, cuentaId = rec.cuen
   return {
     movimiento: {
       tipo: rec.tipo, valor, fecha, cuentaId, cuentaDestinoId: null,
-      categoriaId: rec.categoriaId || null, negocioId: rec.negocioId || 'neg-personal', nota: rec.nombre, recurrenteId: rec.id,
+      categoriaId: rec.categoriaId || null, negocioId: rec.negocioId || 'neg-personal', nota: rec.nombre, recurrenteId: rec.id, recurrenteFecha: rec.proximaFecha,
     },
     cambios: { proximaFecha: siguienteFecha(rec, rec.proximaFecha) },
   };
@@ -98,6 +99,19 @@ export function fechasRecurrentes(datos, { desde, hasta, hoy }) {
         const f = ocurrencia(r, k);
         if (f > hasta) break;
         if (f >= desde) fechas.push(f);
+      }
+    }
+    if (desde == null) {
+      // Lo ya pagado hoy sigue en Hoy como «Pagado ✓» con Deshacer.
+      for (const m of vivos(datos.movimientos)) {
+        if (m.recurrenteId !== r.id || m.fecha !== hoy) continue;
+        out.push({
+          clave: `rec-hecho:${m.id}`, modulo: 'personal', tipo: gasto ? 'pago' : 'cobro', fecha: hoy,
+          titulo: `${gasto ? 'Pagar' : 'Recibir'}: ${r.nombre}`, detalle: '', monto: m.valor, vencido: false,
+          ruta: 'recurrentes', enCalendario: false, acciones: [],
+          marca: { texto: `${gasto ? 'Pagado' : 'Recibido'} ✓ ${formatoPesos(m.valor)}`, tono: 'ok', deshacer: 'deshacer', editar: 'editar' },
+          extra: { recId: r.id, movId: m.id },
+        });
       }
     }
     for (const f of fechas) {

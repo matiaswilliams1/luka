@@ -6,12 +6,15 @@ import {
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos } from '../core/dinero.js';
-import { hoy } from '../core/fechas.js';
+import { hoy, formatoCorto } from '../core/fechas.js';
 import { estadoPrestamo, pagoSugerido } from '../core/prestamos.js';
+import { loQueDebe } from '../core/clientes.js';
+import { modulosEfectivos } from '../data/esquema.js';
 import { normalizarNombre } from '../core/nota.js';
 import { pintar, hojaForm, alEnviar, iniciales, pausa } from './cuentas.js';
 import { abrirFormPrestamo } from './prestamo-form.js';
 import { etiquetaEstado } from './prestamos.js';
+import { abrirCobroServicio } from './servicios.js';
 
 export const CALIFICACIONES = {
   bueno: { texto: 'Bueno', emoji: '🟢', tono: 'ok' },
@@ -32,16 +35,15 @@ export function enlaceWhatsApp(telefono, texto) {
   return n ? `https://wa.me/${n}?text=${encodeURIComponent(texto || '')}` : null;
 }
 
-export function textoRecordatorio({ nombre, cuota, saldo }) {
+export function textoRecordatorio({ nombre, cuota, saldo, fecha, hoy: hoyF }) {
   const primero = String(nombre || '').trim().split(/\s+/)[0] || '';
-  return `Hola ${primero}, te recuerdo tu cuota de ${formatoPesos(cuota)} de hoy. Saldo pendiente: ${formatoPesos(saldo)}. ¡Gracias!`;
+  const cuando = !fecha || !hoyF || fecha === hoyF ? 'de hoy' : fecha < hoyF ? `que venció el ${formatoCorto(fecha)}` : `que vence el ${formatoCorto(fecha)}`;
+  return `Hola ${primero}, te recuerdo tu cuota de ${formatoPesos(cuota)} ${cuando}. Saldo pendiente: ${formatoPesos(saldo)}. ¡Gracias!`;
 }
 
-/** Saldo que debe un cliente en préstamos activos. */
-function saldoDeCliente(d, clienteId, hoyF) {
-  return d.prestamos
-    .filter((p) => p.clienteId === clienteId && p.estado === 'activo')
-    .reduce((s, p) => s + estadoPrestamo(p, d.pagos, hoyF).saldo, 0);
+/** Fecha de la cuota que se cobra: la más vieja sin pagar, o la próxima. */
+export function fechaDeCobro(est, hoyF) {
+  return est.cuotas.find((q) => q.estado === 'vencida' || q.estado === 'hoy')?.fecha || est.proximaCuota?.fecha || hoyF;
 }
 
 const urlCache = new Map();
@@ -95,13 +97,12 @@ function filasClientes(d, hoyF) {
       : listaVacia({ icono: '🙋', titulo: 'Aún no tienes clientes', texto: 'Se crean solos al registrar un préstamo, una venta a crédito o un servicio. También puedes crearlos aquí.' });
   }
   return html`<div class="lista">${lista.map((c) => {
-    const saldo = saldoDeCliente(d, c.id, hoyF);
+    const { total } = loQueDebe(d, c.id, hoyF);
     const cal = CALIFICACIONES[c.calificacion];
-    const activos = d.prestamos.filter((p) => p.clienteId === c.id && p.estado === 'activo').length;
     return fila({
       titulo: c.nombre,
-      subtitulo: [cal ? cal.emoji + ' ' + cal.texto : '', activos ? `${activos} préstamo${activos === 1 ? '' : 's'} activo${activos === 1 ? '' : 's'}` : 'Sin préstamos activos'].filter(Boolean).join(' · '),
-      derecha: saldo > 0 ? cifra(saldo, { tam: 's' }) : '',
+      subtitulo: [cal ? cal.emoji + ' ' + cal.texto : '', total > 0 ? `Debe ${formatoPesos(total)}` : 'Al día'].filter(Boolean).join(' · '),
+      derecha: total > 0 ? cifra(total, { tam: 's' }) : '',
       ruta: `cliente?id=${c.id}`,
       avatar: iniciales(c.nombre),
     });
@@ -134,17 +135,24 @@ function renderCliente(cont, { id } = {}) {
   }
   const d = store.datos();
   const hoyF = hoy();
-  const prestamos = d.prestamos.filter((p) => p.clienteId === id);
-  const items = prestamos.map((p) => ({ p, est: estadoPrestamo(p, d.pagos, hoyF) }));
-  const activos = items.filter((x) => x.p.estado === 'activo' && !x.est.cerrado);
-  const saldo = activos.reduce((s, x) => s + x.est.saldo, 0);
+  const debe = loQueDebe(d, id, hoyF);
+  const usaPrestamos = modulosEfectivos(d.ajustes, d).has('prestamos');
+  const items = d.prestamos.filter((p) => p.clienteId === id && !p.deleted)
+    .map((p) => ({ p, est: estadoPrestamo(p, d.pagos, hoyF) }));
+  const deuda = new Set([...debe.prestamos, ...debe.ventas].map((x) => x.id));
+  const conSaldo = items.filter((x) => deuda.has(x.p.id));
+  const cerrados = items.filter((x) => !deuda.has(x.p.id) && x.p.origen !== 'venta');
+  const filaDeuda = ({ p, est }, titulo) => fila({
+    titulo, subtitulo: est.cerrado ? '' : `Saldo ${formatoPesos(est.saldo)}`, derecha: etiquetaEstado(est, p),
+    ruta: `prestamo?id=${p.id}`, avatar: p.origen === 'venta' ? '🛒' : '💸',
+  });
   const fotos = d.fotos.filter((f) => f.clienteId === id);
   const cal = CALIFICACIONES[c.calificacion];
 
   // Mensaje de WhatsApp con el préstamo que más urge cobrar.
-  const urgente = [...activos].sort((a, b) => b.est.aCobrarHoy - a.est.aCobrarHoy)[0];
+  const urgente = [...conSaldo].sort((a, b) => b.est.aCobrarHoy - a.est.aCobrarHoy)[0];
   const cuota = urgente ? (urgente.est.aCobrarHoy > 0 ? urgente.est.aCobrarHoy : pagoSugerido(urgente.p, urgente.est)) : 0;
-  const wa = enlaceWhatsApp(c.telefono, textoRecordatorio({ nombre: c.nombre, cuota, saldo }));
+  const wa = urgente ? enlaceWhatsApp(c.telefono, textoRecordatorio({ nombre: c.nombre, cuota, saldo: urgente.est.saldo, fecha: fechaDeCobro(urgente.est, hoyF), hoy: hoyF })) : null;
 
   const dato = (rotulo, valor) => (valor ? html`<div><div class="texto-3">${rotulo}</div><div>${valor}</div></div>` : '');
 
@@ -160,7 +168,7 @@ function renderCliente(cont, { id } = {}) {
         </div>
         <div>
           <div class="texto-2">Total que debe</div>
-          ${cifra(saldo, { tam: 'l' })}
+          ${cifra(debe.total, { tam: 'l' })}
         </div>
         <div class="hilera hilera--envolver">
           ${wa ? html`<a class="btn btn--primario btn--chico" href="${wa}" target="_blank" rel="noopener">Enviar WhatsApp</a>` : ''}
@@ -178,19 +186,33 @@ function renderCliente(cont, { id } = {}) {
           ${dato('Notas', c.notas)}
         </div>` : ''}
 
-      <div class="pila pila--chica">
+      ${debe.total === 0 ? html`<p class="texto-2">Este cliente no debe nada por ahora.</p>` : ''}
+
+      ${debe.prestamos.length ? html`<div class="pila pila--chica">
+        <div class="seccion-titulo">Préstamos · ${formatoPesos(debe.totalPrestamos)}</div>
+        <div class="lista">${conSaldo.filter((x) => debe.prestamos.some((y) => y.id === x.p.id)).map((x) => filaDeuda(x, formatoPesos(x.p.totalDevolver) + ' · ' + x.p.frecuencia))}</div>
+      </div>` : ''}
+
+      ${debe.ventas.length ? html`<div class="pila pila--chica">
+        <div class="seccion-titulo">Ventas a crédito · ${formatoPesos(debe.totalVentas)}</div>
+        <div class="lista">${conSaldo.filter((x) => debe.ventas.some((y) => y.id === x.p.id)).map((x) => filaDeuda(x, debe.ventas.find((y) => y.id === x.p.id).texto))}</div>
+      </div>` : ''}
+
+      ${debe.servicios.length ? html`<div class="pila pila--chica">
+        <div class="seccion-titulo">Servicios por cobrar · ${formatoPesos(debe.totalServicios)}</div>
+        <div class="lista">${debe.servicios.map((s) => html`<div class="hilera hilera--entre">
+          <div><div class="negrita">${s.descripcion}</div><div class="texto-3">${formatoPesos(s.valor)} · ${s.fechaVence ? 'vence el ' + formatoCorto(s.fechaVence) : 'sin fecha de cobro'}</div></div>
+          ${boton('Cobrar', { chico: true, attrs: { 'data-accion': 'cobrar-servicio', 'data-id': s.id } })}
+        </div>`)}</div>
+      </div>` : ''}
+
+      ${usaPrestamos ? html`<div class="pila pila--chica">
         <div class="hilera hilera--entre">
-          <div class="seccion-titulo">Préstamos</div>
+          <div class="seccion-titulo">${cerrados.length ? 'Préstamos pagados o cerrados' : 'Préstamos'}</div>
           ${boton('Nuevo préstamo', { variante: 'texto', chico: true, icono: 'mas', attrs: { 'data-accion': 'prestamo' } })}
         </div>
-        ${items.length ? html`<div class="lista">${items.map(({ p, est }) => fila({
-          titulo: formatoPesos(p.totalDevolver) + ' · ' + p.frecuencia,
-          subtitulo: est.cerrado ? '' : `Saldo ${formatoPesos(est.saldo)}`,
-          derecha: etiquetaEstado(est, p),
-          ruta: `prestamo?id=${p.id}`,
-          avatar: '💸',
-        }))}</div>` : listaVacia({ icono: '💸', titulo: 'Sin préstamos' })}
-      </div>
+        ${cerrados.length ? html`<div class="lista">${cerrados.map((x) => filaDeuda(x, formatoPesos(x.p.totalDevolver) + ' · ' + x.p.frecuencia))}</div>` : ''}
+      </div>` : ''}
 
       <div class="pila pila--chica">
         <div class="seccion-titulo">Fotos y documentos</div>
@@ -199,7 +221,7 @@ function renderCliente(cont, { id } = {}) {
             <img data-foto="${f.id}" alt="Foto ${(TIPOS_FOTO.find((t) => t.valor === f.tipo) || {}).texto || 'de documento'}" loading="lazy">
             <span>${(TIPOS_FOTO.find((t) => t.valor === f.tipo) || {}).texto || 'Foto'}</span>
           </button>`)}</div>` : html`<p class="texto-2">Aún no hay fotos.</p>`}
-        ${selector({ nombre: 'tipoFoto', etiqueta: 'Tipo de foto', valor: 'cedula', opciones: TIPOS_FOTO })}
+        ${selector({ nombre: 'tipoFoto', etiqueta: 'Tipo de foto', valor: 'cedula', opciones: usaPrestamos ? TIPOS_FOTO : TIPOS_FOTO.filter((t) => t.valor !== 'pagare' && t.valor !== 'letra') })}
         ${boton('Agregar foto', { variante: 'secundario', icono: 'camara', attrs: { 'data-accion': 'foto' } })}
         <input type="file" accept="image/*" capture="environment" data-subir class="oculto">
       </div>
@@ -208,11 +230,12 @@ function renderCliente(cont, { id } = {}) {
     </div>`, {
     editar: () => abrirFormCliente({ id }),
     prestamo: () => abrirFormPrestamo({ clienteId: id }),
+    'cobrar-servicio': async (el) => { await abrirCobroServicio(el.dataset.id); renderCliente(cont, { id }); },
     foto: (el) => el.closest('.pantalla')?.querySelector('[data-subir]')?.click(),
     'ver-foto': (el) => verFoto(el.dataset.id),
     borrar: async () => {
       if (store.datos().prestamos.some((p) => p.clienteId === id)) {
-        toast('Este cliente tiene préstamos. Bórralos primero.', { tipo: 'error' });
+        toast('Este cliente tiene préstamos o ventas a crédito. Bórralos primero.', { tipo: 'error' });
         return;
       }
       if (await confirmar({ titulo: 'Borrar cliente', mensaje: `¿Borrar a ${c.nombre} y sus fotos?`, aceptar: 'Borrar', peligro: true })) {
@@ -292,7 +315,7 @@ export function abrirFormCliente({ id = null } = {}) {
           </div>
         </details>
         ${campoArea({ nombre: 'notas', etiqueta: 'Notas (opcional)', valor: c?.notas || '' })}
-        ${c ? '' : html`<p class="texto-3">Las fotos de cédula, pagaré o letra se agregan desde la ficha del cliente.</p>`}
+        ${c ? '' : html`<p class="texto-3">Las fotos de ${modulosEfectivos(store.datos().ajustes, store.datos()).has('prestamos') ? 'cédula, pagaré o letra' : 'la cédula'} se agregan desde la ficha del cliente.</p>`}
         ${boton('Guardar', { tipo: 'submit', bloque: true })}
       </form>`,
   }, (el, cerrar) => {

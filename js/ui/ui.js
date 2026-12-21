@@ -1,5 +1,5 @@
 // Luka$ — ayudantes de interfaz (pieza 4). Todo texto del usuario pasa por html`` (escapa).
-import { leerPesos, formatoMiles, formatoPesos } from '../core/dinero.js';
+import { revisarPesos, formatoMiles, formatoPesos } from '../core/dinero.js';
 
 // ---------- Seguridad ----------
 class HtmlSeguro {
@@ -242,7 +242,7 @@ export function leerFormulario(form) {
     if (!n || el.disabled || el.type === 'file' || el.type === 'button' || el.type === 'submit') continue;
     if (el.type === 'radio') { if (el.checked) out[n] = el.value; else if (!(n in out)) out[n] = undefined; continue; }
     if (el.type === 'checkbox') { out[n] = el.checked; continue; }
-    if (el.hasAttribute('data-dinero')) { out[n] = el.value.trim() === '' ? null : leerPesos(el.value); continue; }
+    if (el.hasAttribute('data-dinero')) { out[n] = el.value.trim() === '' ? null : (revisarPesos(el.value).valor ?? NaN); continue; }
     if (el.type === 'number') { out[n] = el.value === '' ? null : Number(el.value); continue; }
     out[n] = String(el.value).trim();
   }
@@ -266,24 +266,46 @@ export function mostrarErrores(form, errores = {}) {
   if (primero) { primero.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); primero.focus?.({ preventScroll: true }); }
 }
 
+function quitarError(el) {
+  const caja = el.closest?.('.campo--error');
+  if (!caja) return;
+  caja.classList.remove('campo--error');
+  $$('.campo__error', caja).forEach((e) => e.remove());
+}
+
+function ponerError(el, mensaje) {
+  quitarError(el);
+  const caja = el.closest('.campo');
+  if (!caja) return;
+  const msg = document.createElement('div');
+  msg.className = 'campo__error'; msg.setAttribute('role', 'alert'); msg.textContent = mensaje;
+  caja.classList.add('campo--error'); caja.append(msg);
+}
+
+// E18: el rojo se quita apenas la persona vuelve a escribir. E37: la rueda no cambia números.
+document.addEventListener('input', (ev) => { if (ev.target instanceof Element) quitarError(ev.target); }, true);
+document.addEventListener('wheel', (ev) => {
+  const t = ev.target;
+  if (t instanceof HTMLInputElement && t.type === 'number' && t === document.activeElement) t.blur();
+}, { passive: true });
+
 export function activarCamposDinero(raiz) {
   $$('input[data-dinero]', raiz).forEach((inp) => {
     inp.setAttribute('inputmode', 'numeric');
     inp.setAttribute('autocomplete', 'off');
-    // Mientras se escribe se respeta lo que aún puede completarse: «-», «1,5» (antes de «M») o «50 m» (antes de «mil»).
+    // Lo que no se entiende NO se borra: se avisa. Los puntos se ponen al salir del campo (no mientras se escribe: «1.2000» no se leería).
     const formatear = (final) => {
-      const t = inp.value.trim();
-      const conLetras = /[a-z]/i.test(t);
-      if (!final && (t === '-' || /^-?\d+[.,]\d{1,2}$/.test(t) || (conLetras && leerPesos(t) === null))) return;
-      const leido = conLetras ? leerPesos(t) : null;
-      const digitos = t.replace(/\D/g, '');
-      const v = leido ?? (digitos ? Number(digitos) * (t.startsWith('-') ? -1 : 1) : null);
-      const nuevo = v === null ? '' : formatoMiles(v);
-      if (nuevo !== inp.value) inp.value = nuevo;
+      const { valor, aviso } = revisarPesos(inp.value);
+      if (valor !== null) {
+        quitarError(inp);
+        const nuevo = formatoMiles(valor);
+        if (nuevo !== inp.value) inp.value = nuevo;
+      } else if (final && aviso) {
+        ponerError(inp, aviso);
+      }
     };
     if (!inp.dataset.dineroActivo) {
       inp.dataset.dineroActivo = '1';
-      inp.addEventListener('input', () => formatear(false));
       inp.addEventListener('change', () => formatear(true));
     }
     formatear(true);

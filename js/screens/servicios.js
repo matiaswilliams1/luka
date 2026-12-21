@@ -9,7 +9,7 @@ import { ayuda } from '../ui/ayuda.js';
 import { formatoPesos } from '../core/dinero.js';
 import { esFechaValida, formatoCorto, formatoFecha, diasEntre, hoy, sumarDias, formatoRelativo } from '../core/fechas.js';
 import { normalizarRecurrente, siguienteFecha } from '../core/recurrentes.js';
-import { validarServicioPrestado, cobrar, porCobrar, generarDesdeRecurrente } from '../core/servicios.js';
+import { validarServicioPrestado, abonarServicio, porCobrar, generarDesdeRecurrente } from '../core/servicios.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { cuentaPorDefecto, opcionesClientes, conectarNuevoCliente } from './inventario.js';
 
@@ -62,9 +62,9 @@ function renderServicios(cont) {
           return html`<div class="ng-item${venc ? ' ng-item--vencido' : ''}">
             <div class="ng-item__cuerpo" role="button" tabindex="0" data-accion="editar" data-id="${s.id}">
               <div class="ng-item__titulo">${clientes.get(s.clienteId) || s.descripcion || 'Servicio'}</div>
-              <div class="ng-item__sub">${s.clienteId ? `${s.descripcion} · ` : ''}<span class="${venc ? 'ng-item__sub--rojo' : ''}">${textoVence(s, hoyF)}</span></div>
+              <div class="ng-item__sub">${s.clienteId ? `${s.descripcion} · ` : ''}${s.valorOriginal > s.valor ? `Abonó ${formatoPesos(s.valorOriginal - s.valor)} de ${formatoPesos(s.valorOriginal)} · ` : ''}<span class="${venc ? 'ng-item__sub--rojo' : ''}">${textoVence(s, hoyF)}</span></div>
             </div>
-            <div class="ng-item__der">${cifra(s.valor, { tam: 's' })}${boton('Cobrado', { chico: true, attrs: { 'data-accion': 'cobrado', 'data-id': s.id } })}</div>
+            <div class="ng-item__der">${cifra(s.valor, { tam: 's' })}${boton('Cobrar', { chico: true, attrs: { 'data-accion': 'cobrado', 'data-id': s.id } })}</div>
           </div>`;
         })}</div>` : listaVacia({ icono: '🎉', titulo: 'No tienes cobros pendientes', texto: 'Cuando prestes un servicio que te paguen después, queda aquí hasta que lo cobres.' })}
       </div>
@@ -89,7 +89,7 @@ function renderServicios(cont) {
       <div class="pila pila--chica">
         <div class="seccion-titulo">Este mes</div>
         ${delMes.length ? html`<div class="lista">${delMes.map((s) => fila({
-          titulo: s.descripcion || 'Servicio',
+          titulo: s.abonoDe ? `Abono · ${s.descripcion || 'Servicio'}` : (s.descripcion || 'Servicio'),
           subtitulo: [clientes.get(s.clienteId), formatoFecha(s.fecha)].filter(Boolean).join(' · '),
           derecha: html`<div class="derecha">${cifra(s.valor, { tam: 's' })}<div>${s.estado === 'cobrado' ? etiqueta('Cobrado', 'ok') : etiqueta('Por cobrar', 'alerta')}</div></div>`,
           avatar: s.estado === 'cobrado' ? '✅' : '⏳', attrs: { 'data-accion': 'editar', 'data-id': s.id },
@@ -114,16 +114,44 @@ async function cuentaParaCobrar() {
   return c;
 }
 
-export async function cobrarServicio(id) {
+export async function cobrarServicio(id) { return abrirCobroServicio(id); }
+
+/** Hoja «Cobrar servicio»: cobra todo lo que falta o solo un abono, eligiendo la cuenta. Devuelve el id cobrado o null. */
+export async function abrirCobroServicio(id) {
   const s = store.obtener('serviciosPrestados', id);
   if (!s || s.estado === 'cobrado') return null;
-  const cuentaId = await cuentaParaCobrar();
-  if (!cuentaId) return null;
-  const cambios = cobrar(s, { cuentaId, fecha: hoy() });
-  await store.actualizar('serviciosPrestados', id, cambios);
-  celebrar(`¡Cobrado! ${formatoPesos(s.valor)}`);
-  toast('Entró a tu cuenta', { tipo: 'ok', accion: { texto: 'Editar', alTocar: () => abrirServicioPrestado({ id }) } });
-  return id;
+  if (!cuentaPorDefecto() && !(await asegurarCuenta())) return null;
+  const d = store.datos();
+  const hoyF = hoy();
+  return hojaForm({
+    titulo: 'Cobrar servicio',
+    contenido: html`
+      <form class="pila" novalidate>
+        ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: s.valor, requerido: true, ayuda: `Falta ${formatoPesos(s.valor)}. Si te pagaron una parte, escribe solo esa parte.` })}
+        ${selector({ nombre: 'cuentaId', etiqueta: 'Cuenta donde entró la plata', valor: cuentaPorDefecto(d) || '', opciones: opcionesCuentas(d) })}
+        ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoyF, max: hoyF, requerido: true })}
+        ${boton('Guardar cobro', { tipo: 'submit', bloque: true })}
+      </form>`,
+  }, (el, cerrar) => {
+    const form = $('form', el);
+    alEnviar(form, async (v) => {
+      const errores = {};
+      const valor = Number.isInteger(v.valor) ? v.valor : 0;
+      if (valor < 1) errores.valor = 'Escribe un valor mayor que cero';
+      else if (valor > s.valor) errores.valor = `Es más de lo que falta (${formatoPesos(s.valor)})`;
+      if (!v.cuentaId) errores.cuentaId = 'Elige la cuenta donde entró la plata';
+      if (!esFechaValida(v.fecha) || v.fecha > hoyF) errores.fecha = 'Elige una fecha válida, que no sea futura';
+      mostrarErroresSeguro(form, errores);
+      if (Object.keys(errores).length) return;
+      const { abono, cambios } = abonarServicio(s, { valor, cuentaId: v.cuentaId, fecha: v.fecha });
+      let idCobrado = id;
+      if (abono) idCobrado = (await store.crear('serviciosPrestados', abono)).id;
+      await store.actualizar('serviciosPrestados', id, cambios);
+      if (abono) toast(`Abono guardado. Faltan ${formatoPesos(s.valor - valor)}`, { tipo: 'ok' });
+      else celebrar(`¡Cobrado! ${formatoPesos(valor)}`);
+      cerrar(idCobrado);
+    });
+  });
 }
 
 /** Acciones de una iguala en «Hoy»: 'recibido' | 'por-cobrar' | 'omitir'. */
@@ -167,7 +195,7 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
         ${campoTexto({ nombre: 'descripcion', etiqueta: 'Qué hiciste', valor: existente?.descripcion || cat0?.nombre || '', placeholder: 'Ej: Asesoría de contrato de arriendo', requerido: !catalogo.length })}
         ${selector({ nombre: 'clienteId', etiqueta: 'Cliente', valor: existente?.clienteId || clienteId || '', opciones: opcionesClientes(d, 'Sin cliente') })}
         <div class="rejilla-2">
-          ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: existente?.valor || cat0?.precio || null, requerido: true })}
+          ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: existente?.valor || cat0?.precio || null, requerido: true, ayuda: existente?.valorOriginal > existente?.valor ? `Ya te abonaron ${formatoPesos(existente.valorOriginal - existente.valor)} de ${formatoPesos(existente.valorOriginal)}.` : '' })}
           ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha del servicio', valor: existente?.fecha || hoyF, requerido: true })}
         </div>
         ${segmentado({ nombre: 'estado', etiqueta: '¿Ya te pagaron?', valor: existente?.estado || 'cobrado', opciones: [{ valor: 'cobrado', texto: '✅ Ya me pagaron' }, { valor: 'por-cobrar', texto: '⏳ Por cobrar' }] })}
@@ -211,9 +239,27 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
     conectarNuevoCliente(form);
 
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
-      if (await confirmar({ titulo: 'Borrar servicio', mensaje: `¿Borrar este servicio de ${formatoPesos(existente.valor)}?${existente.estado === 'cobrado' ? ' La plata sale de la cuenta donde entró.' : ''}`, aceptar: 'Borrar', peligro: true })) {
-        await store.borrar('serviciosPrestados', id);
-        toast('Servicio borrado', { tipo: 'info' });
+      const abonos = store.datos().serviciosPrestados.filter((x) => x.abonoDe === id);
+      const original = existente.abonoDe ? store.obtener('serviciosPrestados', existente.abonoDe) : null;
+      const suma = abonos.reduce((n, x) => n + x.valor, 0);
+      let mensaje = `¿Borrar este servicio de ${formatoPesos(existente.valor)}?${existente.estado === 'cobrado' ? ' La plata sale de la cuenta donde entró.' : ''}`;
+      if (abonos.length) mensaje += ` También se borran los ${abonos.length} abonos que ya registraste (${formatoPesos(suma)}). Esa plata sale de tus cuentas.`;
+      else if (original && existente.estado !== 'por-cobrar') mensaje = `Los ${formatoPesos(existente.valor)} de este abono vuelven a quedar por cobrar.`;
+      if (await confirmar({ titulo: original ? 'Borrar abono' : 'Borrar servicio', mensaje, aceptar: 'Borrar', peligro: true })) {
+        let borrado = true;
+        if (original && original.estado === 'por-cobrar') {
+          await store.actualizar('serviciosPrestados', original.id, { valor: original.valor + existente.valor });
+          await store.borrar('serviciosPrestados', id);
+        } else if (original && existente.estado === 'por-cobrar') {
+          await store.borrar('serviciosPrestados', id); // ya estaba devuelto a «por cobrar»: ahora sí se borra
+        } else if (original) {
+          await store.actualizar('serviciosPrestados', id, { estado: 'por-cobrar', cuentaId: null, fechaCobro: null });
+          borrado = false;
+        } else {
+          for (const a of abonos) await store.borrar('serviciosPrestados', a.id);
+          await store.borrar('serviciosPrestados', id);
+        }
+        toast(borrado ? 'Servicio borrado' : 'Quedó por cobrar', { tipo: 'info' });
         cerrar(null);
       }
     });

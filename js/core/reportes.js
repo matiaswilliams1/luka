@@ -59,3 +59,59 @@ export function porMes(trans, desde, hasta) {
   }
   return [...filas.values()];
 }
+
+// REGLA ÚNICA (Reportes y Resumen semanal dan las mismas cifras):
+// Entró = plata que llegó a tus cuentas. Salió = lo gastado con plata de tus cuentas + intereses de deudas
+// + intereses y cuota de manejo de tarjetas. Te quedó = Entró − Salió.
+// Lo que no es gasto ni ingreso (prestar, abonar capital de deudas, pagar la tarjeta, comprar mercancía,
+// que te presten) va en «otros». Las compras con tarjeta van aparte y sí cuentan en las categorías.
+// flujos = capital.flujosCaja; transacciones = registro.transacciones del mismo periodo.
+export function balance({ flujos = [], transacciones = [] } = {}) {
+  const entroPor = { ingresos: 0, cobros: 0, ventas: 0, servicios: 0, comisiones: 0, otros: 0 };
+  const clave = { movimientos: 'ingresos', pagos: 'cobros', movInventario: 'ventas', serviciosPrestados: 'servicios', comisiones: 'comisiones' };
+  const otros = { prestaste: 0, abonosDeudas: 0, pagosTarjeta: 0, mercancia: 0, teprestaron: 0 };
+  let entro = 0, pagadoDeudas = 0;
+  for (const f of flujos) {
+    const col = f.ref && f.ref.col, v = f.valor;
+    if (col === 'deudas') { if (v > 0) otros.teprestaron += v; continue; }
+    if (v > 0) { entro += v; entroPor[clave[col] || 'otros'] += v; }
+    if (col === 'prestamos') otros.prestaste += Math.abs(v);
+    else if (col === 'pagosDeuda') pagadoDeudas += Math.abs(v);
+    else if (col === 'pagosTarjeta') otros.pagosTarjeta += Math.abs(v);
+    else if (col === 'movInventario' && v < 0) otros.mercancia += -v;
+  }
+  const gastosPor = { gastos: 0, interesesDeudas: 0, cargosTarjeta: 0 };
+  let comprasTarjeta = 0, gananciaNegocios = 0, intereses = 0;
+  const cat = { gasto: new Map(), ingreso: new Map() };
+  for (const t of transacciones) {
+    if (!t) continue;
+    if (t.tipo === 'gasto') {
+      if (t.origen === 'movimientos') gastosPor.gastos += t.valor;
+      else if (t.origen === 'pagosDeuda') gastosPor.interesesDeudas += t.valor;
+      else if (t.origen === 'tarjetas') gastosPor.cargosTarjeta += t.valor;
+      else if (t.origen === 'comprasTarjeta') comprasTarjeta += t.valor;
+    }
+    if (t.tipo !== 'gasto' && t.tipo !== 'ingreso') continue;
+    const id = t.categoriaId || (t.tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso');
+    cat[t.tipo].set(id, (cat[t.tipo].get(id) || 0) + t.valor);
+    if (t.negocioId !== 'neg-personal') gananciaNegocios += t.tipo === 'ingreso' ? t.valor : -t.valor;
+    if (t.tipo === 'ingreso' && t.categoriaId === 'cat-intereses') intereses += t.valor;
+  }
+  otros.abonosDeudas = Math.max(0, pagadoDeudas - gastosPor.interesesDeudas);
+  // Los intereses y cuota de manejo ya cuentan en «Salió»: aquí solo lo que abonó a las compras.
+  otros.pagosTarjeta = Math.max(0, otros.pagosTarjeta - gastosPor.cargosTarjeta);
+  const salio = gastosPor.gastos + gastosPor.interesesDeudas + gastosPor.cargosTarjeta;
+  const lista = (m) => [...m].map(([categoriaId, valor]) => ({ categoriaId, valor })).sort((a, b) => b.valor - a.valor);
+  return { entro, salio, quedo: entro - salio, entroPor, gastosPor, comprasTarjeta, otros,
+    porCategoria: { gasto: lista(cat.gasto), ingreso: lista(cat.ingreso) }, gananciaNegocios, intereses };
+}
+
+export function balancePorMes({ flujos = [], transacciones = [], desde, hasta } = {}) {
+  const out = [];
+  for (let d = `${desde.slice(0, 7)}-01`; d.slice(0, 7) <= hasta.slice(0, 7); d = sumarMeses(d, 1)) {
+    const mes = d.slice(0, 7);
+    const b = balance({ flujos: flujos.filter((f) => String(f.fecha).slice(0, 7) === mes), transacciones: transacciones.filter((t) => String(t.fecha).slice(0, 7) === mes) });
+    out.push({ mes, entro: b.entro, salio: b.salio });
+  }
+  return out;
+}

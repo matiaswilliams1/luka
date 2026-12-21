@@ -17,6 +17,7 @@ import {
 } from '../core/inventario.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta, pausa } from './cuentas.js';
 import { abrirFormCliente } from './clientes.js';
+import { confirmarSaldo } from '../ui/saldo.js';
 
 // ---------- Ayudantes (los usan también servicios.js y comisiones.js) ----------
 
@@ -425,6 +426,8 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
       if (p && val.ok && hipotesis(p, unidades, valor, v.fecha).minUnidades < 0) errores.unidades = 'Con ese cambio te quedarían unidades negativas: ya vendiste más';
       mostrarErroresSeguro(form, errores);
       if (Object.keys(errores).length) return;
+      const anterior = editado && editado.cuentaId === v.cuentaId ? editado.valor : 0;
+      if (v.cuentaId && !(await confirmarSaldo({ cuentaId: v.cuentaId, valor, anterior }))) { mostrarErroresSeguro(form, { cuentaId: 'Elige otra cuenta' }); return; }
       const campos = { productoId: p.id, tipo: 'compra', unidades, valor, fecha: v.fecha, cuentaId: v.cuentaId || null, clienteId: null, prestamoId: null, negocioId: p.negocioId, nota: v.nota || '' };
       if (editado) { await store.actualizar('movInventario', id, campos); toast('Cambios guardados', { tipo: 'ok' }); cerrar(id); }
       else { const m = await store.crear('movInventario', campos); celebrar('¡Compra registrada!'); cerrar(m.id); }
@@ -474,7 +477,7 @@ export async function abrirVenta({ productoId = null, id = null } = {}) {
             ${campoFecha({ nombre: 'fechaPrimeraCuota', etiqueta: 'Primera cuota', valor: '' })}
           </div>
           ${segmentado({ nombre: 'frecuencia', etiqueta: 'Frecuencia', valor: 'mensual', opciones: [{ valor: 'diaria', texto: 'Diaria' }, { valor: 'semanal', texto: 'Semanal' }, { valor: 'quincenal', texto: 'Quincenal' }, { valor: 'mensual', texto: 'Mensual' }] })}
-          <p class="texto-3">La venta queda como un préstamo: la verás en cobros de hoy, cartera y mora.</p>
+          <p class="texto-3">La venta queda como venta a crédito: te aparece en «Hoy» cada vez que toque cobrar.</p>
         </div>
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true })}
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '' })}
@@ -600,7 +603,8 @@ export async function abrirVenta({ productoId = null, id = null } = {}) {
       if (credito) {
         await store.crear('prestamos', candidato.prestamo);
         await store.crear('movInventario', candidato.mov);
-        celebrar(`¡Venta a crédito registrada! Ganas ${formatoPesos(ganancia)}`);
+        const recargo = candidato.prestamo.totalDevolver - valor;
+        celebrar(recargo > 0 ? `¡Venta a crédito registrada! Recargo por vender a crédito: ${formatoPesos(recargo)}` : '¡Venta a crédito registrada!');
         cerrar(candidato.mov.id);
         return;
       }
@@ -633,16 +637,16 @@ function verVentaCredito(m) {
           ${prestamo ? filaVivo('Total en cuotas', formatoPesos(prestamo.totalDevolver)) : ''}
           ${filaVivo('Fecha', formatoFecha(m.fecha))}
         </div>
-        <p class="texto-2">Las cuotas, los pagos y la mora se manejan en el préstamo.</p>
-        ${prestamo ? boton('Ver el préstamo', { bloque: true, attrs: { 'data-ver': '1' } }) : ''}
+        <p class="texto-2">Las cuotas, los pagos y la mora se manejan en la venta.</p>
+        ${prestamo ? boton('Ver la venta', { bloque: true, attrs: { 'data-ver': '1' } }) : ''}
         ${boton('Borrar venta', { variante: 'peligro', bloque: true, attrs: { 'data-borrar': '1' } })}
       </div>`,
       alAbrir: (el, cerrar) => {
         $('[data-ver]', el)?.addEventListener('click', () => { resultado = m.id; cerrar(); pausa().then(() => ir('prestamo', { id: prestamo.id })); });
         $('[data-borrar]', el).addEventListener('click', async () => {
           const pagos = store.datos().pagos.filter((x) => x.prestamoId === m.prestamoId);
-          if (pagos.length) { toast('Este cliente ya hizo pagos. Bórralos primero en el préstamo.', { tipo: 'error', duracion: 5000 }); return; }
-          if (!(await confirmar({ titulo: 'Borrar venta a crédito', mensaje: 'Se borran la venta y su préstamo, y las unidades vuelven al inventario. ¿Continuar?', aceptar: 'Borrar', peligro: true }))) return;
+          if (pagos.length) { toast('Esta venta ya tiene pagos. Bórralos primero en la venta.', { tipo: 'error', duracion: 5000 }); return; }
+          if (!(await confirmar({ titulo: 'Borrar venta a crédito', mensaje: 'Se borra la venta a crédito y sus cuotas. Las unidades vuelven al inventario. ¿Continuar?', aceptar: 'Borrar', peligro: true }))) return;
           if (prestamo) await store.borrar('prestamos', prestamo.id);
           await store.borrar('movInventario', m.id);
           toast('Venta borrada', { tipo: 'info' });

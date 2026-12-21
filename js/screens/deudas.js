@@ -7,13 +7,14 @@ import {
 import { registrarPantalla, ir } from '../ui/router.js';
 import { activos } from '../modulos/registro.js';
 import { ayuda } from '../ui/ayuda.js';
-import { formatoPesos, formatoPorcentaje, formatoMiles } from '../core/dinero.js';
+import { formatoPesos, formatoPorcentaje, formatoMiles, revisarPesos } from '../core/dinero.js';
 import { hoy, formatoFecha, formatoCorto, formatoRelativo } from '../core/fechas.js';
 import { FRECUENCIAS } from '../core/prestamos.js';
 import {
   cuotaPorTasa, normalizarDeuda, validarDeuda, estadoDeuda, tasaRealDeuda, validarPagoDeuda,
-  pagoSugeridoDeuda, ordenPago,
+  pagoSugeridoDeuda, ordenPago, capitalDeuda, gastoFijoParecido,
 } from '../core/deudas.js';
+import { confirmarSaldo } from '../ui/saldo.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { abrirFormTarjeta, estadoDe as estadoTarjetaDe } from './tarjetas.js';
 
@@ -81,7 +82,7 @@ async function renderDeudas(cont) {
         }))}</div>` : listaVacia({ icono: '💳', titulo: 'No tienes tarjetas anotadas', texto: 'Anota tu tarjeta (sin el número completo) para ver tu cupo, tu extracto y cuánto te cuestan los intereses.' })}
       </section>` : ''}
 
-      ${orden.length >= 1 ? html`<section class="pila pila--chica">
+      ${orden.length >= 2 ? html`<section class="pila pila--chica">
         <h2 class="seccion-titulo">¿Cuál pago primero?</h2>
         <div class="dt-chips" role="group" aria-label="Estrategia">
           <button type="button" class="dt-chip${estrategia === 'avalancha' ? ' dt-chip--activo' : ''}" aria-pressed="${estrategia === 'avalancha'}" data-accion="estrategia" data-valor="avalancha">Avalancha</button>
@@ -118,6 +119,7 @@ async function renderDeuda(cont, { id }) {
   const pagos = pagosDe(d, x.id).sort((a, b) => b.fecha.localeCompare(a.fecha) || String(b.createdAt).localeCompare(String(a.createdAt)));
   const e = estadoDeuda(x, pagos, h);
   const t = tasaRealDeuda(x);
+  const capital = capitalDeuda(x);
   const avance = x.totalPagar > 0 ? Math.min(100, Math.round((e.pagado / x.totalPagar) * 100)) : 0;
   const cuentas = new Map(d.cuentas.map((c) => [c.id, c.nombre]));
 
@@ -135,8 +137,8 @@ async function renderDeuda(cont, { id }) {
       <div class="rejilla-2">
         <div class="tarjeta pila pila--chica"><div class="texto-2">Cuotas</div><strong>${e.cuotasPagadas} pagadas · ${e.cuotasPendientes} por pagar</strong></div>
         <div class="tarjeta pila pila--chica"><div class="texto-2">Próxima cuota</div><strong>${e.proximaCuota ? `${formatoFecha(e.proximaCuota.fecha)} · ${formatoPesos(e.proximaCuota.faltante)}` : 'Ninguna'}</strong></div>
-        <div class="tarjeta pila pila--chica"><div class="texto-2">Tasa real ${ayuda('tasa-real')}</div><strong>${t ? `${formatoPorcentaje(t.mensual)} mensual` : 'No disponible'}</strong>${t ? html`<span class="texto-2 dt-pequeno">${formatoPorcentaje(t.anual)} efectiva anual</span>` : html`<span class="texto-2 dt-pequeno">Solo se calcula si recibiste plata.</span>`}</div>
-        <div class="tarjeta pila pila--chica"><div class="texto-2">Lo que te cuesta ${ayuda('interes-deuda')}</div><strong>${e.costoTotal === null ? 'Sin intereses calculados' : formatoPesos(e.costoTotal)}</strong><span class="texto-2 dt-pequeno">${x.recibido > 0 ? `Recibiste ${formatoPesos(x.recibido)}, pagas ${formatoPesos(x.totalPagar)}` : `Total ${formatoPesos(x.totalPagar)}`}</span></div>
+        <div class="tarjeta pila pila--chica"><div class="texto-2">Tasa ${ayuda('tasa-real')}</div><strong>${t ? `${formatoPorcentaje(t.mensual)} mensual` : x.tasaMensual === 0 ? 'Sin interés' : x.tasaMensual > 0 ? `Tasa: ${formatoPorcentaje(x.tasaMensual / 100, 1)} mensual (la que escribiste)` : 'Tasa: no la registraste'}</strong>${t ? html`<span class="texto-2 dt-pequeno">${formatoPorcentaje(t.anual)} efectiva anual</span>` : x.tasaMensual == null ? boton('Agregar tasa', { variante: 'texto', chico: true, attrs: { 'data-accion': 'editar' } }) : ''}</div>
+        <div class="tarjeta pila pila--chica"><div class="texto-2">Lo que te cuesta ${ayuda('interes-deuda')}</div><strong>${capital !== null ? `Intereses que pagarás: ${formatoPesos(Math.max(0, x.totalPagar - capital))}` : 'Intereses: escribe la tasa para calcularlos'}</strong><span class="texto-2 dt-pequeno">${x.recibido > 0 ? `Recibiste ${formatoPesos(x.recibido)}, pagas ${formatoPesos(x.totalPagar)}` : `Total ${formatoPesos(x.totalPagar)}`}</span></div>
       </div>
 
       <div class="hilera hilera--envolver">
@@ -198,7 +200,8 @@ export function abrirFormDeuda({ id = null } = {}) {
   if (id && !x) { toast('No encontramos esa deuda', { tipo: 'error' }); return Promise.resolve(null); }
   const d0 = store.datos();
   const h = hoy();
-  const modoInicial = x?.tasaMensual != null ? 'tasa' : 'cuota';
+  const modoInicial = x?.tasaMensual != null && x.recibido > 0 ? 'tasa' : 'cuota';
+  const origenInicial = x?.yaExistia ? 'existia' : 'nueva';
   const categorias = d0.categorias.filter((c) => c.tipo === 'gasto').map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` }));
   const cuentas = [{ valor: '', texto: 'No registrar la plata en ninguna cuenta' }, ...opcionesCuentas(d0)];
 
@@ -208,6 +211,9 @@ export function abrirFormDeuda({ id = null } = {}) {
     contenido: html`
       <form class="pila" novalidate>
         ${campoTexto({ nombre: 'acreedor', etiqueta: '¿A quién le debes?', valor: x?.acreedor || '', requerido: true, placeholder: 'Ej. Banco Ejemplo o Tío Prueba' })}
+        ${x ? html`<input type="hidden" name="origen" value="${origenInicial}">` : segmentado({ nombre: 'origen', etiqueta: '¿Es nueva o ya la vienes pagando?', opciones: [{ valor: 'nueva', texto: 'Es nueva' }, { valor: 'existia', texto: 'Ya la vengo pagando' }], valor: 'nueva' })}
+        <p class="texto-2 dt-pequeno" data-info-existia hidden>Solo anotamos lo que falta desde hoy. No hace falta registrar las cuotas que ya pagaste.</p>
+        ${campoDinero({ nombre: 'saldoCapital', etiqueta: '¿Cuánto debes hoy? (opcional)', valor: x?.saldoCapital ?? null })}
         ${segmentado({ nombre: 'tipoAcreedor', etiqueta: 'Es', opciones: [{ valor: 'banco', texto: '🏦 Banco' }, { valor: 'persona', texto: '🧑 Persona' }, { valor: 'otro', texto: 'Otro' }], valor: x?.tipoAcreedor || 'banco' })}
         ${campoDinero({ nombre: 'recibido', etiqueta: 'Plata que recibiste (opcional)', valor: x?.recibido || null, ayuda: 'Si la deuda no fue en plata (por ejemplo compraste algo a crédito), déjalo vacío.' })}
         ${selector({ nombre: 'cuentaId', etiqueta: '¿A qué cuenta entró esa plata?', opciones: cuentas, valor: x ? (x.cuentaId || '') : cuentaPorDefecto(d0) })}
@@ -218,7 +224,10 @@ export function abrirFormDeuda({ id = null } = {}) {
         </div>
         <div class="rejilla-2">
           ${campoDinero({ nombre: 'valorCuota', etiqueta: 'Valor de la cuota', valor: x?.valorCuota ?? null })}
-          ${campoTexto({ nombre: 'tasaMensual', etiqueta: 'Tasa mensual, %', valor: x?.tasaMensual ?? '', tipo: 'number', attrs: { min: '0', step: '0.01', inputmode: 'decimal' } })}
+        </div>
+        <div class="pila pila--chica">
+          ${campoTexto({ nombre: 'tasaMensual', etiqueta: 'Tasa de interés mensual (opcional)', valor: x?.tasaMensual ?? '', tipo: 'number', placeholder: 'Ej. 2', ayuda: 'Búscala en tu extracto o pregúntala. Si no la sabes, déjala en blanco.', attrs: { min: '0', step: '0.01', inputmode: 'decimal' } })}
+          <label class="hilera"><input type="checkbox" name="sinInteres"${x?.tasaMensual === 0 ? ' checked' : ''}> <span>Sin interés (por ejemplo, un familiar)</span></label>
         </div>
         ${campoDinero({ nombre: 'totalPagar', etiqueta: 'Total a pagar (suma de todas las cuotas)', valor: x?.totalPagar ?? null })}
         <div class="p-vista-previa" data-vista aria-live="polite"></div>
@@ -226,7 +235,7 @@ export function abrirFormDeuda({ id = null } = {}) {
           ${campoFecha({ nombre: 'fechaInicio', etiqueta: 'Fecha en que la recibiste', valor: x?.fechaInicio || h, requerido: true })}
           ${campoFecha({ nombre: 'fechaPrimeraCuota', etiqueta: 'Primera cuota', valor: x?.fechaPrimeraCuota || '' })}
         </div>
-        ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría (si no recibiste plata, cada pago cuenta como este gasto)', opciones: categorias, valor: x?.categoriaId || 'cat-otros-gasto' })}
+        ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría (para tus reportes)', opciones: categorias, valor: x?.categoriaId || 'cat-otros-gasto' })}
         ${selector({ nombre: 'negocioId', etiqueta: 'Negocio', opciones: d0.negocios.map((n) => ({ valor: n.id, texto: n.nombre })), valor: x?.negocioId || 'neg-personal' })}
         ${campoArea({ nombre: 'notas', etiqueta: 'Notas (opcional)', valor: x?.notas || '', filas: 2 })}
         ${boton(x ? 'Guardar cambios' : 'Guardar deuda', { tipo: 'submit', bloque: true })}
@@ -236,16 +245,34 @@ export function abrirFormDeuda({ id = null } = {}) {
     const vista = $('[data-vista]', form);
     const f = (n) => form.elements.namedItem(n);
     const num = (n) => { const v = f(n).value; return v === '' ? null : Number(v); };
-    const dinero = (n) => { const t = String(f(n).value).replace(/\D/g, ''); return t ? Number(t) : 0; };
+    const dinero = (n) => revisarPesos(f(n).value).valor ?? 0;
     const poner = (n, v) => { f(n).value = v === null || v === undefined || Number.isNaN(v) ? '' : (f(n).hasAttribute('data-dinero') ? formatoMiles(v) : String(v)); };
 
-    const recalcular = () => {
-      const modo = form.elements.modo.value;
-      const n = num('numCuotas');
+    const existia = () => form.elements.origen.value === 'existia';
+    const modoActual = () => (existia() ? 'cuota' : form.elements.modo.value);
+    const tasaEscrita = () => (form.elements.sinInteres.checked ? 0 : num('tasaMensual'));
+    const fijarLectura = () => {
+      const modo = modoActual();
       f('valorCuota').readOnly = modo !== 'cuota';
-      f('tasaMensual').readOnly = modo !== 'tasa';
       f('totalPagar').readOnly = modo !== 'total';
-      if (modo !== 'tasa') poner('tasaMensual', null);
+      f('tasaMensual').disabled = form.elements.sinInteres.checked;
+    };
+    const etiquetar = (n, t) => { const l = f(n).closest('.campo')?.querySelector('label'); if (l) l.textContent = t; };
+    const ocultar = (n, v) => { const c = f(n).closest('.campo'); if (c) c.hidden = v; };
+    const aplicarOrigen = () => {
+      const ex = existia();
+      for (const n of ['recibido', 'cuentaId', 'modo', 'totalPagar', 'fechaInicio']) ocultar(n, ex);
+      ocultar('saldoCapital', !ex);
+      $('[data-info-existia]', form).hidden = !ex;
+      etiquetar('numCuotas', ex ? '¿Cuántas cuotas te faltan? *' : 'Número de cuotas *');
+      etiquetar('fechaPrimeraCuota', ex ? 'Fecha de la próxima cuota' : 'Primera cuota');
+      etiquetar('tasaMensual', !ex && form.elements.modo.value === 'tasa' ? 'Tasa de interés mensual' : 'Tasa de interés mensual (opcional)');
+    };
+    const recalcular = () => {
+      aplicarOrigen();
+      const modo = modoActual();
+      const n = num('numCuotas');
+      fijarLectura();
       if (!(n >= 1)) { pintarVista(); return; }
       if (modo === 'cuota') {
         const c = dinero('valorCuota');
@@ -254,7 +281,7 @@ export function abrirFormDeuda({ id = null } = {}) {
         const t = dinero('totalPagar');
         poner('valorCuota', t > 0 ? Math.round(t / n) : null);
       } else {
-        const monto = dinero('recibido'), tasa = num('tasaMensual');
+        const monto = dinero('recibido'), tasa = tasaEscrita();
         if (monto > 0 && tasa !== null && tasa >= 0) {
           const r = cuotaPorTasa({ monto, tasaMensual: tasa, numCuotas: n, frecuencia: f('frecuencia').value });
           poner('valorCuota', r.valorCuota); poner('totalPagar', r.totalPagar);
@@ -264,18 +291,25 @@ export function abrirFormDeuda({ id = null } = {}) {
     };
     const armar = () => {
       const v = new FormData(form);
-      const modo = String(v.get('modo'));
-      const recibido = dinero('recibido');
+      const ex = existia();
+      const recibido = ex ? 0 : dinero('recibido');
       const cuentaId = recibido > 0 ? (String(v.get('cuentaId') || '') || null) : null;
+      const cuota = dinero('valorCuota'), faltan = num('numCuotas');
+      const prox = String(v.get('fechaPrimeraCuota') || '');
+      const extra = ex ? {
+        yaExistia: true, saldoCapital: dinero('saldoCapital') || null,
+        totalPagar: cuota * (faltan || 0), fechaInicio: x?.fechaInicio || (prox && prox < h ? prox : h),
+      } : x?.yaExistia ? { yaExistia: false, saldoCapital: null } : {};
       return normalizarDeuda({
         id: x?.id || 'previa',
         acreedor: String(v.get('acreedor') || '').trim(), tipoAcreedor: String(v.get('tipoAcreedor') || 'otro'),
-        recibido, cuentaId, totalPagar: dinero('totalPagar'), tasaMensual: modo === 'tasa' ? num('tasaMensual') : null,
+        recibido, cuentaId, totalPagar: dinero('totalPagar'), tasaMensual: tasaEscrita(),
         numCuotas: num('numCuotas'), valorCuota: dinero('valorCuota') || undefined, frecuencia: String(v.get('frecuencia')),
-        fechaInicio: String(v.get('fechaInicio') || ''), fechaPrimeraCuota: String(v.get('fechaPrimeraCuota') || '') || undefined,
+        fechaInicio: String(v.get('fechaInicio') || h), fechaPrimeraCuota: String(v.get('fechaPrimeraCuota') || '') || undefined,
         categoriaId: String(v.get('categoriaId') || 'cat-otros-gasto'), negocioId: String(v.get('negocioId') || 'neg-personal'),
         notas: String(v.get('notas') || '').trim(),
         estado: x?.estado || 'activa', fechaEstado: x?.fechaEstado || null,
+        ...extra,
       });
     };
     function pintarVista() {
@@ -289,14 +323,13 @@ export function abrirFormDeuda({ id = null } = {}) {
       } catch { texto = ''; }
       vista.textContent = texto;
     }
-    const CLAVES = ['numCuotas', 'valorCuota', 'totalPagar', 'tasaMensual', 'recibido', 'frecuencia', 'modo'];
+    const CLAVES = ['numCuotas', 'valorCuota', 'totalPagar', 'tasaMensual', 'sinInteres', 'recibido', 'frecuencia', 'modo', 'origen'];
     const alCambiar = (ev) => (CLAVES.includes(ev.target?.name) ? recalcular() : pintarVista());
     form.addEventListener('input', alCambiar);
     form.addEventListener('change', alCambiar);
     // Al editar no se recalcula nada hasta que la persona cambie algo (así no se altera el total guardado).
     if (x) {
-      const modo = form.elements.modo.value;
-      f('valorCuota').readOnly = modo !== 'cuota'; f('tasaMensual').readOnly = modo !== 'tasa'; f('totalPagar').readOnly = modo !== 'total';
+      aplicarOrigen(); fijarLectura();
       pintarVista();
     } else recalcular();
 
@@ -305,7 +338,21 @@ export function abrirFormDeuda({ id = null } = {}) {
       delete campos.id;
       const r = validarDeuda(campos);
       mostrarErrores(form, {});
-      if (!r.ok) { mostrarErroresSeguro(form, r.errores); return; }
+      const errores = { ...r.errores };
+      for (const n of ['valorCuota', 'recibido', 'saldoCapital', 'totalPagar']) {
+        const c = f(n), q = c && !c.closest('.campo')?.hidden ? revisarPesos(c.value) : null;
+        if (q && q.valor === null && q.aviso) errores[n] = q.aviso; // no se guarda un valor mal leído
+      }
+      if (campos.yaExistia && campos.saldoCapital > campos.totalPagar) errores.saldoCapital = `Lo que debes hoy no puede ser mayor que las cuotas que faltan (${formatoPesos(campos.totalPagar)})`;
+      if (!campos.yaExistia && form.elements.modo.value === 'tasa' && campos.tasaMensual == null) errores.tasaMensual = 'Escribe la tasa o marca «Sin interés»';
+      if (Object.keys(errores).length) { mostrarErroresSeguro(form, errores); return; }
+      if (!x) {
+        const rec = gastoFijoParecido(campos, store.datos().recurrentes);
+        if (rec && await confirmar({ titulo: '¿Es la misma cuota?', mensaje: `Ya tienes el gasto fijo «${rec.nombre}» de ${formatoPesos(rec.valor)}. Si es la misma cuota, la contamos una sola vez: pausamos el gasto fijo y los pagos se anotan en esta deuda.`, aceptar: 'Sí, es la misma', cancelar: 'No, son distintas' })) {
+          await store.actualizar('recurrentes', rec.id, { activo: false });
+          toast('Listo: el gasto fijo quedó pausado. Paga la cuota desde la deuda', { tipo: 'ok' });
+        }
+      }
       const g = x ? await store.actualizar('deudas', x.id, campos) : await store.crear('deudas', campos);
       toast(x ? 'Deuda actualizada' : 'Deuda guardada', { tipo: 'ok' });
       cerrar(g.id);
@@ -383,6 +430,8 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
       const r = validarPagoDeuda({ deuda: y, pagos: store.datos().pagosDeuda.filter((p) => p.deudaId === y.id), pago, hoy: h });
       mostrarErrores(form, {});
       if (!r.ok) { mostrarErroresSeguro(form, r.errores); return; }
+      const anterior = editado && editado.cuentaId === v.cuentaId ? editado.valor : 0;
+      if (!(await confirmarSaldo({ cuentaId: v.cuentaId, valor: v.valor, anterior }))) { mostrarErroresSeguro(form, { cuentaId: 'Elige otra cuenta' }); return; }
       const campos = { deudaId: y.id, tipo: pago.tipo, valor: v.valor, fecha: v.fecha, cuentaId: v.cuentaId, nota: String(v.nota || '').trim() };
       if (editado) { await store.actualizar('pagosDeuda', editado.id, campos); toast('Pago actualizado', { tipo: 'ok' }); cerrar(editado.id); return; }
       const c = await store.crear('pagosDeuda', campos);
@@ -405,6 +454,7 @@ export async function pagueRapido(deudaId, valor) {
   if (!cuentaId || monto < 1) return abrirPagarDeuda(deudaId);
   const v = validarPagoDeuda({ deuda: y, pagos, pago: { valor: monto, fecha: h, cuentaId }, hoy: h });
   if (!v.ok) return abrirPagarDeuda(deudaId);
+  if (!(await confirmarSaldo({ cuentaId, valor: monto }))) return abrirPagarDeuda(deudaId);
   const c = await store.crear('pagosDeuda', { deudaId, tipo: 'pago', valor: monto, fecha: h, cuentaId, nota: '' });
   celebrar('¡Pago registrado!');
   toast(`Pagaste ${formatoPesos(monto)} a ${y.acreedor}`, { tipo: 'ok', duracion: 5000, accion: { texto: 'Editar', alTocar: () => abrirPagarDeuda(deudaId, { pagoId: c.id }) } });

@@ -1,6 +1,7 @@
 // Saldos de cuentas, cartera, patrimonio neto y flujos de caja. Módulo puro.
 // No importa motores de otras piezas: lee los campos del esquema.
 import { estadoPrestamo } from './prestamos.js';
+import { hoy as hoyBogota } from './fechas.js';
 
 const vivos = (l) => (l || []).filter((x) => !x.deleted);
 const por = (lista, id) => vivos(lista).find((x) => x.id === id);
@@ -12,49 +13,50 @@ function entradas(datos) {
   const nombreCliente = (id) => (clientes.find((c) => c.id === id) || {}).nombre || 'cliente';
   const nombreProducto = (id) => (por(datos.productos, id) || {}).nombre || 'producto';
   const out = [];
-  const poner = (cuentaId, fecha, valor, titulo, detalle, col, id, c, transferencia = false) => {
-    if (cuentaId) out.push({ cuentaId, fecha, valor, titulo, detalle: detalle || '', ref: { col, id }, c: c || '', transferencia });
+  const poner = (cuentaId, fecha, valor, titulo, detalle, col, id, c, transferencia = false, negocioId = 'neg-personal') => {
+    if (cuentaId) out.push({ cuentaId, fecha, valor, titulo, detalle: detalle || '', ref: { col, id }, c: c || '', transferencia, negocioId: negocioId || 'neg-personal' });
   };
 
   for (const m of vivos(datos.movimientos)) {
     const cat = cats.find((c) => c.id === m.categoriaId);
     const etiqueta = cat ? ` · ${cat.emoji} ${cat.nombre}` : '';
-    if (m.tipo === 'gasto') poner(m.cuentaId, m.fecha, -m.valor, `Gasto${etiqueta}`, m.nota, 'movimientos', m.id, m.createdAt);
-    else if (m.tipo === 'ingreso') poner(m.cuentaId, m.fecha, m.valor, `Ingreso${etiqueta}`, m.nota, 'movimientos', m.id, m.createdAt);
+    if (m.tipo === 'gasto') poner(m.cuentaId, m.fecha, -m.valor, `Gasto${etiqueta}`, m.nota, 'movimientos', m.id, m.createdAt, false, m.negocioId);
+    else if (m.tipo === 'ingreso') poner(m.cuentaId, m.fecha, m.valor, `Ingreso${etiqueta}`, m.nota, 'movimientos', m.id, m.createdAt, false, m.negocioId);
     else if (m.tipo === 'transferencia') {
-      poner(m.cuentaId, m.fecha, -m.valor, `Transferencia a ${nombreCuenta(m.cuentaDestinoId)}`, m.nota, 'movimientos', m.id, m.createdAt, true);
-      poner(m.cuentaDestinoId, m.fecha, m.valor, `Transferencia de ${nombreCuenta(m.cuentaId)}`, m.nota, 'movimientos', m.id, m.createdAt, true);
+      poner(m.cuentaId, m.fecha, -m.valor, `Transferencia a ${nombreCuenta(m.cuentaDestinoId)}`, m.nota, 'movimientos', m.id, m.createdAt, true, m.negocioId);
+      poner(m.cuentaDestinoId, m.fecha, m.valor, `Transferencia de ${nombreCuenta(m.cuentaId)}`, m.nota, 'movimientos', m.id, m.createdAt, true, m.negocioId);
     }
   }
   // Los importados de la nota no mueven plata: sus saldos de cuenta ya venían descontados.
   for (const p of vivos(datos.prestamos)) {
-    if (p.entregado > 0 && !p.importado && p.origen !== 'venta') poner(p.cuentaId, p.fechaInicio, -p.entregado, `Préstamo a ${nombreCliente(p.clienteId)}`, p.nota, 'prestamos', p.id, p.createdAt);
+    if (p.entregado > 0 && !p.importado && p.origen !== 'venta') poner(p.cuentaId, p.fechaInicio, -p.entregado, `Préstamo a ${nombreCliente(p.clienteId)}`, p.nota, 'prestamos', p.id, p.createdAt, false, p.negocioId || 'neg-prestamos');
   }
   for (const g of vivos(datos.pagos)) {
     if (g.tipo !== 'pago') continue;
     const p = por(datos.prestamos, g.prestamoId);
-    poner(g.cuentaId, g.fecha, g.valor, `Cobro de ${nombreCliente(p && p.clienteId)}`, g.nota, 'pagos', g.id, g.createdAt);
+    poner(g.cuentaId, g.fecha, g.valor, `Cobro de ${nombreCliente(p && p.clienteId)}`, g.nota, 'pagos', g.id, g.createdAt, false, (p && p.negocioId) || 'neg-prestamos');
   }
 
   // v2: inventario, servicios, comisiones, deudas y tarjetas.
+  const negProd = (m) => m.negocioId || (por(datos.productos, m.productoId) || {}).negocioId || 'neg-personal';
   for (const m of vivos(datos.movInventario)) {
-    if (m.tipo === 'compra') poner(m.cuentaId, m.fecha, -m.valor, `Compra · ${nombreProducto(m.productoId)}`, m.nota, 'movInventario', m.id, m.createdAt);
-    else if (m.tipo === 'venta') poner(m.cuentaId, m.fecha, m.valor, `Venta · ${nombreProducto(m.productoId)}`, m.nota, 'movInventario', m.id, m.createdAt);
+    if (m.tipo === 'compra') poner(m.cuentaId, m.fecha, -m.valor, `Compra · ${nombreProducto(m.productoId)}`, m.nota, 'movInventario', m.id, m.createdAt, false, negProd(m));
+    else if (m.tipo === 'venta') poner(m.cuentaId, m.fecha, m.valor, `Venta · ${nombreProducto(m.productoId)}`, m.nota, 'movInventario', m.id, m.createdAt, false, negProd(m));
   }
   for (const s of vivos(datos.serviciosPrestados)) {
     if (s.estado !== 'cobrado') continue;
     const nombre = s.descripcion || (por(datos.servicios, s.servicioId) || {}).nombre || 'servicio';
-    poner(s.cuentaId, s.fechaCobro || s.fecha, s.valor, `Servicio · ${nombre}`, s.nota, 'serviciosPrestados', s.id, s.createdAt);
+    poner(s.cuentaId, s.fechaCobro || s.fecha, s.valor, `Servicio · ${nombre}`, s.nota, 'serviciosPrestados', s.id, s.createdAt, false, s.negocioId || 'neg-servicios');
   }
   for (const k of vivos(datos.comisiones)) {
-    if (k.estado === 'cobrada') poner(k.cuentaId, k.fechaCobro || k.fecha, k.valor, `Comisión · ${k.descripcion || 'comisión'}`, k.nota, 'comisiones', k.id, k.createdAt);
+    if (k.estado === 'cobrada') poner(k.cuentaId, k.fechaCobro || k.fecha, k.valor, `Comisión · ${k.descripcion || 'comisión'}`, k.nota, 'comisiones', k.id, k.createdAt, false, k.negocioId || 'neg-comisiones');
   }
   for (const d of vivos(datos.deudas)) {
-    if (d.recibido > 0) poner(d.cuentaId, d.fechaInicio, d.recibido, `Préstamo de ${d.acreedor}`, d.notas, 'deudas', d.id, d.createdAt);
+    if (d.recibido > 0) poner(d.cuentaId, d.fechaInicio, d.recibido, `Préstamo de ${d.acreedor}`, d.notas, 'deudas', d.id, d.createdAt, false, d.negocioId);
   }
   for (const g of vivos(datos.pagosDeuda)) {
     const d = por(datos.deudas, g.deudaId);
-    poner(g.cuentaId, g.fecha, -g.valor, `${g.tipo === 'abono' ? 'Abono' : 'Pago'} a ${d ? d.acreedor : 'deuda'}`, g.nota, 'pagosDeuda', g.id, g.createdAt);
+    poner(g.cuentaId, g.fecha, -g.valor, `${g.tipo === 'abono' ? 'Abono' : 'Pago'} a ${d ? d.acreedor : 'deuda'}`, g.nota, 'pagosDeuda', g.id, g.createdAt, false, d && d.negocioId);
   }
   for (const g of vivos(datos.pagosTarjeta)) {
     const t = por(datos.tarjetas, g.tarjetaId);
@@ -84,7 +86,7 @@ export function movimientosDeCuenta(datos, cuentaId) {
   const res = out.map(({ fecha, valor, titulo, detalle, ref }) => ({ fecha, valor, titulo, detalle, ref }));
   const cuenta = por(datos.cuentas, cuentaId);
   if (cuenta && cuenta.saldoInicial) {
-    res.push({ fecha: (cuenta.createdAt || '').slice(0, 10), valor: cuenta.saldoInicial, titulo: 'Saldo inicial', detalle: '', ref: { col: 'cuentas', id: cuenta.id } });
+    res.push({ fecha: cuenta.createdAt ? hoyBogota(new Date(cuenta.createdAt)) : '', valor: cuenta.saldoInicial, titulo: 'Saldo inicial', detalle: '', ref: { col: 'cuentas', id: cuenta.id } });
   }
   return res;
 }
@@ -94,7 +96,7 @@ export function flujosCaja(datos, desde, hasta) {
   return entradas(datos)
     .filter((e) => !e.transferencia && e.fecha >= desde && e.fecha <= hasta)
     .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : String(a.c).localeCompare(String(b.c))))
-    .map(({ fecha, valor, cuentaId, titulo, ref }) => ({ fecha, valor, cuentaId, titulo, ref }));
+    .map(({ fecha, valor, cuentaId, titulo, ref, negocioId }) => ({ fecha, valor, cuentaId, titulo, ref, negocioId }));
 }
 
 export function carteraPorCobrar(datos, hoy) {

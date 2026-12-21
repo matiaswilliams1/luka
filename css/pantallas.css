@@ -43,3 +43,5 @@
 @media (max-width: 479px) {
   .p-resumen { grid-template-columns: 1fr 1fr; gap: var(--e-3); }
 }
+
+.di-linea { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 0; }

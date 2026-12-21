@@ -84,8 +84,15 @@ function pintarIndicador(est) {
   const b = $('#indicador');
   if (!b || !est) return;
   b.className = `pill pill--${CLASE_PILL[est.tipo] || 'off'}`;
-  b.textContent = est.mensaje || '';
-  b.title = est.ultima ? `Última sincronización: ${new Date(est.ultima).toLocaleString('es-CO', { timeZone: 'America/Bogota' })}` : '';
+  const mensaje = est.mensaje || '';
+  // En celular solo cabe una palabra corta: el mensaje largo va en title y aria-label.
+  const corto = { local: 'Prueba', sincronizado: '', pendiente: est.pendientes ? String(est.pendientes) : '…', subiendo: '…', 'sin-conexion': 'Sin señal', reconectar: 'Drive', 'otra-cuenta': 'Cuenta', error: 'Error', 'actualizar-app': 'Actualizar' }[est.tipo] ?? '';
+  const largo = document.createElement('span'); largo.className = 'pill__largo'; largo.textContent = mensaje;
+  const cortoEl = document.createElement('span'); cortoEl.className = 'pill__corto'; cortoEl.textContent = corto;
+  b.replaceChildren(largo, cortoEl);
+  const ultima = est.ultima ? `Última sincronización: ${new Date(est.ultima).toLocaleString('es-CO', { timeZone: 'America/Bogota' })}` : '';
+  b.title = [mensaje, ultima].filter(Boolean).join(' · ');
+  b.setAttribute('aria-label', mensaje);
   b.disabled = est.tipo === 'local';
 }
 

@@ -74,6 +74,7 @@ function itemHoy(it, h) {
       <div class="cobro__marca ${it.marca.tono === 'ok' ? 'cobro__marca--pago' : 'cobro__marca--nopago'}">
         <span>${it.marca.texto}</span>
         ${boton('Deshacer', { variante: 'texto', chico: true, attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': it.marca.deshacer } })}
+        ${it.marca.editar ? boton('Editar', { variante: 'texto', chico: true, attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': it.marca.editar } }) : ''}
       </div>`;
   } else if (it.acciones?.length) {
     pie = html`<div class="cobro__acciones">${it.acciones.map((a) => boton(a.texto, {

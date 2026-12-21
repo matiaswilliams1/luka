@@ -1,5 +1,5 @@
 // Luka$ — service worker. Cambiar VERSION en cada publicación (luka-v5, luka-v5…).
-const VERSION = 'luka-v6';
+const VERSION = 'luka-v7';
 
 const ARCHIVOS = [
   './', './index.html', './manifest.webmanifest', './config.js',
@@ -12,8 +12,8 @@ const ARCHIVOS = [
   './js/data/esquema.js', './js/data/union.js', './js/data/db.js', './js/data/store.js', './js/data/drive.js', './js/data/sync.js', './js/data/auth.js', './js/data/calendario.js',
   './js/core/dinero.js', './js/core/fechas.js', './js/core/festivos.js', './js/core/prestamos.js', './js/core/tasa.js', './js/core/racha.js', './js/core/capital.js', './js/core/nota.js', './js/core/ics.js',
   './js/core/recurrentes.js', './js/core/inventario.js', './js/core/servicios.js', './js/core/comisiones.js', './js/core/deudas.js', './js/core/tarjetas.js', './js/core/eventos.js',
-  './js/core/niveles.js', './js/core/logros.js', './js/core/metas.js', './js/core/resumen.js', './js/core/explicaciones.js', './js/core/consejos.js', './js/core/reportes.js',
-  './js/ui/ui.js', './js/ui/router.js', './js/ui/ayuda.js', './js/ui/graficas.js',
+  './js/core/niveles.js', './js/core/logros.js', './js/core/metas.js', './js/core/resumen.js', './js/core/explicaciones.js', './js/core/consejos.js', './js/core/reportes.js', './js/core/clientes.js',
+  './js/ui/ui.js', './js/ui/router.js', './js/ui/ayuda.js', './js/ui/graficas.js', './js/ui/saldo.js',
   './js/screens/entrada.js', './js/screens/inicio.js', './js/screens/ajustes.js', './js/screens/cuentas.js', './js/screens/clientes.js',
   './js/screens/prestamos.js', './js/screens/prestamo-form.js', './js/screens/prestamo-acciones.js', './js/screens/registrar.js', './js/screens/importar.js',
   './js/screens/guia.js', './js/screens/modulos.js', './js/screens/mas.js', './js/screens/agenda.js', './js/screens/recurrentes.js',

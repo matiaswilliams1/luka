@@ -1,6 +1,7 @@
 // Servicios: lo que hago por un cliente, lo que me deben por eso y las igualas (recurrentes tipo 'servicio'). Módulo puro.
 import { esFechaValida } from './fechas.js';
 import { siguienteFecha } from './recurrentes.js';
+import { formatoPesos } from './dinero.js';
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
 const esEntero = (n) => Number.isInteger(n);
@@ -24,6 +25,18 @@ export function cobrar(s, { cuentaId, fecha }) {
   return { estado: 'cobrado', cuentaId, fechaCobro: fecha };
 }
 
+/** Cobro parcial: el abono es un servicio ya cobrado; el original conserva en `valor` lo que falta. */
+export function abonarServicio(s, { valor, cuentaId, fecha }) {
+  if (valor > s.valor) throw new Error('El abono supera lo que falta');
+  if (valor === s.valor) return { abono: null, cambios: cobrar(s, { cuentaId, fecha }) };
+  const abono = {
+    servicioId: s.servicioId || null, descripcion: s.descripcion, clienteId: s.clienteId || null,
+    negocioId: s.negocioId, categoriaId: s.categoriaId, fecha: s.fecha, valor, estado: 'cobrado',
+    cuentaId, fechaCobro: fecha, fechaVence: null, recurrenteId: null, nota: '', abonoDe: s.id,
+  };
+  return { abono, cambios: { valor: s.valor - valor, valorOriginal: s.valorOriginal ?? s.valor } };
+}
+
 export function porCobrar(datos, hoy) {
   const lista = vivos(datos.serviciosPrestados).filter((s) => s.estado === 'por-cobrar')
     .sort((a, b) => String(a.fechaVence || '9999').localeCompare(String(b.fechaVence || '9999')) || String(a.fecha).localeCompare(String(b.fecha)));
@@ -43,11 +56,13 @@ export function fechasServicios(datos, { desde, hasta, hoy }) {
     if (s.estado !== 'por-cobrar' || !s.fechaVence) continue;
     if (s.fechaVence > hasta || (desde && s.fechaVence < desde)) continue;
     const quien = nombreCliente(datos, s.clienteId) || s.descripcion || 'Servicio';
+    const parcial = s.valorOriginal > s.valor;
     out.push({
       clave: `serv:${s.id}`, modulo: 'servicios', tipo: 'cobro', fecha: s.fechaVence,
-      titulo: `Cobrar: ${quien}`, detalle: s.descripcion || '', monto: s.valor,
+      titulo: `Cobrar: ${quien}`,
+      detalle: parcial ? `Abonó ${formatoPesos(s.valorOriginal - s.valor)} de ${formatoPesos(s.valorOriginal)} · faltan ${formatoPesos(s.valor)}` : (s.descripcion || ''), monto: s.valor,
       vencido: s.fechaVence < hoy, ruta: 'servicios', enCalendario: true,
-      acciones: [{ clave: 'cobrado', texto: 'Cobrado' }], marca: null, extra: { id: s.id },
+      acciones: [{ clave: 'cobrado', texto: 'Cobrar' }], marca: null, extra: { id: s.id },
     });
   }
   // Igualas: con desde null solo la próxima (si ya llegó); con desde, todas las del rango.

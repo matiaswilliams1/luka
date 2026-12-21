@@ -4,7 +4,7 @@ import * as store from '../data/store.js';
 import { MODULOS_ACTIVABLES, NEGOCIOS_GUIA, modulosEfectivos } from '../data/esquema.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { html, montar, delegar, boton, celebrar, toast } from '../ui/ui.js';
-import { leerPesos } from '../core/dinero.js';
+import { revisarPesos } from '../core/dinero.js';
 import { hoy } from '../core/fechas.js';
 import { normalizarRecurrente, validarRecurrente } from '../core/recurrentes.js';
 
@@ -59,24 +59,24 @@ function estadoInicial() {
     mods: new Set(mods),
     existentes,
     cuentas: SUGERIDAS.map((s, i) => ({
-      key: `n${i}`, nombre: s.nombre, tipo: s.tipo, emoji: s.emoji, activa: s.tipo === 'efectivo', saldo: null,
+      key: `n${i}`, nombre: '', porDefecto: s.nombre, tipo: s.tipo, emoji: s.emoji, activa: s.tipo === 'efectivo', saldo: null,
       yaLaTiene: existentes.some((c) => c.tipo === s.tipo), creadoId: null,
     })),
     extras: 0,
     negociosExtra: [],
     nombresNegocio: {},
-    fijos: FIJOS.map((f, i) => ({ ...f, key: `f${i}`, tipo: 'gasto', activo: false, valor: null, dia: 1, fijo: true, recId: null })),
+    fijos: FIJOS.map((f, i) => ({ ...f, key: `f${i}`, tipo: 'gasto', activo: false, valor: null, dia: null, fijo: true, recId: null })),
     cuentaFijos: '',
     guardando: false,
   };
 }
 
-const nombreNegocio = (est, id, porDefecto) => est.nombresNegocio[id] ?? store.obtener('negocios', id)?.nombre ?? porDefecto;
+const nombreNegocio = (est, id, porDefecto) => (est.nombresNegocio[id] || '').trim() || store.obtener('negocios', id)?.nombre || porDefecto;
 
 function cuentasOpciones(est) {
   return [
     ...est.existentes.map((c) => ({ valor: c.id, texto: c.nombre })),
-    ...est.cuentas.filter((c) => c.activa && !c.yaLaTiene).map((c) => ({ valor: c.key, texto: c.nombre || 'Cuenta nueva' })),
+    ...est.cuentas.filter((c) => c.activa && !c.yaLaTiene).map((c) => ({ valor: c.key, texto: c.nombre || c.porDefecto || 'Cuenta nueva' })),
   ];
 }
 
@@ -119,13 +119,13 @@ function pasoCuentas(est) {
       ${est.existentes.map((c) => html`<div class="n-guia__fila n-guia__fila--on"><span class="n-guia__tipo">✓</span><div class="n-guia__cuerpo"><strong>${c.nombre}</strong><div class="texto-2 pequeno">Ya la tienes</div></div></div>`)}
       ${est.cuentas.map((c, i) => c.yaLaTiene ? '' : html`
         <div class="n-guia__fila ${c.activa ? 'n-guia__fila--on' : ''}">
-          <button type="button" class="n-switch" role="switch" aria-checked="${c.activa ? 'true' : 'false'}" aria-label="Usar ${c.nombre || 'esta cuenta'}" data-accion="toggle-cuenta" data-i="${i}"><span class="n-switch__bola"></span></button>
+          <button type="button" class="n-switch" role="switch" aria-checked="${c.activa ? 'true' : 'false'}" aria-label="Usar ${c.nombre || c.porDefecto || 'esta cuenta'}" data-accion="toggle-cuenta" data-i="${i}"><span class="n-switch__bola"></span></button>
           <div class="n-guia__cuerpo">
             ${c.extra ? html`<div class="rejilla-2">
               <input class="campo__control" data-k="cuenta-nombre" data-i="${i}" value="${c.nombre}" placeholder="Nombre de la cuenta" maxlength="40" aria-label="Nombre de la cuenta">
               <select class="campo__control" data-k="cuenta-tipo" data-i="${i}" aria-label="Tipo de cuenta">${TIPOS.map(([v, t]) => html`<option value="${v}" ${c.tipo === v ? 'selected' : ''}>${t}</option>`)}</select>
             </div>`
-              : html`<div class="n-guia__nombre"><span aria-hidden="true">${c.emoji}</span> <input class="campo__control" data-k="cuenta-nombre" data-i="${i}" value="${c.nombre}" maxlength="40" aria-label="Nombre de la cuenta"></div>`}
+              : html`<div class="n-guia__nombre"><span aria-hidden="true">${c.emoji}</span> <input class="campo__control" data-k="cuenta-nombre" data-i="${i}" value="${c.nombre}" placeholder="${c.porDefecto || 'Nombre de la cuenta'}" maxlength="40" aria-label="Nombre de la cuenta"></div>`}
             ${c.activa ? html`<div class="campo--dinero n-guia__dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" data-dinero data-k="cuenta-saldo" data-i="${i}" value="${c.saldo ?? ''}" placeholder="Saldo de hoy" aria-label="Saldo de hoy"></div>` : ''}
           </div>
         </div>`)}
@@ -134,7 +134,7 @@ function pasoCuentas(est) {
 }
 
 const filasNegocios = (est) => [
-  ...Object.entries(NEGOCIOS_GUIA).filter(([mod]) => est.mods.has(mod)).map(([, [id, defecto]]) => ({ id, nombre: nombreNegocio(est, id, defecto), pista: id === 'neg-servicios' ? 'Ej. Despacho, Consultorio, Estudio' : '' })),
+  ...Object.entries(NEGOCIOS_GUIA).filter(([mod]) => est.mods.has(mod)).map(([, [id, defecto]]) => ({ id, nombre: nombreNegocio(est, id, defecto), escrito: est.nombresNegocio[id] ?? '', pista: id === 'neg-servicios' ? 'Ej. Despacho, Consultorio, Estudio' : '' })),
 ];
 
 function pasoNegocios(est) {
@@ -148,7 +148,7 @@ function pasoNegocios(est) {
       ${previos.map((n) => html`<div class="n-guia__fila n-guia__fila--on"><span class="n-guia__tipo">✓</span><div class="n-guia__cuerpo"><strong>${n.nombre}</strong><div class="texto-2 pequeno">Ya lo tienes</div></div></div>`)}
       ${sistema.map((n) => html`
         <div class="n-guia__fila n-guia__fila--on"><span class="n-guia__tipo">🏷️</span>
-          <div class="n-guia__cuerpo"><input class="campo__control" data-k="negocio-nombre" data-id="${n.id}" value="${n.nombre}" maxlength="40" aria-label="Nombre del negocio" placeholder="${n.pista}">${n.pista ? html`<div class="campo__ayuda">${n.pista}</div>` : ''}</div>
+          <div class="n-guia__cuerpo"><input class="campo__control" data-k="negocio-nombre" data-id="${n.id}" value="${n.escrito}" maxlength="40" aria-label="Nombre del negocio" placeholder="${n.nombre}">${n.pista ? html`<div class="campo__ayuda">${n.pista}</div>` : ''}</div>
         </div>`)}
       ${est.negociosExtra.map((n, i) => html`
         <div class="n-guia__fila n-guia__fila--on"><span class="n-guia__tipo">🏷️</span>
@@ -177,7 +177,7 @@ function pasoFijos(est) {
               : html`<input class="campo__control" data-k="fijo-nombre" data-i="${i}" value="${f.nombre}" maxlength="60" placeholder="${f.tipo === 'gasto' ? 'Otro gasto fijo' : 'Ingreso fijo (ej. honorarios)'}" aria-label="Nombre">`}
             ${f.activo ? html`<div class="rejilla-2 n-guia__dinero">
               <div class="campo--dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" data-dinero data-k="fijo-valor" data-i="${i}" value="${f.valor ?? ''}" placeholder="Valor" aria-label="Valor"></div>
-              <input class="campo__control" type="number" min="1" max="31" inputmode="numeric" data-k="fijo-dia" data-i="${i}" value="${f.dia}" aria-label="Día del mes" placeholder="Día del mes">
+              <div class="campo${f.errorDia ? ' campo--error' : ''}"><input class="campo__control" type="number" min="1" max="31" inputmode="numeric" data-k="fijo-dia" data-i="${i}" value="${f.dia ?? ''}" aria-label="Día del mes" placeholder="Día (1 a 31)">${f.errorDia ? html`<div class="campo__error" role="alert">Escribe un día entre 1 y 31</div>` : ''}</div>
             </div><div class="campo__ayuda">Valor y día del mes en que ${f.tipo === 'gasto' ? 'lo pagas' : 'lo recibes'}.</div>` : ''}
           </div>
         </div>`)}
@@ -189,7 +189,7 @@ function pasoFijos(est) {
 }
 
 function pasoListo(est) {
-  const nCuentas = est.cuentas.filter((c) => c.activa && !c.yaLaTiene && c.nombre.trim()).length;
+  const nCuentas = est.cuentas.filter((c) => c.activa && !c.yaLaTiene && (c.nombre.trim() || c.porDefecto)).length;
   const nFijos = est.fijos.filter((f) => f.activo && f.nombre.trim() && f.valor > 0).length;
   const nombres = OPCIONES.filter((o) => est.mods.has(o.id));
   return html`
@@ -208,8 +208,9 @@ async function terminar(est) {
   const claves = new Map(); // clave de cuenta nueva → id
   for (const c of est.existentes) claves.set(c.id, c.id);
   for (const c of est.cuentas) {
-    if (c.yaLaTiene || !c.activa || !c.nombre.trim()) continue;
-    if (!c.creadoId) c.creadoId = (await store.crear('cuentas', { nombre: c.nombre.trim(), tipo: c.tipo, saldoInicial: Number.isInteger(c.saldo) ? c.saldo : 0, archivada: false })).id;
+    const nombreCuenta = (c.nombre.trim() || c.porDefecto || '');
+    if (c.yaLaTiene || !c.activa || !nombreCuenta) continue;
+    if (!c.creadoId) c.creadoId = (await store.crear('cuentas', { nombre: nombreCuenta, tipo: c.tipo, saldoInicial: Number.isInteger(c.saldo) ? c.saldo : 0, archivada: false })).id;
     claves.set(c.key, c.creadoId);
   }
   for (const [mod, [id, defecto]] of Object.entries(NEGOCIOS_GUIA)) {
@@ -225,7 +226,8 @@ async function terminar(est) {
   let omitidos = 0;
   for (const f of est.fijos) {
     if (!f.activo || f.recId) continue;
-    const dia = Math.min(31, Math.max(1, Math.round(Number(f.dia) || 1)));
+    const dia = Number(f.dia);
+    if (!Number.isInteger(dia) || dia < 1 || dia > 31) { omitidos++; continue; } // no se inventa el día 1
     const fechaInicio = proximaConDia(dia, h);
     const campos = normalizarRecurrente({
       tipo: f.tipo, nombre: f.nombre.trim(), valor: Number.isInteger(f.valor) ? f.valor : 0, cuentaId: cuentaFijos,
@@ -276,7 +278,14 @@ registrarPantalla('guia', {
     const quitarClics = delegar(cont, 'click', '[data-accion]', async (ev, el) => {
       const a = el.dataset.accion;
       const i = Number(el.dataset.i);
-      if (a === 'siguiente') { est.paso = Math.min(PASOS - 1, est.paso + 1); pintar(); }
+      if (a === 'siguiente') {
+        if (est.paso === 4) {
+          const malos = est.fijos.filter((f) => f.activo && f.valor > 0 && !(Number.isInteger(f.dia) && f.dia >= 1 && f.dia <= 31));
+          malos.forEach((f) => { f.errorDia = true; });
+          if (malos.length) { pintar(false); return; }
+        }
+        est.paso = Math.min(PASOS - 1, est.paso + 1); pintar();
+      }
       else if (a === 'atras') { est.paso = Math.max(0, est.paso - 1); pintar(); }
       else if (a === 'toggle-modulo') { const id = el.dataset.id; if (est.mods.has(id)) est.mods.delete(id); else est.mods.add(id); pintar(false); }
       else if (a === 'toggle-cuenta') { est.cuentas[i].activa = !est.cuentas[i].activa; pintar(false); }
@@ -284,7 +293,7 @@ registrarPantalla('guia', {
       else if (a === 'otro-negocio') { est.negociosExtra.push({ nombre: '', creadoId: null }); pintar(false); }
       else if (a === 'toggle-fijo') { est.fijos[i].activo = !est.fijos[i].activo; pintar(false); }
       else if (a === 'otro-fijo') {
-        est.fijos.push({ key: `f${100 + est.fijos.length}`, emoji: '📌', nombre: '', categoriaId: el.dataset.tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-honorarios', tipo: el.dataset.tipo, activo: true, valor: null, dia: 1, fijo: false, recId: null });
+        est.fijos.push({ key: `f${100 + est.fijos.length}`, emoji: '📌', nombre: '', categoriaId: el.dataset.tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso', tipo: el.dataset.tipo, activo: true, valor: null, dia: null, fijo: false, recId: null });
         pintar(false);
       } else if (a === 'saltar' || a === 'terminar') {
         if (est.guardando) return;
@@ -299,12 +308,12 @@ registrarPantalla('guia', {
     const quitarEntradas = delegar(cont, 'input', '[data-k]', (ev, el) => {
       const k = el.dataset.k; const i = Number(el.dataset.i);
       if (k === 'cuenta-nombre') est.cuentas[i].nombre = el.value;
-      else if (k === 'cuenta-saldo') est.cuentas[i].saldo = leerPesos(el.value);
+      else if (k === 'cuenta-saldo') est.cuentas[i].saldo = revisarPesos(el.value).valor;
       else if (k === 'negocio-nombre') est.nombresNegocio[el.dataset.id] = el.value;
       else if (k === 'negocio-extra') est.negociosExtra[i].nombre = el.value;
       else if (k === 'fijo-nombre') est.fijos[i].nombre = el.value;
-      else if (k === 'fijo-valor') est.fijos[i].valor = leerPesos(el.value);
-      else if (k === 'fijo-dia') est.fijos[i].dia = el.value === '' ? 1 : Number(el.value);
+      else if (k === 'fijo-valor') est.fijos[i].valor = revisarPesos(el.value).valor;
+      else if (k === 'fijo-dia') { est.fijos[i].dia = el.value === '' ? null : Number(el.value); est.fijos[i].errorDia = false; }
     });
     const quitarCambios = delegar(cont, 'change', 'select[data-k]', (ev, el) => {
       const k = el.dataset.k; const i = Number(el.dataset.i);

@@ -1,7 +1,7 @@
 // Módulo Servicios: catálogo, servicios prestados (cobrados o por cobrar) y servicios mensuales por cliente.
 import { registrarModulo } from './registro.js';
 import { aportePatrimonio, transaccionesServicios, fechasServicios, porCobrar } from '../core/servicios.js';
-import { abrirServicioPrestado, cobrarServicio, accionIguala } from '../screens/servicios.js';
+import { abrirServicioPrestado, abrirCobroServicio, accionIguala } from '../screens/servicios.js';
 import { formatoPesos } from '../core/dinero.js';
 
 registrarModulo({
@@ -15,7 +15,7 @@ registrarModulo({
   registrar: [{ clave: 'servicio', emoji: '💼', texto: 'Servicio prestado', abrir: () => abrirServicioPrestado() }],
   fechas: (datos, { desde, hasta, hoy }) => fechasServicios(datos, { desde, hasta, hoy }),
   ejecutar: async (clave, item) => {
-    if (clave === 'cobrado') await cobrarServicio(item.extra.id);
+    if (clave === 'cobrado') await abrirCobroServicio(item.extra.id);
     else if (['recibido', 'por-cobrar', 'omitir'].includes(clave)) await accionIguala(clave, item.extra.recurrenteId, item.fecha);
   },
   patrimonio: (datos, hoy) => aportePatrimonio(datos, hoy),

@@ -5,7 +5,7 @@ import { modulosEfectivos } from '../data/esquema.js';
 import { ir } from '../ui/router.js';
 import { toast } from '../ui/ui.js';
 import { formatoPesos } from '../core/dinero.js';
-import { cobrosDeHoy, estadoPrestamo } from '../core/prestamos.js';
+import { cobrosDeHoy, estadoPrestamo, cobrosDiariosFuturos, marcaPagoHoy } from '../core/prestamos.js';
 import { carteraPorCobrar, interesesCobrados } from '../core/capital.js';
 import { abrirCobro } from '../screens/registrar.js';
 import { abrirFormPrestamo } from '../screens/prestamo-form.js';
@@ -28,11 +28,12 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy }) {
     acciones: [], marca: null, extra: { prestamoId: p.id, esVenta: p.origen === 'venta' },
   };
   if (marcaHoy) {
-    const pago = datos.pagos.find((x) => x.id === marcaHoy.pagoId);
     item.extra.pagoId = marcaHoy.pagoId;
-    item.marca = marcaHoy.tipo === 'pago'
-      ? { texto: `Pagó ✓ ${formatoPesos(pago?.valor ?? 0)}`, tono: 'ok', deshacer: 'deshacer' }
-      : { texto: 'No pagó', tono: 'neutro', deshacer: 'deshacer' };
+    if (marcaHoy.tipo === 'pago') {
+      const m = marcaPagoHoy(p, datos.pagos, hoy);
+      item.marca = { texto: m.texto, tono: m.tono, deshacer: 'deshacer' };
+      item.detalle = m.debia === 0 ? 'Pago adelantado' : `Cuota ${m.cuotaN ?? cuota.n} de ${p.numCuotas || est.cuotas.length}`;
+    } else item.marca = { texto: 'No pagó', tono: 'neutro', deshacer: 'deshacer' };
   } else if (cuota.fecha <= hoy) {
     item.acciones = [
       { clave: 'pago', texto: `Pagó · ${formatoPesos(sugerido)}`, variante: 'primario' },
@@ -65,6 +66,7 @@ function fechas(datos, { desde, hasta, hoy }) {
       }
     }
   }
+  if (desde != null) items.push(...cobrosDiariosFuturos(datos, { desde, hasta, hoy }, (p) => visible(datos, p)));
   const vistos = new Set(); // una misma clave no puede salir dos veces
   return items.filter((i) => !vistos.has(i.clave) && vistos.add(i.clave));
 }

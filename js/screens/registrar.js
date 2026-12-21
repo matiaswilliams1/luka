@@ -4,7 +4,8 @@ import {
   html, $, delegar, montar, toast, abrirHoja, confirmar, celebrar, mostrarErrores,
   boton, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado,
 } from '../ui/ui.js';
-import { formatoPesos } from '../core/dinero.js';
+import { formatoPesos, revisarPesos } from '../core/dinero.js';
+import { confirmarSaldo } from '../ui/saldo.js';
 import { esFechaValida, hoy } from '../core/fechas.js';
 import { estadoPrestamo } from '../core/prestamos.js';
 import { normalizarNombre } from '../core/nota.js';
@@ -77,7 +78,7 @@ export async function abrirMovimiento({ tipo, id = null } = {}) {
     contenido: html`
       <form class="pila" novalidate>
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: editado?.valor || null, requerido: true })}
-        ${esTransf ? '' : (cats.length ? segmentado({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: editado?.categoriaId || cats[0].id, opciones: cats.map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` })) }) : '')}
+        ${esTransf ? '' : (cats.length ? segmentado({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: editado?.categoriaId || (cats.find((c) => c.id === (tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso')) || cats[0]).id, opciones: cats.map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` })) }) : '')}
         ${selector({ nombre: 'cuentaId', etiqueta: esTransf ? 'De la cuenta' : tipo === 'gasto' ? 'Pagado desde' : 'Entra a', valor: cuentaIni, opciones: cuentas, requerido: true })}
         ${esTransf ? selector({ nombre: 'cuentaDestinoId', etiqueta: 'A la cuenta', valor: destinoIni, opciones: cuentas, requerido: true }) : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true })}
@@ -98,7 +99,7 @@ export async function abrirMovimiento({ tipo, id = null } = {}) {
     alEnviar(form, async (v) => {
       const errores = {};
       const valor = Number.isInteger(v.valor) ? v.valor : 0;
-      if (valor < 1) errores.valor = 'Escribe un valor mayor que cero';
+      if (valor < 1) errores.valor = revisarPesos(form.elements.valor.value).aviso || 'Escribe un valor mayor que cero';
       if (!v.cuentaId) errores.cuentaId = 'Elige una cuenta';
       if (esTransf) {
         if (!v.cuentaDestinoId) errores.cuentaDestinoId = 'Elige la cuenta de destino';
@@ -107,6 +108,13 @@ export async function abrirMovimiento({ tipo, id = null } = {}) {
       if (!esFechaValida(v.fecha)) errores.fecha = 'Elige una fecha válida';
       mostrarErrores(form, errores);
       if (Object.keys(errores).length) return;
+      if (tipo !== 'ingreso') {
+        const mismaCuenta = editado && editado.cuentaId === v.cuentaId && editado.tipo !== 'ingreso';
+        if (!(await confirmarSaldo({ cuentaId: v.cuentaId, valor, anterior: mismaCuenta ? editado.valor : 0 }))) {
+          mostrarErrores(form, { cuentaId: 'Elige otra cuenta' });
+          return;
+        }
+      }
       const campos = {
         tipo, valor, fecha: v.fecha, cuentaId: v.cuentaId,
         cuentaDestinoId: esTransf ? v.cuentaDestinoId : null,
@@ -139,7 +147,7 @@ export async function abrirCobro() {
     .filter((x) => !x.est.cerrado && x.est.saldo > 0)
     .sort((a, b) => String(a.cli?.nombre || '').localeCompare(String(b.cli?.nombre || ''), 'es'));
   if (!items.length) {
-    toast('No tienes préstamos activos para cobrar.', { tipo: 'info' });
+    toast('No tienes cobros pendientes (préstamos o ventas a crédito).', { tipo: 'info' });
     return null;
   }
   const lista = (q) => {

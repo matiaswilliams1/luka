@@ -36,6 +36,11 @@ export const EXPLICACIONES = {
   'resumen-semanal': { titulo: 'Resumen semanal', texto: 'Una foto de tu semana: cuánto entró, cuánto salió, qué ganaste en tus negocios y en qué gastaste más, comparado con la semana anterior.' },
   'gasto-hormiga': { titulo: 'Gasto hormiga', texto: 'Son compras pequeñas y frecuentes (un tinto, un domicilio, una gaseosa) que parecen poco, pero sumadas al mes pueden ser una cifra grande.' },
   'negocio': { titulo: 'Negocio', texto: 'Es una etiqueta para separar tu plata por actividad: Personal, Despacho, Compraventa, etc. Así ves cuánto deja o cuesta cada uno por separado.' },
+  'entro': { titulo: 'Entró', texto: 'Toda la plata que llegó a tus cuentas: ingresos, cobros de préstamos y ventas a crédito, ventas de contado, servicios y comisiones cobradas. No cuenta transferencias entre tus cuentas ni la plata que te prestaron.' },
+  'salio': { titulo: 'Salió', texto: 'Lo que gastaste con plata de tus cuentas, más los intereses de tus deudas y los intereses y la cuota de manejo de tus tarjetas (cuentan el día del corte). Abonar a una deuda o pagar la tarjeta no es gasto: es pagar lo que ya debías.' },
+  'te-quedo': { titulo: 'Te quedó', texto: 'Lo que entró menos lo que salió. No resta lo que prestaste, lo que abonaste a deudas ni lo que pagaste de la tarjeta: esa plata no se gastó, cambió de lugar.' },
+  'compras-tarjeta': { titulo: 'Compras con tarjeta', texto: 'Lo que compraste con tarjeta de crédito. Todavía no sale de tus cuentas: sale cuando pagas la tarjeta. Sí aparece en tus categorías para que veas en qué gastas.' },
+  'otros-movimientos': { titulo: 'Otros movimientos de plata', texto: 'Plata que se movió sin ser gasto ni ingreso: lo que prestaste, lo que abonaste a deudas, lo que pagaste de tarjetas, la mercancía que compraste para vender y lo que te prestaron.' },
 };
 
 export const CLAVES_AYUDA = Object.keys(EXPLICACIONES);

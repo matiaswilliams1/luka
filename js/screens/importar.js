@@ -47,6 +47,7 @@ function leerFila(tr) {
     nombre: g('nombre').value.trim(),
     tipo: g('tipo')?.value,
     saldo: leerPesos(g('saldo').value) ?? 0,
+    ilegible: [g('saldo'), g('cuota')].some((c) => c && c.value.trim() && leerPesos(c.value) === null),
     frecuencia: g('frecuencia')?.value || null,
     cuota: g('cuota') ? (leerPesos(g('cuota').value) || null) : null,
     fechaProxima: g('fecha')?.value || null,
@@ -135,6 +136,7 @@ async function guardar(raiz, res, btn) {
   const filasC = [...raiz.querySelectorAll('tr[data-fila="cuenta"]')].map((tr) => ({ ...res.cuentas[+tr.dataset.i], ...leerFila(tr) })).filter((x) => x.incluir);
   const filasP = [...raiz.querySelectorAll('tr[data-fila="prestamo"]')].map((tr) => ({ base: res.prestamos[+tr.dataset.i], ...leerFila(tr) })).filter((x) => x.incluir);
   if (!filasC.length && !filasP.length) { toast('No hay nada marcado para guardar.', { tipo: 'info' }); return; }
+  if ([...filasC, ...filasP].some((x) => x.ilegible)) { toast('Hay un valor que no se entiende. Escríbelo en pesos, por ejemplo 50.000.', { tipo: 'error' }); return; }
   if (filasC.some((x) => !x.nombre) || filasP.some((x) => !x.nombre)) { toast('Hay filas marcadas sin nombre. Escríbelo o desmárcalas.', { tipo: 'error' }); return; }
 
   btn.disabled = true;

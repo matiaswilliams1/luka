@@ -5,20 +5,22 @@ import * as store from '../data/store.js';
 import * as registro from '../modulos/registro.js';
 import { flujosCaja } from '../core/capital.js';
 import { semanaDe, resumenSemanal } from '../core/resumen.js';
-import { hoy, sumarDias, formatoCorto, esFechaValida } from '../core/fechas.js';
+import { hoy, sumarDias, diasEntre, formatoCorto, esFechaValida } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
 import { ayuda } from '../ui/ayuda.js';
 
 // Cuentas del resumen de la semana que empieza en `desde` (lunes).
 export function resumenDeSemana(datos, desde) {
-  const hasta = sumarDias(desde, 6);
-  const antes = semanaDe(sumarDias(desde, -7));
+  const finSemana = sumarDias(desde, 6), hoyD = hoy();
+  const hasta = finSemana < hoyD ? finSemana : hoyD; // la semana en curso se cuenta hasta hoy, igual que Reportes
+  // Semana en curso: se compara con los mismos días de la semana anterior, no con la semana completa.
+  const ini = sumarDias(desde, -7), antes = { desde: ini, hasta: sumarDias(ini, diasEntre(desde, hasta)) };
   const de = (s) => ({ flujos: flujosCaja(datos, s.desde, s.hasta), transacciones: registro.transacciones(datos, s.desde, s.hasta) });
   const actual = de({ desde, hasta });
   return resumenSemanal({ ...actual, previo: de(antes) });
 }
 
-const sinMovimiento = (r) => !r.entro && !r.salio && !r.gananciaNegocios && !r.intereses;
+const sinMovimiento = (r) => !r.entro && !r.salio && !r.gananciaNegocios && !r.intereses && !r.comprasTarjeta;
 
 function lineaComparacion(r) {
   if (r.cambioSalio === null) return 'Aún no hay una semana anterior para comparar.';
@@ -41,7 +43,8 @@ export function tarjetaResumen(r, semana, categorias = []) {
         <div><span>📈 Intereses ganados</span><strong>${formatoPesos(r.intereses)}</strong></div>
       </div>
       <div class="mo-resumen__pie">
-        ${r.topCategoria ? html`<div>Donde más gastaste: <strong>${cat ? `${cat.emoji} ${cat.nombre}` : 'Sin categoría'}</strong> · ${formatoPesos(r.topCategoria.valor)}</div>` : ''}
+        ${r.topCategoria ? html`<div>Donde más gastaste: <strong>${cat ? `${cat.emoji} ${cat.nombre}` : 'Otros'}</strong> · ${formatoPesos(r.topCategoria.valor)}</div>` : ''}
+        ${r.comprasTarjeta > 0 ? html`<div>Compras con tarjeta: <strong>${formatoPesos(r.comprasTarjeta)}</strong> (salen cuando pagas la tarjeta)</div>` : ''}
         <div>${lineaComparacion(r)}</div>
       </div>
     </section>`;
@@ -55,8 +58,8 @@ registrarPantalla('resumen', {
     const d = store.datos();
     const h = hoy();
     const actual = semanaDe(h);
-    // Por defecto, la última semana completa.
-    const semana = semanaDe(esFechaValida(params.semana) ? params.semana : sumarDias(actual.desde, -7));
+    // Por defecto, la semana en curso; las flechas llevan a las anteriores.
+    const semana = semanaDe(esFechaValida(params.semana) ? params.semana : h);
     const esActual = semana.desde === actual.desde;
     const antes = sumarDias(semana.desde, -7);
     const despues = sumarDias(semana.desde, 7);

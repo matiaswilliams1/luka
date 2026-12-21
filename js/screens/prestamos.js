@@ -9,7 +9,7 @@ import { formatoCorto, formatoFecha, hoy } from '../core/fechas.js';
 import { estadoPrestamo, calcularPorcentaje, pagoSugerido } from '../core/prestamos.js';
 import { tasaReal } from '../core/tasa.js';
 import { pintar, iniciales, pausa } from './cuentas.js';
-import { enlaceWhatsApp, textoRecordatorio } from './clientes.js';
+import { enlaceWhatsApp, textoRecordatorio, fechaDeCobro } from './clientes.js';
 import { abrirFormPrestamo } from './prestamo-form.js';
 import { abrirPagar, noPago, abrirDescuento, abrirPerdida } from './prestamo-acciones.js';
 
@@ -32,7 +32,7 @@ export function etiquetaEstado(est, p) {
 }
 
 registrarPantalla('prestamos', { titulo: 'Préstamos', pestaña: 'prestamos', render: renderLista });
-registrarPantalla('prestamo', { titulo: 'Préstamo', pestaña: 'prestamos', atras: 'prestamos', render: renderDetalle });
+registrarPantalla('prestamo', { titulo: ({ id } = {}) => (store.obtener('prestamos', id)?.origen === 'venta' ? 'Venta a crédito' : 'Préstamo'), pestaña: 'prestamos', atras: 'prestamos', render: renderDetalle });
 
 // ---------- Lista ----------
 
@@ -121,21 +121,22 @@ function renderDetalle(cont, { id } = {}) {
   const historial = pagos.slice().sort((a, b) => (b.fecha.localeCompare(a.fecha)) || String(b.createdAt).localeCompare(String(a.createdAt)));
   const cerrado = est.cerrado;
   const cuota = est.aCobrarHoy > 0 ? est.aCobrarHoy : pagoSugerido(p, est);
-  const wa = cli ? enlaceWhatsApp(cli.telefono, textoRecordatorio({ nombre: cli.nombre, cuota, saldo: est.saldo })) : null;
+  const wa = cli ? enlaceWhatsApp(cli.telefono, textoRecordatorio({ nombre: cli.nombre, cuota, saldo: est.saldo, fecha: fechaDeCobro(est, hoyF), hoy: hoyF })) : null;
   const viejo = p.renovadoDe ? store.obtener('prestamos', p.renovadoDe) : null;
   const venta = p.origen === 'venta' ? (d.movInventario || []).find((m) => m.id === p.ventaId) : null;
   const producto = venta ? (d.productos || []).find((x) => x.id === venta.productoId) : null;
   const nuevo = p.renovadoEn ? store.obtener('prestamos', p.renovadoEn) : null;
   const dato = (rotulo, valor) => html`<div class="p-dato"><div class="texto-3">${rotulo}</div><div class="negrita">${valor}</div></div>`;
+  const esVenta = p.origen === 'venta';
   const gananciaTexto = est.ganancia == null
     ? 'Sin dato'
-    : `${formatoPesos(est.ganancia)}${calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver }) != null ? ' (' + String(calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver })).replace('.', ',') + ' %)' : ''}`;
+    : esVenta && est.ganancia <= 0 ? 'Sin recargo' : `${formatoPesos(est.ganancia)}${calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver }) != null ? ' (' + String(calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver })).replace('.', ',') + ' %)' : ''}`;
 
   pintar(cont, html`
     <div class="pila pila--grande">
       <div class="tarjeta pila">
         <div class="hilera hilera--entre">
-          <a href="#/cliente?id=${p.clienteId}" class="negrita">${cli?.nombre || 'Cliente'}</a>
+          <div><div class="texto-3">${esVenta ? 'Compradora o comprador' : 'Cliente'}</div><a href="#/cliente?id=${p.clienteId}" class="negrita">${cli?.nombre || 'Cliente'}</a></div>
           ${etiquetaEstado(est, p)}
         </div>
         <div>
@@ -164,9 +165,9 @@ function renderDetalle(cont, { id } = {}) {
       </div>` : ''}
 
       <div class="tarjeta p-resumen">
-        ${dato('Entregado', p.porCompletar && !p.entregado ? 'Sin dato' : formatoPesos(p.entregado || 0))}
-        ${dato('Total a devolver', formatoPesos(p.totalDevolver))}
-        ${dato('Ganancia', gananciaTexto)}
+        ${dato(esVenta ? 'Precio de contado' : 'Entregado', p.porCompletar && !p.entregado ? 'Sin dato' : formatoPesos(p.entregado || 0))}
+        ${dato(esVenta ? 'Total que pagará' : 'Total a devolver', formatoPesos(p.totalDevolver))}
+        ${dato(esVenta ? 'Recargo por vender a crédito' : 'Ganancia', gananciaTexto)}
         ${dato('Valor de la cuota', formatoPesos(p.valorCuota))}
         ${dato('Inicio', formatoFecha(p.fechaInicio))}
         ${dato('Cierre estimado', est.fechaCierre ? formatoFecha(est.fechaCierre) : '—')}
@@ -187,7 +188,7 @@ function renderDetalle(cont, { id } = {}) {
           subtitulo: [formatoFecha(x.fecha), x.cuentaId ? cuentas.get(x.cuentaId) : '', x.motivo, x.nota].filter(Boolean).join(' · '),
           derecha: x.tipo === 'nopago' ? '' : cifra(x.valor, { tam: 's' }),
           attrs: { 'data-accion': 'hist', 'data-pid': x.id, 'data-tipo': x.tipo },
-        }))}</div>` : html`<p class="texto-2">Todavía no hay pagos.</p>`}
+        }))}</div><p class="texto-3">Toca un pago para editarlo o borrarlo.</p>` : html`<p class="texto-2">Todavía no hay pagos.</p>`}
       </div>
 
       <details class="detalles">
@@ -205,7 +206,7 @@ function renderDetalle(cont, { id } = {}) {
 
       <div class="hilera hilera--envolver">
         ${boton('Editar', { variante: 'secundario', icono: 'editar', chico: true, attrs: { 'data-accion': 'editar' } })}
-        ${!cerrado ? boton('Renovar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'renovar' } }) : ''}
+        ${!cerrado && !esVenta ? boton('Renovar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'renovar' } }) : ''}
         ${!cerrado ? boton('Descuento', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'descuento' } }) : ''}
         ${!cerrado ? boton('Marcar como pérdida', { variante: 'peligro', chico: true, attrs: { 'data-accion': 'perdida' } }) : ''}
         ${boton('Borrar', { variante: 'texto', chico: true, icono: 'borrar', attrs: { 'data-accion': 'borrar' } })}
@@ -226,17 +227,24 @@ function renderDetalle(cont, { id } = {}) {
       }
     },
     borrar: async () => {
+      const mensajeBorrar = () => {
+        const n = pagos.filter((x) => x.tipo === 'pago').length;
+        const cobrado = n ? ' El dinero cobrado sale de las cuentas donde entró.' : '';
+        if (esVenta) return `Se borran la venta a crédito y sus ${n} pagos. Las unidades vuelven al inventario.${cobrado} ¿Continuar?`;
+        const devuelve = p.cuentaId && p.entregado > 0 && !p.importado ? ` Los ${formatoPesos(p.entregado)} prestados vuelven a ${cuentas.get(p.cuentaId) || 'la cuenta'}.` : '';
+        return `Se borran el préstamo y sus ${n} pagos.${devuelve}${cobrado} ¿Continuar?`;
+      };
       if (p.renovadoEn && store.obtener('prestamos', p.renovadoEn)) {
         toast('Este préstamo fue renovado. Borra primero el préstamo nuevo.', { tipo: 'error' });
         return;
       }
-      if (!(await confirmar({ titulo: 'Borrar préstamo', mensaje: 'Se borran el préstamo y todos sus pagos. El dinero de esos pagos se quita de las cuentas donde entró. ¿Continuar?', aceptar: 'Borrar', peligro: true }))) return;
+      if (!(await confirmar({ titulo: esVenta ? 'Borrar venta a crédito' : 'Borrar préstamo', mensaje: mensajeBorrar(), aceptar: 'Borrar', peligro: true }))) return;
       for (const x of pagos) await store.borrar('pagos', x.id);
       if (viejo) await store.actualizar('prestamos', viejo.id, { estado: 'activo', fechaEstado: null, renovadoEn: null });
       if (venta) await store.borrar('movInventario', venta.id);
       await store.borrar('prestamos', id);
       await pausa();
-      ir('prestamos');
+      if (esVenta) ir('cliente', { id: p.clienteId }); else ir('prestamos');
     },
   });
 }

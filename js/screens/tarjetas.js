@@ -12,6 +12,7 @@ import { hoy, formatoFecha, formatoCorto, diasEntre, esFechaValida } from '../co
 import {
   estadoTarjeta, validarTarjeta, validarCompraTarjeta, validarPagoTarjeta,
 } from '../core/tarjetas.js';
+import { confirmarSaldo } from '../ui/saldo.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 
 const tarjetasActivas = (d) => (d.tarjetas || []).filter((t) => !t.archivada);
@@ -168,14 +169,16 @@ export function abrirFormTarjeta({ id = null } = {}) {
         })}
         ${campoDinero({ nombre: 'cupo', etiqueta: 'Cupo', valor: t?.cupo ?? null, requerido: true })}
         <div class="rejilla-2">
-          ${campoTexto({ nombre: 'diaCorte', etiqueta: 'Día de corte', valor: t?.diaCorte ?? '', tipo: 'number', requerido: true, attrs: { min: '1', max: '31', inputmode: 'numeric' } })}
-          ${campoTexto({ nombre: 'diaPago', etiqueta: 'Día límite de pago', valor: t?.diaPago ?? '', tipo: 'number', requerido: true, attrs: { min: '1', max: '31', inputmode: 'numeric' } })}
+          ${campoTexto({ nombre: 'diaCorte', etiqueta: 'Día de corte', valor: t?.diaCorte ?? '', tipo: 'number', requerido: true, placeholder: 'Ej. 15', attrs: { min: '1', max: '31', inputmode: 'numeric' } })}
+          ${campoTexto({ nombre: 'diaPago', etiqueta: 'Día límite de pago', valor: t?.diaPago ?? '', tipo: 'number', requerido: true, placeholder: 'Ej. 15', attrs: { min: '1', max: '31', inputmode: 'numeric' } })}
         </div>
         ${campoTexto({
           nombre: 'tasaMensual', etiqueta: 'Tasa de interés mensual, % (opcional)', valor: t?.tasaMensual ?? '', tipo: 'number',
           ayuda: 'Está en tu extracto o en la app del banco. Si la dejas vacía no se estiman intereses.', attrs: { min: '0', max: '10', step: '0.01', inputmode: 'decimal' },
         })}
         ${campoDinero({ nombre: 'cuotaManejo', etiqueta: 'Cuota de manejo mensual', valor: t?.cuotaManejo ?? 0, ayuda: '0 si no te cobran.' })}
+        ${t ? '' : html`${campoDinero({ nombre: 'deudaInicial', etiqueta: '¿Ya debes algo en esta tarjeta?', valor: null, ayuda: 'Queda en tu próximo extracto. No cuenta como gasto nuevo.' })}
+        ${campoTexto({ nombre: 'cuotasInicial', etiqueta: '¿En cuántas cuotas lo estás pagando?', valor: '', tipo: 'number', placeholder: 'Ej. 1', attrs: { min: '1', max: '36', inputmode: 'numeric' } })}`}
         ${boton(t ? 'Guardar cambios' : 'Guardar tarjeta', { tipo: 'submit', bloque: true })}
         ${t ? boton('Quitar esta tarjeta', { variante: 'peligro', bloque: true, attrs: { 'data-quitar': '1' } }) : ''}
       </form>`,
@@ -205,8 +208,16 @@ export function abrirFormTarjeta({ id = null } = {}) {
       };
       const r = validarTarjeta(campos);
       mostrarErrores(form, {});
-      if (!r.ok) { mostrarErroresSeguro(form, r.errores); return; }
+      const errores = { ...r.errores };
+      const deuda = Number.isInteger(v.deudaInicial) && v.deudaInicial > 0 ? v.deudaInicial : 0;
+      const cuotasIni = v.cuotasInicial === '' || v.cuotasInicial == null || Number.isNaN(Number(v.cuotasInicial)) ? 1 : Number(v.cuotasInicial);
+      if (!t && deuda) {
+        if (!Number.isInteger(cuotasIni) || cuotasIni < 1 || cuotasIni > 36) errores.cuotasInicial = 'Las cuotas van de 1 a 36';
+        if (Number.isInteger(campos.cupo) && deuda > campos.cupo) errores.deudaInicial = `No puede superar el cupo de ${formatoPesos(campos.cupo)}`;
+      }
+      if (Object.keys(errores).length) { mostrarErroresSeguro(form, errores); return; }
       const g = t ? await store.actualizar('tarjetas', t.id, campos) : await store.crear('tarjetas', { ...campos, archivada: false });
+      if (!t && deuda) await store.crear('comprasTarjeta', { tarjetaId: g.id, descripcion: 'Saldo que ya debías', valor: deuda, cuotas: cuotasIni, fecha: hoy(), categoriaId: 'cat-otros-gasto', negocioId: 'neg-personal', nota: '', saldoInicial: true });
       toast(t ? 'Tarjeta actualizada' : 'Tarjeta guardada', { tipo: 'ok' });
       cerrar(g.id);
     });
@@ -230,17 +241,25 @@ export async function abrirCompraTarjeta({ tarjetaId = null, id = null } = {}) {
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor de la compra', valor: editada?.valor ?? null, requerido: true })}
         <div class="rejilla-2">
           ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editada?.fecha || hoyF, requerido: true })}
-          ${campoTexto({ nombre: 'cuotas', etiqueta: 'Cuotas (1 a 36)', valor: editada?.cuotas ?? 1, tipo: 'number', requerido: true, attrs: { min: '1', max: '36', inputmode: 'numeric' } })}
+          ${campoTexto({ nombre: 'cuotas', etiqueta: 'Cuotas (1 a 36)', valor: editada?.cuotas ?? '', tipo: 'number', requerido: true, placeholder: 'Ej. 6', attrs: { min: '1', max: '36', inputmode: 'numeric' } })}
         </div>
         ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría', opciones: opcionesCategorias(d0), valor: editada?.categoriaId || 'cat-otros-gasto' })}
         ${selector({ nombre: 'negocioId', etiqueta: 'Negocio', opciones: opcionesNegocios(d0), valor: editada?.negocioId || 'neg-personal' })}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editada?.nota || '', filas: 2 })}
-        <p class="texto-2 dt-pequeno">La compra cuenta como gasto el día que la haces. Las cuotas se cobran en tus extractos.</p>
+        <div class="texto-2" data-cuotas-vista aria-live="polite"></div>
+        <p class="texto-2 dt-pequeno">La compra aparece aparte, como compra con tarjeta. Los intereses cuentan como gasto el día del corte.</p>
         ${boton(editada ? 'Guardar cambios' : 'Guardar compra', { tipo: 'submit', bloque: true })}
         ${editada ? boton('Borrar compra', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
+    const cuotasVista = () => {
+      const val = Number(String(form.elements.valor.value).replace(/\D/g, ''));
+      const n = form.elements.cuotas.value === '' ? 1 : Number(form.elements.cuotas.value);
+      $('[data-cuotas-vista]', form).textContent = val > 0 && Number.isInteger(n) && n >= 1 ? `${n} cuota${n === 1 ? '' : 's'} de ${formatoPesos(Math.ceil(val / n))}` : '';
+    };
+    form.addEventListener('input', cuotasVista);
+    cuotasVista();
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
       if (await confirmar({ titulo: 'Borrar compra', mensaje: `¿Borrar esta compra de ${formatoPesos(editada.valor)}? Dejará de contar en el saldo de la tarjeta y en tus gastos.`, aceptar: 'Borrar', peligro: true })) {
         await store.borrar('comprasTarjeta', editada.id);
@@ -254,7 +273,7 @@ export async function abrirCompraTarjeta({ tarjetaId = null, id = null } = {}) {
       if (!t) { mostrarErroresSeguro(form, { tarjetaId: 'Elige una tarjeta' }); return; }
       const compra = {
         tarjetaId: t.id, descripcion: String(v.descripcion || '').trim(), valor: v.valor, fecha: v.fecha,
-        cuotas: Number.isInteger(v.cuotas) ? v.cuotas : Number(v.cuotas), categoriaId: v.categoriaId || 'cat-otros-gasto',
+        cuotas: v.cuotas === '' || v.cuotas == null || Number.isNaN(Number(v.cuotas)) ? 1 : Number(v.cuotas), categoriaId: v.categoriaId || 'cat-otros-gasto',
         negocioId: v.negocioId || 'neg-personal', nota: String(v.nota || '').trim(),
       };
       const r = validarCompraTarjeta({ tarjeta: t, estado: estadoDe(d, t, hoyF, { sinCompra: editada?.id }), compra });
@@ -336,6 +355,8 @@ export async function abrirPagarTarjeta(tarjetaId = null, { pagoId = null } = {}
       const r = validarPagoTarjeta({ estado: { saldo: Math.min(a.e.saldo, eFecha.saldo) }, pago, hoy: hoyF });
       mostrarErrores(form, {});
       if (!r.ok) { mostrarErroresSeguro(form, r.errores); return; }
+      const anterior = editado && editado.cuentaId === v.cuentaId ? editado.valor : 0;
+      if (!(await confirmarSaldo({ cuentaId: v.cuentaId, valor: v.valor, anterior }))) { mostrarErroresSeguro(form, { cuentaId: 'Elige otra cuenta' }); return; }
       const campos = { tarjetaId: a.t.id, valor: v.valor, fecha: v.fecha, cuentaId: v.cuentaId, nota: String(v.nota || '').trim() };
       if (editado) { await store.actualizar('pagosTarjeta', editado.id, campos); toast('Pago actualizado', { tipo: 'ok' }); cerrar(editado.id); return; }
       const c = await store.crear('pagosTarjeta', campos);
@@ -357,6 +378,7 @@ export async function pagarMinimoRapido(tarjetaId) {
   if (!cuentaId || valor < 1) return abrirPagarTarjeta(tarjetaId);
   const r = validarPagoTarjeta({ estado: e, pago: { valor, fecha: hoyF, cuentaId }, hoy: hoyF });
   if (!r.ok) return abrirPagarTarjeta(tarjetaId);
+  if (!(await confirmarSaldo({ cuentaId, valor }))) return abrirPagarTarjeta(tarjetaId);
   const c = await store.crear('pagosTarjeta', { tarjetaId, valor, fecha: hoyF, cuentaId, nota: '' });
   celebrar('¡Pago de tarjeta registrado!');
   toast(`Pagaste ${formatoPesos(valor)} a ${t.nombre}`, { tipo: 'ok', duracion: 5000, accion: { texto: 'Editar', alTocar: () => abrirPagarTarjeta(tarjetaId, { pagoId: c.id }) } });

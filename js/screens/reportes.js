@@ -3,7 +3,9 @@ import * as store from '../data/store.js';
 import { html, montar, delegar, cifra } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { hoy, MESES_CORTOS, sumarMeses } from '../core/fechas.js';
-import { PERIODOS, periodo, filtrar, totales, porCategoria, porNegocio, porMes } from '../core/reportes.js';
+import { PERIODOS, periodo, filtrar, porNegocio, balance, balancePorMes } from '../core/reportes.js';
+import { flujosCaja } from '../core/capital.js';
+import { formatoPesos } from '../core/dinero.js';
 import { consejosBase } from '../core/consejos.js';
 import { barrasHorizontales, barrasPareadas, linea } from '../ui/graficas.js';
 import { ayuda } from '../ui/ayuda.js';
@@ -15,16 +17,18 @@ const escuchas = new WeakMap();
 
 const etiquetaMes = (aaaamm) => `${MESES_CORTOS[Number(aaaamm.slice(5, 7)) - 1]}${aaaamm.slice(2, 4) !== hoy().slice(2, 4) ? ` ${aaaamm.slice(2, 4)}` : ''}`;
 
-function filasCategorias(trans, categorias) {
+function filasCategorias(lista, categorias) {
   const nombre = new Map(categorias.map((c) => [c.id, c]));
-  const todas = porCategoria(trans, 'gasto').map((f) => {
+  const todas = lista.map((f) => {
     const c = nombre.get(f.categoriaId);
-    return { etiqueta: c ? c.nombre : 'Sin categoría', emoji: c ? c.emoji : '📦', valor: f.valor };
+    return { etiqueta: c ? c.nombre : 'Otros', emoji: c ? c.emoji : '📦', valor: f.valor };
   });
   if (todas.length <= 8) return todas;
   const resto = todas.slice(7).reduce((s, f) => s + f.valor, 0);
   return [...todas.slice(0, 7), { etiqueta: 'Otros', emoji: '📦', valor: resto }];
 }
+
+const lineas = (filas) => filas.filter(([, v]) => v > 0).map(([t, v]) => html`<div class="di-linea"><span class="texto-2">${t}</span><strong>${formatoPesos(v)}</strong></div>`);
 
 function alertas(datos, hoyF, activos) {
   const desde = sumarMeses(`${hoyF.slice(0, 7)}-01`, -1);
@@ -55,12 +59,16 @@ function pintarReportes(cont) {
   const todas = registro.transacciones(d, desdeMes < per.desde ? desdeMes : per.desde, per.hasta);
   const delNegocio = filtrar(todas, { desde: '0000-01-01', hasta: per.hasta, negocioId: filtro.negocioId || null });
   const enPeriodo = filtrar(delNegocio, { desde: per.desde, hasta: per.hasta });
-  const tot = totales(enPeriodo);
+  const flujosTodos = flujosCaja(d, desdeMes < per.desde ? desdeMes : per.desde, per.hasta)
+    .filter((f) => !filtro.negocioId || f.negocioId === filtro.negocioId);
+  const flujosPer = flujosTodos.filter((f) => f.fecha >= per.desde);
+  const bal = balance({ flujos: flujosPer, transacciones: enPeriodo });
+  const gP = bal.gastosPor, eP = bal.entroPor, oM = bal.otros;
   const nombreNegocio = new Map(negocios.map((n) => [n.id, n.nombre]));
 
   const filasNeg = porNegocio(filtrar(todas, { desde: per.desde, hasta: per.hasta }))
     .map((f) => ({ etiqueta: nombreNegocio.get(f.negocioId) || 'Sin negocio', valor: f.neto }));
-  const meses = porMes(delNegocio, desdeMes, per.hasta).map((m) => ({ etiqueta: etiquetaMes(m.mes), a: m.ingresos, b: m.gastos }));
+  const meses = balancePorMes({ flujos: flujosTodos, transacciones: delNegocio, desde: desdeMes, hasta: per.hasta }).map((m) => ({ etiqueta: etiquetaMes(m.mes), a: m.entro, b: m.salio }));
   const hist = (d.historial || []).filter((h) => !h.deleted).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(-12)
     .map((h) => ({ etiqueta: etiquetaMes(h.id), valor: h.patrimonio }));
   const avisos = alertas(d, hoyF, activos);
@@ -82,11 +90,28 @@ function pintarReportes(cont) {
       <section class="tarjeta di-totales" aria-label="Totales de ${per.etiqueta}">
         <div class="seccion-titulo">${per.etiqueta}</div>
         <div class="rejilla-2">
-          <div><div class="texto-2">Entró</div>${cifra(tot.ingresos, { tam: 'm' })}</div>
-          <div><div class="texto-2">Salió</div>${cifra(tot.gastos, { tam: 'm' })}</div>
+          <div><div class="texto-2">Entró ${ayuda('entro')}</div>${cifra(bal.entro, { tam: 'm' })}</div>
+          <div><div class="texto-2">Salió ${ayuda('salio')}</div>${cifra(bal.salio, { tam: 'm' })}</div>
         </div>
-        <div class="di-neto"><span class="texto-2">Te quedó</span>${cifra(tot.neto, { tam: 'l', signo: true })}</div>
+        <div class="di-neto"><span class="texto-2">Te quedó ${ayuda('te-quedo')}</span>${cifra(bal.quedo, { tam: 'l', signo: true })}</div>
       </section>
+
+      ${bal.entro > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">De dónde entró</h3>
+        ${lineas([['Ingresos', eP.ingresos], ['Cobros de préstamos y ventas a crédito', eP.cobros], ['Ventas de contado', eP.ventas], ['Servicios cobrados', eP.servicios], ['Comisiones', eP.comisiones], ['Otros', eP.otros]])}
+      </section>` : ''}
+
+      ${bal.salio > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">En qué se fue</h3>
+        ${lineas([['Gastos', gP.gastos], ['Intereses de deudas', gP.interesesDeudas], ['Intereses y cuota de manejo de tarjetas', gP.cargosTarjeta]])}
+      </section>` : ''}
+
+      ${bal.comprasTarjeta > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">Compras con tarjeta ${ayuda('compras-tarjeta')}</h3>
+        <div class="di-linea"><span class="texto-2">Total del periodo</span><strong>${formatoPesos(bal.comprasTarjeta)}</strong></div>
+        <p class="texto-3 di-nota">Todavía no salen de tus cuentas: salen cuando pagas la tarjeta.</p>
+      </section>` : ''}
+
+      ${Object.values(oM).some((v) => v > 0) ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">Otros movimientos de plata ${ayuda('otros-movimientos')}</h3>
+        ${lineas([['Prestaste', oM.prestaste], ['Abonaste a deudas', oM.abonosDeudas], ['Pagaste tarjetas', oM.pagosTarjeta], ['Compraste mercancía', oM.mercancia], ['Te prestaron', oM.teprestaron]])}
+      </section>` : ''}
 
       ${avisos.length ? html`<section class="pila pila--chica" aria-label="Alertas">
         <div class="seccion-titulo">Alertas y consejos</div>
@@ -95,16 +120,16 @@ function pintarReportes(cont) {
 
       <section class="tarjeta">
         <h3 class="tarjeta__titulo">¿En qué se va la plata? ${gastosHormiga ? ayuda('gasto-hormiga') : ''}</h3>
-        ${barrasHorizontales(filasCategorias(enPeriodo, d.categorias))}
+        ${barrasHorizontales(filasCategorias(bal.porCategoria.gasto, d.categorias))}
       </section>
 
       <section class="tarjeta">
-        <h3 class="tarjeta__titulo">Ingresos vs gastos por mes</h3>
-        ${barrasPareadas(meses, { nombres: ['Ingresos', 'Gastos'] })}
+        <h3 class="tarjeta__titulo">Entró y salió por mes</h3>
+        ${barrasPareadas(meses, { nombres: ['Entró', 'Salió'] })}
       </section>
 
       <section class="tarjeta">
-        <h3 class="tarjeta__titulo">¿Qué negocio deja más? ${ayuda('negocio')}</h3>
+        <h3 class="tarjeta__titulo">Tus negocios · ¿cuál deja más? ${ayuda('negocio')}</h3>
         ${barrasHorizontales(filasNeg)}
       </section>
 

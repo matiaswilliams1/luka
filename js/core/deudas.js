@@ -1,6 +1,6 @@
 // Mis deudas (lo que YO debo). Módulo puro: reutiliza el motor de préstamos (una deuda es un préstamo al revés).
 import { sumarDias, sumarMeses, esFechaValida, formatoRelativo } from './fechas.js';
-import { formatoPesos } from './dinero.js';
+import { formatoPesos, formatoPorcentaje } from './dinero.js';
 import { estadoPrestamo, FRECUENCIAS } from './prestamos.js';
 import { tasaReal } from './tasa.js';
 
@@ -97,8 +97,9 @@ export function estadoDeuda(d, pagosDeuda, hoy) {
 }
 
 export function tasaRealDeuda(d) {
-  if (!(d.recibido > 0)) return null;
-  return tasaReal(comoPrestamo(d));
+  if (d.recibido > 0) return tasaReal(comoPrestamo(d));
+  if (d.saldoCapital > 0) return tasaReal({ ...comoPrestamo(d), entregado: d.saldoCapital });
+  return null;
 }
 
 export function validarPagoDeuda({ deuda, pagos, pago, hoy }) {
@@ -122,9 +123,24 @@ export function pagoSugeridoDeuda(d, est) {
   return Math.max(0, Math.min(est.saldo, cuota));
 }
 
+// Lo que de verdad te prestaron: lo recibido, el saldo de hoy (deuda que ya existía) o lo que sale de la tasa.
+export function capitalDeuda(d) {
+  if (d.recibido > 0) return d.recibido;
+  if (d.saldoCapital > 0) return d.saldoCapital;
+  const total = d.totalPagar ?? (d.valorCuota * d.numCuotas);
+  if (d.tasaMensual === 0) return total > 0 ? total : null;
+  if (d.tasaMensual > 0 && d.valorCuota > 0 && d.numCuotas >= 1) {
+    const i = d.tasaMensual / 100;
+    return Math.round(d.valorCuota * (1 - Math.pow(1 + i, -d.numCuotas)) / i);
+  }
+  return null;
+}
+
 export function interesDePago(d, valor) {
-  if (!(d.recibido > 0) || !(d.totalPagar > 0)) return 0;
-  return Math.round((valor * (d.totalPagar - d.recibido)) / d.totalPagar);
+  const total = d.totalPagar ?? (d.valorCuota * d.numCuotas);
+  const capital = capitalDeuda(d);
+  if (capital == null || !(total > 0)) return 0;
+  return Math.max(0, Math.round((valor * (total - capital)) / total));
 }
 
 // ---------- estrategias: avalancha y bola de nieve ----------
@@ -134,14 +150,37 @@ export const RAZONES = {
 };
 
 export function ordenPago(lista, estrategia) {
-  const tasa = (x) => (x.tasaMensual == null ? -Infinity : x.tasaMensual);
+  const tasa = (x) => (x.tasaMensual == null ? -1 : x.tasaMensual === 0 ? -2 : x.tasaMensual);
   const porTasa = (a, b) => tasa(b) - tasa(a) || a.saldo - b.saldo;
   const porSaldo = (a, b) => a.saldo - b.saldo || tasa(b) - tasa(a);
-  const key = estrategia === 'bola-de-nieve' ? 'bola-de-nieve' : 'avalancha';
+  const nieve = estrategia === 'bola-de-nieve';
+  const razon = (x, puesto) => {
+    if (nieve) return puesto === 1 ? `Es la más pequeña (${formatoPesos(x.saldo)}): la terminas rápido y te motivas` : `Sigue con esta: debes ${formatoPesos(x.saldo)}`;
+    const t = x.tasaMensual;
+    if (t == null) return 'No registraste su tasa: escríbela para ordenarla bien';
+    if (t === 0) return 'No te cobra intereses: déjala para el final';
+    return puesto === 1 ? `Tiene la tasa más alta (${formatoPorcentaje(t, 1)} al mes): cada mes te cobra más` : `Tasa de ${formatoPorcentaje(t, 1)} al mes: sigue cuando termines la anterior`;
+  };
   return (lista || [])
     .filter((x) => x.saldo > 0)
-    .sort(key === 'avalancha' ? porTasa : porSaldo)
-    .map((x, i) => ({ ...x, puesto: i + 1, razon: RAZONES[key] }));
+    .sort(nieve ? porSaldo : porTasa)
+    .map((x, i) => ({ ...x, puesto: i + 1, razon: razon(x, i + 1) }));
+}
+
+// E24: un gasto fijo vivo con valor y día (o nombre) parecidos a la cuota de la deuda: se contaría dos veces.
+const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const palabras = (t) => norm(t).split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+export function gastoFijoParecido(deuda, recurrentes) {
+  const cuota = deuda.valorCuota;
+  if (!(cuota > 0)) return null;
+  const diaD = deuda.fechaPrimeraCuota ? Number(deuda.fechaPrimeraCuota.slice(8, 10)) : null;
+  const pa = palabras(deuda.acreedor);
+  return vivos(recurrentes).find((r) => {
+    if (r.activo === false || r.tipo !== 'gasto' || Math.abs(r.valor - cuota) > cuota * 0.1) return false;
+    const diaR = r.proximaFecha ? Number(r.proximaFecha.slice(8, 10)) : null;
+    const dia = diaD != null && diaR != null && Math.abs(diaD - diaR) <= 3;
+    return dia || palabras(r.nombre).some((w) => pa.includes(w));
+  }) || null;
 }
 
 // ---------- fechas (hoy, próximos, agenda, Google Calendar) ----------
@@ -206,19 +245,15 @@ export function aportePatrimonio(datos, hoy) {
   return { tienes: [], debes: [{ id: 'deudas', emoji: '🧾', texto: 'Mis deudas', valor, ayuda: 'deuda-saldo', ruta: 'deudas' }] };
 }
 
-// Con plata recibida solo el interés de cada pago es gasto; sin plata recibida, el pago completo.
+// Solo el interés de cada pago es gasto; el capital no (va en «otros movimientos» del reporte).
 export function transaccionesDeudas(datos, desde, hasta) {
   const out = [];
   for (const p of vivos(datos.pagosDeuda)) {
     if (p.fecha < desde || p.fecha > hasta) continue;
     const d = vivos(datos.deudas).find((x) => x.id === p.deudaId);
     if (!d) continue;
-    if (d.recibido > 0) {
-      const interes = interesDePago(d, p.valor);
-      if (interes > 0) out.push({ fecha: p.fecha, tipo: 'gasto', valor: interes, categoriaId: 'cat-intereses-pagados', negocioId: d.negocioId || 'neg-personal', origen: 'pagosDeuda', ref: { col: 'pagosDeuda', id: p.id }, texto: `Intereses · ${d.acreedor}` });
-    } else if (p.valor > 0) {
-      out.push({ fecha: p.fecha, tipo: 'gasto', valor: p.valor, categoriaId: d.categoriaId || 'cat-otros-gasto', negocioId: d.negocioId || 'neg-personal', origen: 'pagosDeuda', ref: { col: 'pagosDeuda', id: p.id }, texto: `Pago · ${d.acreedor}` });
-    }
+    const interes = interesDePago(d, p.valor);
+    if (interes > 0) out.push({ fecha: p.fecha, tipo: 'gasto', valor: interes, categoriaId: 'cat-intereses-pagados', negocioId: d.negocioId || 'neg-personal', origen: 'pagosDeuda', ref: { col: 'pagosDeuda', id: p.id }, texto: `Intereses · ${d.acreedor}` });
   }
   return out;
 }

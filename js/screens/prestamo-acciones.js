@@ -11,6 +11,14 @@ import {
 } from '../core/prestamos.js';
 import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 
+/** Si ese día el préstamo dice «No pagó», pregunta si se cambia por el pago. Devuelve la marca a borrar, null si no hay, o false si cancelan. */
+async function marcaNoPago(pagos, fecha) {
+  const marca = pagos.find((x) => x.tipo === 'nopago' && x.fecha === fecha);
+  if (!marca) return null;
+  const ok = await confirmar({ titulo: 'Ese día dice «No pagó»', mensaje: '¿Lo cambiamos por este pago?', aceptar: 'Sí, cambiar', cancelar: 'Cancelar' });
+  return ok ? marca : false;
+}
+
 function contexto(prestamoId) {
   const d = store.datos();
   const p = store.obtener('prestamos', prestamoId);
@@ -37,7 +45,10 @@ export async function pagoRapido(prestamoId) {
   const pago = { prestamoId, valor, fecha: hoyF, cuentaId };
   const v = validarPago({ prestamo: p, pagos, pago, hoy: hoyF });
   if (!v.ok) { toast(Object.values(v.errores)[0] || 'No se pudo registrar el pago', { tipo: 'error' }); return null; }
+  const marca = await marcaNoPago(pagos, hoyF);
+  if (marca === false) return null;
   try {
+    if (marca) await store.borrar('pagos', marca.id);
     const creado = await store.crear('pagos', crearPago(pago));
     celebrar('¡Pago registrado!');
     toast(`Pago de ${formatoPesos(valor)} registrado`, { tipo: 'ok', duracion: 5000, accion: { texto: 'Editar', alTocar: () => abrirPagar(prestamoId, { pagoId: creado.id }) } });
@@ -133,6 +144,9 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
       const r = validarPago({ prestamo: p, pagos: otros(), pago, hoy: hoyF });
       if (!r.ok) { mostrarErroresSeguro(form, r.errores); return; }
       mostrarErrores(form, {});
+      const marca = await marcaNoPago(otros(), v.fecha);
+      if (marca === false) return;
+      if (marca) await store.borrar('pagos', marca.id);
       if (editado) {
         await store.actualizar('pagos', pagoId, { valor: v.valor, fecha: v.fecha, cuentaId: v.cuentaId, nota: v.nota });
         toast('Pago actualizado', { tipo: 'ok' });

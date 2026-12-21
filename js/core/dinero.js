@@ -37,6 +37,8 @@ export function leerPesos(texto) {
   const suf = m[3];
   let valor;
   if (!suf) {
+    // Sin sufijo solo se aceptan dígitos o grupos de miles: '12,50' o '1.2.3' no son pesos válidos.
+    if (!/^\d+$/.test(m[2]) && !/^\d{1,3}([.,\s]\d{3})+$/.test(m[2])) return null;
     valor = Number(m[2].replace(/[.,\s]/g, ''));
   } else {
     // Con sufijo: un solo separador es decimal ('1,5'); '1.234,5' → los puntos son miles.
@@ -46,4 +48,15 @@ export function leerPesos(texto) {
     valor = Number(num) * (suf === 'k' || suf === 'mil' ? 1e3 : 1e6);
   }
   return Number.isFinite(valor) ? signo * Math.round(valor) : null;
+}
+
+// Como leerPesos, pero explica por qué no se pudo leer. { valor, aviso }
+export function revisarPesos(texto) {
+  const t = String(texto ?? '').trim();
+  if (!t) return { valor: null, aviso: null };
+  const valor = leerPesos(t);
+  if (valor !== null) return { valor, aviso: null };
+  if (/^-?\$?\s*(\d+|\d{1,3}([.,]\d{3})+)[.,]\d{1,2}$/.test(t)) return { valor: null, aviso: 'Luka$ no usa centavos. Escribe el valor en pesos, por ejemplo 12.500' };
+  if (/[a-z]/i.test(t.replace(/\s*(k|mil|millones|millón|millon|m)$/i, ''))) return { valor: null, aviso: 'Escribe solo números, por ejemplo 50.000' };
+  return { valor: null, aviso: 'Revisa el valor: los puntos van cada tres cifras, por ejemplo 1.060.000' };
 }

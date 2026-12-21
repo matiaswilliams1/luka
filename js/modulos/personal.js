@@ -8,6 +8,7 @@ import { fechasRecurrentes, marcarHecho, omitir } from '../core/recurrentes.js';
 import { transaccionesMovimientos } from '../core/capital.js';
 import { abrirMovimiento } from '../screens/registrar.js';
 import { abrirFormRecurrente } from '../screens/recurrentes.js';
+import { confirmarSaldo } from '../ui/saldo.js';
 
 // La cuenta del recurrente si aún existe; si no, efectivo o la primera cuenta activa.
 function cuentaPara(rec) {
@@ -19,21 +20,37 @@ function cuentaPara(rec) {
 async function marcar(rec) {
   const cuentaId = cuentaPara(rec);
   if (!cuentaId) { toast('Primero crea una cuenta para registrarlo', { tipo: 'error' }); return; }
+  const gasto = rec.tipo === 'gasto';
+  if (gasto && !(await confirmarSaldo({ cuentaId, valor: rec.valor }))) {
+    toast('Cambia la cuenta de este gasto fijo y vuelve a marcarlo', { accion: { texto: 'Editar', alTocar: () => abrirFormRecurrente({ id: rec.id }) } });
+    return;
+  }
+  const previa = rec.proximaFecha; // el objeto se muta al actualizar: guardar antes
   const { movimiento, cambios } = marcarHecho(rec, { fecha: hoy(), cuentaId });
   const m = await store.crear('movimientos', movimiento);
   await store.actualizar('recurrentes', rec.id, cambios);
-  const gasto = rec.tipo === 'gasto';
   toast(`${gasto ? 'Pagado' : 'Recibido'}: ${rec.nombre} ${formatoPesos(movimiento.valor)}`, {
     tipo: 'ok', duracion: 6000,
     accion: { texto: 'Deshacer', alTocar: async () => {
       try {
         await store.borrar('movimientos', m.id);
-        await store.actualizar('recurrentes', rec.id, { proximaFecha: rec.proximaFecha });
+        await store.actualizar('recurrentes', rec.id, { proximaFecha: previa });
         toast('Listo, se deshizo');
       } catch (e) { console.error('Deshacer recurrente:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
     } },
   });
-  toast('¿Cambió el valor o la cuenta?', { duracion: 6000, accion: { texto: 'Editar', alTocar: () => abrirMovimiento({ id: m.id }) } });
+}
+
+// Deshacer desde Hoy: borra el pago y devuelve la fecha de la serie a la de esa ocurrencia.
+async function deshacer(rec, movId) {
+  const m = store.obtener('movimientos', movId);
+  if (!m) return;
+  await store.borrar('movimientos', m.id);
+  const hayPosterior = store.datos().movimientos.some((o) => !o.deleted && o.id !== m.id && o.recurrenteId === rec.id && o.recurrenteFecha > m.recurrenteFecha);
+  if (m.recurrenteFecha && rec.proximaFecha > m.recurrenteFecha && !hayPosterior) {
+    await store.actualizar('recurrentes', rec.id, { proximaFecha: m.recurrenteFecha });
+    toast('Listo, se deshizo');
+  } else toast('Listo, se borró el pago. Revisa la fecha del gasto fijo');
 }
 
 registrarModulo({
@@ -53,6 +70,12 @@ registrarModulo({
   async ejecutar(clave, item) {
     const rec = store.obtener('recurrentes', item.extra?.recId);
     if (!rec) return;
+    if (clave === 'deshacer') { await deshacer(rec, item.extra?.movId); return; }
+    if (clave === 'editar') {
+      const m = store.obtener('movimientos', item.extra?.movId);
+      if (m) abrirMovimiento({ tipo: m.tipo, id: m.id });
+      return;
+    }
     if (clave === 'omitir') { await store.actualizar('recurrentes', rec.id, omitir(rec)); toast('Listo, omitido por esta vez'); }
     else if (clave === 'hecho') await marcar(rec);
   },

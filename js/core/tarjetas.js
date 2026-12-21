@@ -235,7 +235,7 @@ export function transaccionesTarjetas(datos, desde, hasta) {
   const out = [];
   for (const t of vivos(datos.tarjetas)) {
     for (const c of vivos(datos.comprasTarjeta)) {
-      if (c.tarjetaId !== t.id || c.fecha < desde || c.fecha > hasta) continue;
+      if (c.tarjetaId !== t.id || c.saldoInicial || c.fecha < desde || c.fecha > hasta) continue;
       out.push({ fecha: c.fecha, tipo: 'gasto', valor: c.valor, categoriaId: c.categoriaId || 'cat-otros-gasto', negocioId: c.negocioId || 'neg-personal', origen: 'comprasTarjeta', ref: { col: 'comprasTarjeta', id: c.id }, texto: c.descripcion || `Compra con ${t.nombre}` });
     }
     const est = estadoDe(datos, t, hasta);

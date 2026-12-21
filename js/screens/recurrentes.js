@@ -52,7 +52,10 @@ async function abrir(editado, tipoIni) {
     const llenar = (tipo) => {
       const previa = sel.value || editado?.categoriaId;
       sel.replaceChildren(...d.categorias.filter((c) => c.tipo === tipo).map((c) => new Option(`${c.emoji} ${c.nombre}`, c.id)));
+      // Sin categoría elegida: «Otros» (no la primera de la lista).
+      const otros = tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso';
       if ([...sel.options].some((o) => o.value === previa)) sel.value = previa;
+      else if ([...sel.options].some((o) => o.value === otros)) sel.value = otros;
     };
     const verCadaDias = () => { $('[name="cadaDias"]', form).closest('.campo').hidden = form.elements.frecuencia.value !== 'cada-n'; };
     llenar(tipoIni); verCadaDias();
@@ -90,7 +93,7 @@ async function abrir(editado, tipoIni) {
         return;
       }
       const r = editado ? await store.actualizar('recurrentes', editado.id, campos) : await store.crear('recurrentes', campos);
-      toast(editado ? 'Cambios guardados' : 'Listo: aparecerá en Hoy cuando llegue su fecha', { tipo: 'ok' });
+      toast(editado ? 'Cambios guardados' : (r.proximaFecha <= hoy() ? 'Listo: ya está en Hoy' : 'Listo: aparecerá en Hoy cuando llegue su fecha'), { tipo: 'ok' });
       cerrar(r.id);
     });
   });
