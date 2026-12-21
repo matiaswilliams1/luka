@@ -353,7 +353,7 @@ export function proximoPagoTarjetas(datos, hoy) {
     if (!m.fechaLimite || !(m.valor > 0 || m.cubierto)) continue;
     const x = est.extractos.find((y) => y.fechaCorte === m.fechaCorte);
     const total = x ? (m.estimado ? x.pagoTotal : x.pagoTotal - x.pagado) : m.valor;
-    out.push({ tarjetaId: t.id, nombre: t.nombre, fecha: m.fechaLimite, minimo: m.cubierto ? 0 : m.valor, total, estimado: m.estimado, cubierto: !!m.cubierto, ...(m.cubierto ? { pagado: m.pagado } : {}) });
+    out.push({ tarjetaId: t.id, nombre: t.nombre, fecha: m.fechaLimite, minimo: m.cubierto ? 0 : m.valor, total, pagaTotal: vivos(datos.comprasTarjeta).some((c) => c.tarjetaId === t.id && c.saldoInicial && c.formaPago === 'total'), estimado: m.estimado, cubierto: !!m.cubierto, ...(m.cubierto ? { pagado: m.pagado } : {}) });
   }
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.nombre.localeCompare(b.nombre, 'es'));
 }
@@ -361,6 +361,7 @@ export function proximoPagoTarjetas(datos, hoy) {
 // «Visa · paga antes del 10 ene · mínimo $350.667» o «Visa · Ya pagaste el mínimo del 20 ene».
 export function textoProximoPago(t) {
   if (t.cubierto) return `${t.nombre} · Ya pagaste el mínimo del ${formatoCorto(t.fecha)}`;
+  if (t.pagaTotal && t.total > 0) return `${t.nombre} · paga antes del ${formatoCorto(t.fecha)} · paga el total ${formatoPesos(t.total)}${t.estimado ? ' (aprox.)' : ''}`;
   return `${t.nombre} · paga antes del ${formatoCorto(t.fecha)} · mínimo ${formatoPesos(t.minimo)}${t.estimado ? ' (aprox.)' : ''}`;
 }
 
@@ -405,7 +406,7 @@ export function alertasTarjetas(datos, hoy) {
       }
     }
     if (est.costoSoloMinimo > 0) {
-      out.push({ id: `tarjeta-minimo-${t.id}`, tono: 'info', emoji: '🧮', texto: `Si pagas más que el mínimo de ${t.nombre}, te ahorras parte de los ${formatoPesos(est.costoSoloMinimo)} de intereses`, ruta: `tarjeta?id=${t.id}`, prioridad: 2 });
+      out.push({ id: `tarjeta-minimo-${t.id}`, tono: 'info', emoji: '🧮', texto: `Pagando solo el mínimo de ${t.nombre}, los intereses llegan a ${formatoPesos(est.costoSoloMinimo)}`, ruta: `tarjeta?id=${t.id}`, prioridad: 2 });
     }
   }
   return out;

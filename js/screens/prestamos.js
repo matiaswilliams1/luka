@@ -20,7 +20,7 @@ const ESTADOS = {
   'en-mora': ['En mora', 'peligro'],
   pagado: ['Pagado', 'ok'],
   renovado: ['Renovado', 'neutro'],
-  perdida: ['Pérdida', 'peligro'],
+  perdida: ['Ya no paga', 'alerta'],
 };
 const NOMBRE_FRECUENCIA = { diaria: 'Diario', semanal: 'Semanal', quincenal: 'Quincenal', mensual: 'Mensual' };
 const NOMBRE_FRECUENCIA_PLURAL = { diaria: 'Diarios', semanal: 'Semanales', quincenal: 'Quincenales', mensual: 'Mensuales' };
@@ -49,7 +49,7 @@ const FILTROS_ESTADO = [
   ['atrasados', 'Atrasados', (x) => x.p.estado === 'activo' && !x.est.cerrado && (x.est.estado === 'atrasado' || x.est.estado === 'en-mora')],
   ['completar', 'Faltan datos', (x) => x.p.estado === 'activo' && !x.est.cerrado && x.p.porCompletar],
   ['cerrados', 'Cerrados', (x) => x.est.cerrado && x.p.estado !== 'perdida'],
-  ['perdidas', 'Pérdidas', (x) => x.p.estado === 'perdida'],
+  ['perdidas', 'Ya no pagan', (x) => x.p.estado === 'perdida'],
 ];
 
 function renderLista(cont) {
@@ -147,7 +147,7 @@ function renderDetalle(cont, { id } = {}) {
   const esVenta = p.origen === 'venta' || !!p.fiado;
   const gananciaTexto = est.ganancia == null
     ? 'Sin dato'
-    : esVenta && est.ganancia <= 0 ? 'Sin recargo' : `${formatoPesos(est.ganancia)}${calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver }) != null ? ' (' + String(calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver })).replace('.', ',') + ' %)' : ''}`;
+    : est.ganancia <= 0 ? (esVenta ? 'Sin recargo' : 'Sin intereses') : `${formatoPesos(est.ganancia)}${calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver }) != null ? ' (' + String(calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver })).replace('.', ',') + ' %)' : ''}`;
 
   pintar(cont, html`
     <div class="pila pila--grande">
@@ -163,7 +163,7 @@ function renderDetalle(cont, { id } = {}) {
         <div class="texto-2">
           ${esAbierta(p) ? lineaCuentaAbierta(p) : html`${NOMBRE_FRECUENCIA[p.frecuencia]} · ${est.cuotasPagadas} de ${est.cuotas.length} cuota${est.cuotas.length === 1 ? '' : 's'} pagada${est.cuotas.length === 1 ? '' : 's'}`}
           ${est.moraCausada > 0 ? html` · Mora causada ${formatoPesos(est.moraCausada)}` : ''}
-          ${est.descontado > 0 ? html` · Descuento ${formatoPesos(est.descontado)}` : ''}
+          ${est.descontado > 0 ? html` · Perdonado ${formatoPesos(est.descontado)}` : ''}
         </div>
       </div>
 
@@ -185,26 +185,26 @@ function renderDetalle(cont, { id } = {}) {
         ${dato(esVenta ? 'Precio de contado' : 'Entregado', p.porCompletar && !p.entregado ? 'Sin dato' : formatoPesos(p.entregado || 0))}
         ${dato(esVenta ? 'Total que pagará' : 'Total a devolver', formatoPesos(p.totalDevolver))}
         ${tv.corto
-          ? dato(esVenta ? 'Recargo' : 'Ganas', tv.ganancia === null ? 'Sin dato' : tv.ganancia <= 0 ? 'Sin recargo' : (tv.plazoDias === null || abierta ? formatoPesos(tv.ganancia) : `${formatoPesos(tv.ganancia)} en ${tv.plazoDias} ${tv.plazoDias === 1 ? 'día' : 'días'}`))
+          ? dato(esVenta ? 'Recargo' : 'Ganas', tv.ganancia === null ? 'Sin dato' : tv.ganancia <= 0 ? (esVenta ? 'Sin recargo' : 'Sin intereses') : (tv.plazoDias === null || abierta ? formatoPesos(tv.ganancia) : `${formatoPesos(tv.ganancia)} en ${tv.plazoDias} ${tv.plazoDias === 1 ? 'día' : 'días'}`))
           : dato(esVenta ? 'Recargo por vender a crédito' : 'Ganancia', gananciaTexto)}
         ${abierta ? '' : dato('Valor de la cuota', formatoPesos(p.valorCuota))}
         ${dato('Inicio', formatoFecha(p.fechaInicio))}
         ${abierta ? '' : dato('Cierre estimado', est.fechaCierre ? formatoFecha(est.fechaCierre) : '—')}
-        ${!tv.corto ? dato('Tasa real mensual', tv.mensualTexto || 'No disponible') : ''}
+        ${!tv.corto && est.ganancia > 0 ? dato('Tasa real mensual', tv.mensualTexto || 'No disponible') : ''}
         ${p.arrastre > 0 ? dato('Saldo traído', formatoPesos(p.arrastre)) : ''}
         ${est.vencido > 0 ? dato('Vencido', formatoPesos(est.vencido)) : ''}
       </div>
 
-      ${!tv.corto ? html`<details class="n-detalles"><summary>Más detalles</summary><div class="p-resumen">${dato('Tasa efectiva anual', tv.anualTexto || 'No disponible')}</div></details>` : ''}
+      ${!tv.corto && est.ganancia > 0 ? html`<details class="n-detalles"><summary>Más detalles</summary><div class="p-resumen">${dato('Tasa efectiva anual', tv.anualTexto || 'No disponible')}</div></details>` : ''}
 
-      ${p.estado === 'perdida' ? html`<div class="banner banner--alerta">Marcado como pérdida el ${formatoFecha(p.fechaEstado)}${p.motivoPerdida ? html`. Motivo: ${p.motivoPerdida}` : ''}.</div>` : ''}
+      ${p.estado === 'perdida' ? html`<div class="banner banner--info">Anotado como «ya no me va a pagar» el ${formatoFecha(p.fechaEstado)}${p.motivoPerdida ? html`. Motivo: ${p.motivoPerdida}` : ''}.</div>` : ''}
       ${nuevo ? html`<div class="banner banner--info">Renovado el ${formatoFecha(p.fechaEstado)}. <a href="#/prestamo?id=${nuevo.id}">Ver el préstamo nuevo</a></div>` : ''}
       ${viejo ? html`<div class="banner banner--info">Viene de una renovación. <a href="#/prestamo?id=${viejo.id}">Ver el préstamo anterior</a></div>` : ''}
 
       <div class="pila pila--chica">
         <div class="seccion-titulo">Historial</div>
         ${historial.length ? html`<div class="lista">${historial.map((x) => fila({
-          titulo: x.tipo === 'pago' ? 'Pago' : x.tipo === 'nopago' ? 'No pagó' : 'Descuento',
+          titulo: x.tipo === 'pago' ? 'Pago' : x.tipo === 'nopago' ? 'No pagó' : 'Perdonado',
           subtitulo: [formatoFecha(x.fecha), x.cuentaId ? cuentas.get(x.cuentaId) : '', x.motivo, x.nota].filter(Boolean).join(' · '),
           derecha: x.tipo === 'nopago' ? '' : cifra(x.valor, { tam: 's' }),
           attrs: { 'data-accion': 'hist', 'data-pid': x.id, 'data-tipo': x.tipo },
@@ -226,9 +226,9 @@ function renderDetalle(cont, { id } = {}) {
 
       <div class="hilera hilera--envolver">
         ${boton('Editar', { variante: 'secundario', icono: 'editar', chico: true, attrs: { 'data-accion': 'editar' } })}
-        ${!cerrado && !esVenta ? boton('Renovar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'renovar' } }) : ''}
-        ${!cerrado ? boton('Descuento', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'descuento' } }) : ''}
-        ${!cerrado ? boton('Marcar como pérdida', { variante: 'peligro', chico: true, attrs: { 'data-accion': 'perdida' } }) : ''}
+        ${!cerrado && !esVenta ? boton('Prestarle de nuevo', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'renovar' } }) : ''}
+        ${!cerrado ? boton('Perdonar una parte', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'descuento' } }) : ''}
+        ${!cerrado ? boton('Ya no me va a pagar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'perdida' } }) : ''}
         ${boton('Borrar', { variante: 'texto', chico: true, icono: 'borrar', attrs: { 'data-accion': 'borrar' } })}
       </div>
     </div>`, {
@@ -250,7 +250,7 @@ function renderDetalle(cont, { id } = {}) {
       const mensajeBorrar = () => {
         const n = pagos.filter((x) => x.tipo === 'pago').length;
         const cobrado = n ? ' El dinero cobrado sale de las cuentas donde entró.' : '';
-        const pagosTxt = n ? ` y sus ${n} pago${n === 1 ? '' : 's'}` : '';
+        const pagosTxt = n ? (n === 1 ? ' y su pago' : ` y sus ${n} pagos`) : '';
         if (esVenta) { const u = movsVenta.reduce((t, m) => t + (m.unidades || 0), 0); const vuelven = u ? ` Las ${u} unidades vuelven al inventario.` : ''; return n ? `Se borran ${p.fiado ? 'el fiado' : 'la venta a crédito'}${pagosTxt}.${vuelven}${cobrado} ¿Continuar?` : `¿Borrar ${p.fiado ? 'este fiado' : 'esta venta a crédito'}? No se puede deshacer.${vuelven}`; }
         const devuelve = p.cuentaId && p.entregado > 0 && !p.importado ? ` Los ${formatoPesos(p.entregado)} prestados vuelven a ${cuentas.get(p.cuentaId) || 'la cuenta'}.` : '';
         return n ? `Se borran el préstamo${pagosTxt}.${devuelve}${cobrado} ¿Continuar?` : `¿Borrar este préstamo? No se puede deshacer.${devuelve}`;

@@ -1,7 +1,7 @@
 // Luka$ — diccionario de explicaciones del botón «?» (pieza E). Módulo puro, sin imports.
 // Cada texto: español sencillo, máximo 300 caracteres.
 export const EXPLICACIONES = {
-  'patrimonio': { titulo: 'Patrimonio neto', texto: 'Es lo que realmente tienes: todo lo que posees (plata en cuentas, lo que te deben, inventario) menos todo lo que debes (deudas y tarjetas). Si sube mes a mes, vas bien.' },
+  'patrimonio': { titulo: 'Lo que tengo y lo que debo', texto: 'Es lo que realmente tienes: todo lo que posees (plata en cuentas, lo que te deben, inventario) menos todo lo que debes (deudas y tarjetas). Si sube mes a mes, vas bien.' },
   'lo-que-tienes': { titulo: 'Lo que tienes', texto: 'La suma de tus cuentas, más lo que te deben por cobrar (préstamos, ventas a crédito, servicios, comisiones) y tu inventario valorado a lo que te costó.' },
   'lo-que-debes': { titulo: 'Lo que debes', texto: 'La suma de lo que debes hoy: el capital que te falta pagar de tus deudas (sin los intereses que todavía no se causan) y lo que debes en tus tarjetas de crédito.' },
   'cuentas': { titulo: 'Cuentas', texto: 'Son los lugares donde está tu plata: efectivo, Nequi, Nubank, el banco. Cada vez que registras algo, dices de cuál cuenta salió o a cuál entró.' },
@@ -18,7 +18,7 @@ export const EXPLICACIONES = {
   'recurrente': { titulo: 'Gastos e ingresos fijos', texto: 'Algo que se repite: arriendo, Netflix, un honorario mensual. Luka$ te lo muestra el día que toca y, con un toque, lo registra y avanza a la siguiente fecha.' },
   'deuda-saldo': { titulo: 'Lo que debes hoy', texto: 'Es el capital que te falta pagar hoy. No suma los intereses de las cuotas que aún no llegan; esos se ven en «Si pagas todas las cuotas que faltan». Baja cuando pagas cuotas o haces abonos.' },
   'interes-deuda': { titulo: 'Interés de la deuda', texto: 'Es lo que le pagas de más al banco o a la persona por prestarte la plata. Entre más tiempo tardes en pagar, más intereses pagas en total.' },
-  'avalancha': { titulo: 'Método avalancha', texto: 'Pagas primero la deuda con la tasa de interés más alta y las demás en el mínimo. Es la que más plata te ahorra en intereses a largo plazo.' },
+  'avalancha': { titulo: 'Pagar primero la que más intereses cobra', texto: 'Pagas primero la deuda con la tasa de interés más alta y las demás en el mínimo. Es la que más plata te ahorra en intereses a largo plazo.' },
   'bola-de-nieve': { titulo: 'Método bola de nieve', texto: 'Pagas primero la deuda más pequeña. Al saldarla ganas ánimo y liberas plata para la siguiente. Cuesta un poco más en intereses, pero motiva mucho.' },
   'cupo-disponible': { titulo: 'Cupo disponible', texto: 'Es lo que todavía puedes gastar con la tarjeta: el cupo total menos lo que ya debes. Cuando pagas la tarjeta, el cupo se libera.' },
   'fecha-corte': { titulo: 'Fecha de corte', texto: 'Es el día en que el banco cierra la cuenta del mes. Lo que compras hasta ese día va en el extracto actual; lo que compras después, en el siguiente.' },
@@ -31,7 +31,7 @@ export const EXPLICACIONES = {
   'costo-minimo': { titulo: 'Costo de pagar solo el mínimo', texto: 'Si pagas solo el mínimo, el resto de la deuda sigue generando intereses cada mes. Este valor es lo que te costaría de más en intereses por no pagar el total.' },
   'meta-ahorro': { titulo: 'Meta de ahorro', texto: 'Un objetivo con valor y, si quieres, fecha. Luka$ te dice cuánto ahorrar por semana o por mes para llegar. Lo importante es la constancia, no el monto.' },
   'racha': { titulo: 'Racha', texto: 'Son los días seguidos en que registras algo. Si un día no registras, la racha vuelve a empezar. Llevar la cuenta a diario es el mejor hábito financiero.' },
-  'xp': { titulo: 'Puntos (XP)', texto: 'Ganas puntos cada vez que registras movimientos, cobras o cumples metas. Los puntos suben tu nivel. No valen plata: son un premio por tu constancia.' },
+  'xp': { titulo: 'Puntos', texto: 'Ganas puntos cada vez que registras movimientos, cobras o cumples metas. Los puntos suben tu nivel. No valen plata: son un premio por tu constancia.' },
   'nivel': { titulo: 'Nivel', texto: 'Tu nivel sube al juntar puntos. Cada nivel tiene un nombre divertido. Es solo un juego para animarte a mantener tus cuentas al día.' },
   'resumen-semanal': { titulo: 'Resumen semanal', texto: 'Una foto de tu semana: cuánto entró, cuánto salió, qué ganaste en tus negocios y en qué gastaste más, comparado con la semana anterior.' },
   'gasto-hormiga': { titulo: 'Gasto hormiga', texto: 'Son compras pequeñas y frecuentes (un tinto, un domicilio, una gaseosa) que parecen poco, pero sumadas al mes pueden ser una cifra grande.' },
@@ -45,7 +45,7 @@ export const EXPLICACIONES = {
   'ganado-negocios': { titulo: 'Lo ganado en tus negocios', texto: 'Lo que ganaron tus negocios en el periodo: ventas y servicios menos sus gastos, aunque todavía no te hayan pagado. Lo que de verdad llegó a tus cuentas está en «Entró».' },
   'otros-movimientos': { titulo: 'Otros movimientos de plata', texto: 'Plata que se movió sin ser gasto ni ingreso: lo que prestaste, lo que abonaste a deudas, lo que pagaste de tarjetas, la mercancía que compraste para vender y lo que te prestaron.' },
   'cuentas-cambio': { titulo: 'Tus cuentas subieron o bajaron', texto: 'Cuánto subió o bajó la plata de todas tus cuentas, sumando todo lo que entró y todo lo que salió: gastos, mercancía, plata prestada y pagos de deudas y tarjetas.' },
-  'capital-total': { titulo: 'Capital total', texto: 'La plata de tus cuentas más lo que te deben de préstamos, con sus intereses. No incluye mercancía.' },
+  'capital-total': { titulo: 'Mi plata en total', texto: 'La plata de tus cuentas más lo que te deben de préstamos. Incluye los intereses que todavía no has cobrado, así que una parte es plata que aún no tienes en la mano. No incluye mercancía.' },
   'libre-semana': { titulo: 'Libre después de los pagos', texto: 'La plata de tus cuentas menos los pagos que vencen de hoy a 7 días. No cuenta lo que te van a pagar a ti.' },
   'limpio-hoy': { titulo: 'Hoy te quedó limpio', texto: 'Lo que entró hoy menos lo que gastaste hoy. Lo que apartas para la cuota se muestra aparte.' },
   'intereses-dias': { titulo: 'Intereses de los días', texto: 'Los intereses corren cada día: por eso lo que debes hoy es un poco más que ayer.' },

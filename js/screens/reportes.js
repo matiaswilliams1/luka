@@ -55,6 +55,15 @@ export function tarjetaConsejo(c, { clase = '' } = {}) {
 
 const SALIDAS = [['gastos', 'En gastos'], ['mercancia', 'Compras de mercancía'], ['prestaste', 'Préstamos que entregaste'], ['tarjetas', 'Pagos de tarjeta'], ['deudas', 'Pagos de deudas'], ['otros', 'Otros']];
 
+// Si las cuentas bajaron y parte fue plata prestada (sigue siendo tuya), no se pinta en rojo y se explica de qué se compone.
+const prestoMucho = (bal) => bal.cambio < 0 && bal.salioPor.prestaste > 0;
+export function explicarBaja(bal) {
+  if (!prestoMucho(bal)) return '';
+  const presto = bal.salioPor.prestaste, resto = Math.max(0, -bal.cambio - presto);
+  const texto = resto > 0 ? `Prestaste ${formatoPesos(presto)} y gastaste ${formatoPesos(resto)}.` : `Prestaste ${formatoPesos(presto)}.`;
+  return html`<p class="texto-3 di-nota">${texto} Lo prestado sigue siendo tuyo: te lo deben.</p>`;
+}
+
 // «Tu plata este mes»: Entró, Salió con sus líneas y cuánto cambiaron tus cuentas. También la usa el Resumen semanal.
 export function bloquePlata(bal, { desdeEntro = [] } = {}) {
   const sP = bal.salioPor;
@@ -64,7 +73,8 @@ export function bloquePlata(bal, { desdeEntro = [] } = {}) {
       ${desdeEntro.some(([, v]) => v > 0) ? html`<details class="di-plegable" open><summary>De dónde entró</summary>${lineas(desdeEntro)}</details>` : ''}
       <div class="di-linea di-linea--grande"><span>Salió ${ayuda('salio')}</span><strong>${formatoPesos(bal.salioTodo)}</strong></div>
       <div class="di-sublineas">${lineas(SALIDAS.map(([k, t]) => [t, sP[k]]))}</div>
-      <div class="di-neto"><span class="texto-2">${bal.cambio > 0 ? 'Tus cuentas subieron' : bal.cambio < 0 ? 'Tus cuentas bajaron' : 'Tus cuentas quedaron igual'} ${ayuda('cuentas-cambio')}</span>${bal.cambio === 0 ? '' : html`<span class="di-cambio ${bal.cambio > 0 ? 'di-cambio--sube' : 'di-cambio--baja'}">${formatoPesos(Math.abs(bal.cambio))}</span>`}</div>
+      ${explicarBaja(bal)}
+      <div class="di-neto"><span class="texto-2">${bal.cambio > 0 ? 'Tus cuentas subieron' : bal.cambio < 0 ? 'Tus cuentas bajaron' : 'Tus cuentas quedaron igual'} ${ayuda('cuentas-cambio')}</span>${bal.cambio === 0 ? '' : html`<span class="di-cambio ${bal.cambio > 0 ? 'di-cambio--sube' : prestoMucho(bal) ? '' : 'di-cambio--baja'}">${formatoPesos(Math.abs(bal.cambio))}</span>`}</div>
     </div>`;
 }
 
@@ -79,7 +89,8 @@ export function bloqueGanancia(filas) {
       ${g.intereses > 0 ? html`<div class="di-linea"><span class="${soloIntereses ? '' : 'texto-2'}">${soloIntereses ? 'Intereses cobrados' : '+ Intereses cobrados'}</span><strong>${formatoPesos(g.intereses)}</strong></div>` : ''}
       ${g.costo > 0 ? html`<div class="di-linea"><span class="texto-2">− Costo de lo vendido</span><strong>${formatoPesos(g.costo)}</strong></div>` : ''}
       ${g.negocioId === 'neg-personal' ? '' : html`<div class="di-linea"><span class="texto-2">− Gastos del negocio</span><strong>${formatoPesos(g.gastos)}</strong></div>`}
-      <div class="di-linea di-linea--total ${pierde ? 'di-cambio--baja' : 'di-cambio--sube'}"><span>${pierde ? '= Perdiste' : '= Te dejó'}</span><strong>${formatoPesos(Math.abs(g.teDejo))}${g.porcentaje === null || soloIntereses ? '' : ` (${g.porcentaje} %)`}</strong></div>
+      <div class="di-linea di-linea--total ${pierde ? 'di-cambio--baja' : 'di-cambio--sube'}"><span>${pierde ? '= Perdiste' : g.sinCobrar > 0 ? '= Ganancia facturada' : '= Te dejó'}</span><strong>${formatoPesos(Math.abs(g.teDejo))}${g.porcentaje === null || soloIntereses ? '' : ` (${g.porcentaje} %)`}</strong></div>
+      ${g.sinCobrar > 0 && !pierde ? html`<div class="di-linea"><span class="texto-2">Ya cobrado de lo facturado</span><strong>${formatoPesos(Math.max(0, g.vendiste + g.intereses - g.sinCobrar))}</strong></div>` : ''}
       ${g.fiadoSinCosto > 0 ? html`<p class="texto-2 di-nota di-gris">Fiado sin detalle de producto: ${formatoPesos(g.fiadoSinCosto)} (sin costo anotado, no cuenta en la ganancia)</p>` : ''}
       ${g.sinCobrar > 0 ? html`<p class="texto-2 di-nota di-gris">De esto, facturado sin cobrar: ${formatoPesos(g.sinCobrar)}</p>` : ''}
     </section>`;
@@ -153,13 +164,15 @@ function pintarReportes(cont) {
   const secMiPatrimonio = () => {
     const p = patrimonioNeto(d, hoyF, registro.aportesPatrimonio(d, hoyF));
     const sub = (l) => l.map((x) => html`<div class="di-linea"><span class="texto-3">${x.texto}</span><span class="texto-3">${formatoPesos(x.valor)}</span></div>`);
-    return html`<section class="tarjeta pila pila--chica" aria-label="Mi patrimonio">
-      <h3 class="tarjeta__titulo">Mi patrimonio ${ayuda('patrimonio')}</h3>
+    return html`<section class="tarjeta pila pila--chica" aria-label="Lo que tengo y lo que debo">
+      <h3 class="tarjeta__titulo">Lo que tengo y lo que debo ${ayuda('patrimonio')}</h3>
       <div class="di-linea"><span>Lo que tengo</span><strong>${formatoPesos(p.tienes.total)}</strong></div>
       <div class="di-sublineas">${sub(p.tienes.lineas)}</div>
       <div class="di-linea"><span>Lo que debo</span><strong>${formatoPesos(p.debes.total)}</strong></div>
       ${p.debes.lineas.length ? html`<div class="di-sublineas">${sub(p.debes.lineas)}</div>` : ''}
-      <div class="di-linea di-linea--total"><span>${p.neto < 0 ? 'Hoy debes más de lo que tienes' : '= Te queda'}</span><strong>${formatoPesos(Math.abs(p.neto))}${p.neto < 0 ? ' más' : ''}</strong></div>
+      ${p.neto < 0
+        ? html`<p class="texto-2">Por ahora tus deudas son mayores que tu plata por ${formatoPesos(-p.neto)}. Vamos paso a paso.</p>`
+        : html`<div class="di-linea di-linea--total"><span>= Te queda</span><strong>${formatoPesos(p.neto)}</strong></div>`}
     </section>`;
   };
   const secPatrimonio = () => {
@@ -171,7 +184,7 @@ function pintarReportes(cont) {
       .map((h) => ({ etiqueta: etiquetaMes(h.id), valor: h.patrimonio }));
     if (vivo !== null) hist.push({ etiqueta: etiquetaMes(mesHoy), valor: vivo });
     return html`<section class="tarjeta">
-      <h3 class="tarjeta__titulo">Patrimonio mes a mes ${ayuda('patrimonio')}</h3>
+      <h3 class="tarjeta__titulo">Cuánto tengo mes a mes ${ayuda('patrimonio')}</h3>
       ${linea(hist)}
       <p class="texto-3 di-nota">El mes en curso es tu patrimonio de hoy; los meses pasados, la foto que se guardó ese mes.</p>
       ${(d.deudas || []).some((x) => !x.deleted && x.estado !== 'cerrada' && x.tasaMensual !== 0) ? html`<p class="texto-3 di-nota">Desde diciembre de 2026 las deudas se cuentan sin los intereses que aún no se causan; por eso este mes puede verse un salto.</p>` : ''}

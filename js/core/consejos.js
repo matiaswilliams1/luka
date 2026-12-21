@@ -35,7 +35,36 @@ export const TIPS = [
   'Si te cuesta ahorrar, programa un recordatorio el día que te pagan. Mover plata ese día ayuda mucho.',
   'Celebra tus logros pequeños: saldar una deuda o cumplir una meta es motivo para seguir.',
   'Ten siempre algo de efectivo y una cuenta digital: así no dependes de una sola forma de pago.',
+  'Anota cada abono el mismo día que te lo hacen: así siempre sabes cuánto te deben de verdad.',
+  'Deja claro desde el principio cuánto se presta, cuándo se paga y cuánto es la cuota. Lo claro no se discute.',
+  'Un recordatorio amable un día antes de la cuota evita muchos atrasos.',
+  'Si alguien no puede pagar hoy, pregunta cuándo sí puede y anótalo: una nueva fecha clara vale más que una molestia.',
+  'Presta solo a quien conoces o puedes ubicar, y nunca más de lo que podrías perder.',
 ];
+
+// Cada tip se muestra solo a quien le sirve: por posición en TIPS.
+const T_DEUDA = new Set([4, 5, 14, 19, 20, 23, 24, 25]); // hablan de deudas o tarjetas
+const T_TARJETA = new Set([5, 20, 25]);
+const T_NEGOCIO = new Set([10, 17, 18, 21]); // negocio, inventario, servicios, comisiones
+const T_COBRO = new Set([8, 11, 12, 31, 32, 33, 34, 35]);
+
+/** Tips que le sirven a esta persona. Sin datos, todos. */
+export function tipsParaPerfil(datos, activos) {
+  if (!datos || !activos) return TIPS.map((t, i) => i);
+  const vivo = (l) => (l || []).some((x) => !x.deleted && x.estado !== 'cerrada' && x.estado !== 'pagada');
+  const deudas = vivo(datos.deudas), tarjetas = (datos.tarjetas || []).some((x) => !x.deleted);
+  const cobra = activos.has('prestamos');
+  const negocio = ['compraventa', 'servicios', 'comisiones'].some((m) => activos.has(m));
+  const solo = cobra && !negocio && !deudas && !tarjetas; // prestamista: solo consejos de cobro
+  return TIPS.map((t, i) => i).filter((i) => {
+    if (solo) return T_COBRO.has(i);
+    if (T_COBRO.has(i) && !cobra) return false;
+    if (T_TARJETA.has(i) && !tarjetas) return false;
+    if (T_DEUDA.has(i) && !deudas && !tarjetas) return false;
+    if (T_NEGOCIO.has(i) && !negocio) return false;
+    return true;
+  });
+}
 
 const nCliente = (n) => `${n} ${n === 1 ? 'cliente atrasado' : 'clientes atrasados'}`;
 
@@ -99,7 +128,7 @@ export function consejosBase(datos, hoy, { transacciones = [], activos = new Set
   return res;
 }
 
-export function consejoDelDia(consejos, hoy) {
+export function consejoDelDia(consejos, hoy, { datos, activos } = {}) {
   const dia = diasEntre(`${hoy.slice(0, 4)}-01-01`, hoy) + 1;
   const lista = consejos || [];
   if (lista.length) {
@@ -107,6 +136,7 @@ export function consejoDelDia(consejos, hoy) {
     const top = lista.filter((c) => (c.prioridad || 1) === max);
     return top[dia % top.length];
   }
-  const i = dia % TIPS.length;
+  const ok = tipsParaPerfil(datos, activos);
+  const i = ok[dia % ok.length];
   return { id: `tip-${i}`, tono: 'info', emoji: '💡', texto: TIPS[i], ruta: null, prioridad: 1 };
 }

@@ -54,7 +54,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
     { valor: '__nuevo', texto: '+ Nuevo cliente' }];
 
   return hojaForm({
-    titulo: viejo ? 'Renovar préstamo' : existente ? (existente.porCompletar ? 'Completar préstamo' : esVenta ? 'Editar venta a crédito' : 'Editar préstamo') : 'Nuevo préstamo',
+    titulo: viejo ? 'Prestarle de nuevo' : existente ? (existente.porCompletar ? 'Completar préstamo' : esVenta ? 'Editar venta a crédito' : 'Editar préstamo') : 'Nuevo préstamo',
     ancho: 'ancho',
     contenido: html`
       <form class="pila" novalidate>
@@ -138,7 +138,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
           </div>
         </details>
         `}
-        ${boton(viejo ? 'Renovar préstamo' : existente ? 'Guardar cambios' : 'Crear préstamo', { tipo: 'submit', bloque: true })}
+        ${boton(viejo ? 'Prestarle de nuevo' : existente ? 'Guardar cambios' : 'Crear préstamo', { tipo: 'submit', bloque: true })}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
@@ -152,6 +152,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
     let cuotaManual = !!existente && existente.valorCuota !== calcularCuota({ totalDevolver: existente.totalDevolver, numCuotas: existente.numCuotas });
     let primeraManual = !!existente;
     let moraTocada = !!existente || !!viejo;
+    let frecTocada = !!existente || !!viejo;
     let autoTotal = !existente; // C20: Total = monto mientras no toquen Total ni %
     const NOM_PERIODO = { unica: 'una sola vez', semanal: 'cada semana', mensual: 'cada mes' };
 
@@ -216,12 +217,12 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         montar(caja, html`
           <div class="pila pila--chica">
             <div class="hilera hilera--entre"><span class="texto-2">Total a devolver</span><span class="negrita">${formatoPesos(c.totalDevolver)}</span></div>
-            ${base > 0 ? html`<div class="hilera hilera--entre"><span class="texto-2">Ganancia</span><span class="negrita">${formatoPesos(ganancia)}${pct != null ? ` (${fmtPct(pct)} %)` : ''}</span></div>` : ''}
+            ${base > 0 && ganancia > 0 ? html`<div class="hilera hilera--entre"><span class="texto-2">Ganancia</span><span class="negrita">${formatoPesos(ganancia)}${pct != null ? ` (${fmtPct(pct)} %)` : ''}</span></div>` : ''}
             <div class="hilera hilera--entre"><span class="texto-2">Cuotas</span><span class="negrita">${c.numCuotas} de ${formatoPesos(c.valorCuota)}${ultima !== c.valorCuota ? ` (la última, ${formatoPesos(ultima)})` : ''}</span></div>
             <div class="hilera hilera--entre"><span class="texto-2">Cierre estimado</span><span class="negrita">${cierre ? formatoFecha(cierre) : '—'}</span></div>
             <div class="texto-2">${c.mora.porcentaje > 0 ? `Mora si se atrasa: ${fmtPct(c.mora.porcentaje)} % ${NOM_PERIODO[c.mora.periodicidad] || 'cada mes'} sobre ${c.mora.base === 'total' ? 'el total' : 'el saldo'} (puedes cambiarla en Opciones avanzadas)` : 'Sin mora si se atrasa'}</div>
             ${tv.corto && base > 0 ? html`<div class="hilera hilera--entre"><span class="texto-2">Ganas</span><span class="negrita">${tv.textoCorto.replace(/^Ganas /, '')}</span></div>`
-              : tv.mensualTexto ? html`<div class="hilera hilera--entre"><span class="texto-2">Tasa real</span><span class="negrita">${tv.mensualTexto} mensual</span></div><details class="n-detalles"><summary>Más detalles</summary><div class="hilera hilera--entre"><span class="texto-2">Tasa efectiva anual</span><span class="negrita">${tv.anualTexto}</span></div></details>` : ''}
+              : tv.mensualTexto && ganancia > 0 ? html`<div class="hilera hilera--entre"><span class="texto-2">Tasa real</span><span class="negrita">${tv.mensualTexto} mensual</span></div><details class="n-detalles"><summary>Más detalles</summary><div class="hilera hilera--entre"><span class="texto-2">Tasa efectiva anual</span><span class="negrita">${tv.anualTexto}</span></div></details>` : ''}
           </div>`);
       } catch (e) {
         montar(caja, html`<span class="texto-2">Revisa los datos para ver el resumen.</span>`);
@@ -246,6 +247,12 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         }
       } else if (origen !== 'totalDevolver' && pct != null && base > 0) {
         ponerDinero('totalDevolver', calcularTotal({ entregado: entr, arrastre, porcentaje: pct }));
+      }
+      if (origen === 'frecuencia') frecTocada = true;
+      // Sin intereses lo normal es pagar una vez al mes: «Mensual» mientras no hayan elegido otra.
+      if (!existente && !viejo && !frecTocada && total > 0 && base > 0 && total <= base) {
+        const m = form.querySelector('input[name="frecuencia"][value="mensual"]');
+        if (m && !m.checked) { m.checked = true; m.dispatchEvent(new Event('change', { bubbles: true })); frecTocada = false; }
       }
       if (origen === 'moraPorcentaje' || origen === 'cobrarRecargo') moraTocada = true;
       if (!moraTocada && total > 0 && base > 0) {

@@ -14,6 +14,7 @@ import {
   HORIZONTE_DIAS, AVISO_MINIMO_36, cuotaCompra, cuentaDePago,
 } from '../core/tarjetas.js';
 import { elegirCuenta } from '../ui/saldo.js';
+import { resumenDeudasInicio } from '../core/deudas.js';
 import { mostrarNegocio, negocioAlGuardar, perfilesDe, PERFILES_GUIA } from '../core/perfil.js';
 import { ordenarCategorias } from '../core/anotar.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
@@ -45,6 +46,8 @@ const opcionesCategorias = (d) => {
   return ordenarCategorias(d.categorias.filter((c) => c.tipo === 'gasto'), ids).map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` }));
 };
 const opcionesNegocios = (d) => d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
+
+const mesLargoDe = (m) => `${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][Number(m.slice(5, 7)) - 1]} de ${m.slice(0, 4)}`;
 
 const NOTA_ESTIMADO = 'Valores estimados. Si tu extracto dice otra cosa, toca «Ajustar al extracto».';
 
@@ -106,6 +109,7 @@ async function renderTarjeta(cont, { id }) {
   const pct = Math.min(100, Math.round((e.saldo / t.cupo) * 100));
 
   // Cuotas ya pagadas de cada compra: las de extractos cuyo mínimo (o total) ya se pagó.
+  const hayPagos = (d.pagosTarjeta || []).some((p) => !p.deleted && p.tarjetaId === t.id);
   const pagadas = new Map();
   for (const x of e.extractos) if (!x.proyectado && (x.estado === 'pagado-minimo' || x.estado === 'pagado-total')) for (const dt of x.detalle) pagadas.set(dt.compraId, Math.max(pagadas.get(dt.compraId) || 0, dt.cuotaN));
   const compras = comprasDe(d, t.id).sort((a, b) => b.fecha.localeCompare(a.fecha));
@@ -137,15 +141,16 @@ async function renderTarjeta(cont, { id }) {
         ${boton('Editar', { variante: 'texto', attrs: { 'data-accion': 'editar' } })}
       </div>
 
-      ${e.costoSoloMinimo > 0 ? html`<div class="banner banner--info">Si pagas más que el mínimo de ${t.nombre}, te ahorras parte de los <strong>${formatoPesos(e.costoSoloMinimo)}</strong> de intereses ${ayuda('costo-minimo')}.</div>` : ''}
+      ${e.costoSoloMinimo > 0 ? html`<div class="banner banner--info">Pagando solo el mínimo, los intereses llegan a <strong>${formatoPesos(e.costoSoloMinimo)}</strong> ${ayuda('costo-minimo')}. Pagar más los baja.</div>` : ''}
 
       <section class="pila pila--chica">
         <h2 class="seccion-titulo">Compras</h2>
         ${compras.length ? html`<div class="lista">${compras.map((c) => {
           const k = pagadas.get(c.id) || 0;
           const n = c.formaPago === 'minimo' ? 36 : c.cuotas;
-          const sub = n > 1 ? `${formatoCorto(c.fecha)} · ${textoCuotas({ valor: c.valor, n, k, tarjeta: t })}` : `${formatoCorto(c.fecha)} · a 1 cuota`;
-          return fila({ titulo: c.descripcion || 'Compra', subtitulo: sub, derecha: formatoPesos(c.valor), avatar: '🛍️', attrs: { 'data-accion': 'editar-compra', 'data-id': c.id } });
+          const aviso = k === 0 && hayPagos ? ' · tus pagos ya bajaron el saldo; las cuotas se marcan al cerrar el extracto' : '';
+          const sub = n > 1 ? `${formatoCorto(c.fecha)} · ${textoCuotas({ valor: c.valor, n, k, tarjeta: t })}${aviso}` : `${formatoCorto(c.fecha)} · a 1 cuota`;
+          return fila({ titulo: c.saldoInicial && c.descripcion === 'Saldo que ya debías' ? 'Lo que ya debías antes de Luka$' : c.descripcion || 'Compra', subtitulo: sub, derecha: formatoPesos(c.valor), avatar: '🛍️', attrs: { 'data-accion': 'editar-compra', 'data-id': c.id } });
         })}</div>` : html`<p class="texto-2">Aún no registras compras con esta tarjeta.</p>`}
       </section>
 
@@ -249,7 +254,7 @@ export function abrirFormTarjeta({ id = null } = {}) {
       }
       if (Object.keys(errores).length) { mostrarErroresSeguro(form, errores); return; }
       const g = t ? await store.actualizar('tarjetas', t.id, campos) : await store.crear('tarjetas', { ...campos, archivada: false });
-      if (!t && deuda) await store.crear('comprasTarjeta', { tarjetaId: g.id, descripcion: 'Saldo que ya debías', valor: deuda, cuotas: cuotasIni, formaPago: forma, fecha: hoy(), categoriaId: 'cat-otros-gasto', negocioId: 'neg-personal', nota: '', saldoInicial: true });
+      if (!t && deuda) await store.crear('comprasTarjeta', { tarjetaId: g.id, descripcion: 'Lo que ya debías antes de Luka$', valor: deuda, cuotas: cuotasIni, formaPago: forma, fecha: hoy(), categoriaId: 'cat-otros-gasto', negocioId: 'neg-personal', nota: '', saldoInicial: true });
       toast(t ? 'Tarjeta actualizada' : 'Tarjeta guardada', { tipo: 'ok' });
       cerrar(g.id);
     });
@@ -329,8 +334,14 @@ export async function abrirCompraTarjeta({ tarjetaId = null, id = null } = {}) {
       const tasaNueva = Number(String(v.tasaTarjeta ?? '').replace(',', '.'));
       if (t.tasaMensual == null && String(v.tasaTarjeta ?? '').trim() !== '' && tasaNueva >= 0 && tasaNueva <= 10) await store.actualizar('tarjetas', t.id, { tasaMensual: tasaNueva });
       if (editada) { await store.actualizar('comprasTarjeta', editada.id, compra); toast('Compra actualizada', { tipo: 'ok' }); cerrar(editada.id); return; }
+      const antes = resumenDeudasInicio(d, hoyF);
       const c = await store.crear('comprasTarjeta', compra);
       celebrar('¡Compra anotada!');
+      if (antes.hay) { // R6 #34: con deudas en plan, cuenta cuánto subió y cuándo quedarías libre
+        const despues = resumenDeudasInicio(store.datos(), hoyF);
+        const subio = despues.debes - antes.debes;
+        if (subio > 0) toast(`Ojo: esta compra sube tus deudas en ${formatoPesos(subio)}${despues.mesLibre ? ` y tu fecha de quedar libre pasa a ${mesLargoDe(despues.mesLibre)}` : ''}.`, { tipo: 'info', duracion: 7000 });
+      }
       cerrar(c.id);
     });
   });
@@ -393,6 +404,14 @@ export async function abrirPagarTarjeta(tarjetaId = null, { pagoId = null } = {}
     };
     form.addEventListener('input', revisar);
     form.addEventListener('change', revisar);
+    // R6 #32: si el valor escrito ya no es el de la chip elegida, pasa a «Otro valor».
+    campoValor.addEventListener('input', () => {
+      const a = estadoActual(); const modo = form.elements.modo?.value;
+      if (!a || editado || !modo || modo === 'otro') return;
+      const esperado = modo === 'minimo' ? (Math.min(minimoDe(store.datos(), a.t, hoyF, { sinPago: pagoId }).valor, a.e.saldo) || a.e.saldo) : a.e.saldo;
+      if (revisarPesos(campoValor.value).valor === esperado) return;
+      for (const r of form.querySelectorAll('input[name="modo"]')) { r.checked = r.value === 'otro'; r.closest('label')?.classList.toggle('chip--activo', r.value === 'otro'); }
+    });
     form.elements.tarjetaId.addEventListener('change', llenar);
     $('[data-modos]', form)?.addEventListener('change', llenar);
     mostrarResumen();
@@ -414,6 +433,9 @@ export async function abrirPagarTarjeta(tarjetaId = null, { pagoId = null } = {}
       mostrarErrores(form, {});
       if (!r.ok) { mostrarErroresSeguro(form, r.errores); return; }
       const anterior = editado && editado.cuentaId === v.cuentaId ? editado.valor : 0;
+      const min = minimoDe(store.datos(), a.t, hoyF, { sinPago: pagoId });
+      if (!editado && !min.cubierto && min.valor > 0 && v.valor < min.valor && v.valor < a.e.saldo
+        && !(await confirmar({ titulo: 'Es menos que el mínimo', mensaje: 'Es menos que el mínimo: te pueden cobrar intereses de mora. ¿Lo registras así?', aceptar: 'Registrar así' }))) return;
       const cuentaElegida = await elegirCuenta({ cuentaId: v.cuentaId, valor: v.valor, anterior });
       if (!cuentaElegida) return;
       const selCuenta = form.querySelector('[name="cuentaId"]');

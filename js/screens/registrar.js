@@ -8,7 +8,7 @@ import {
   boton, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado,
 } from '../ui/ui.js';
 import { formatoPesos, formatoMiles, revisarPesos } from '../core/dinero.js';
-import { ultimosUsados, atajosFrecuentes, cambiosDeSaldo, ultimoMovimiento, ordenarCategorias, textoEco, negocioPorDefecto, categoriaPorDefecto } from '../core/anotar.js';
+import { ultimosUsados, atajosFrecuentes, cambiosDeSaldo, ultimoMovimiento, ordenarCategorias, textoEco, negocioPorDefecto, categoriaPorDefecto, categoriasDeFijos } from '../core/anotar.js';
 import { fechaAlBorrarPago } from '../core/recurrentes.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import { saldoCuenta } from '../core/capital.js';
@@ -68,6 +68,7 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
     .map((g) => (g.id === 'personal' ? { ...g, entradas: g.entradas.filter((a) => a.clave !== 'gasto' && a.clave !== 'ingreso') } : g))
     .filter((g) => g.entradas.length);
   const vivaCuenta = (id) => cuentas.some((c) => c.valor === id);
+  const atajoTarjeta = otros.find((g) => g.entradas.some((a) => a.clave === 'compra-tarjeta')); // R6: la compra con tarjeta se ve sin abrir «Más tipos de registro»
   const ult = ultimoMovimiento(d.movimientos);
   const lista = [];
   if (ult && vivaCuenta(ult.cuentaId)) lista.push({ repetir: true, tipo: ult.tipo, valor: ult.valor, categoriaId: ult.categoriaId || null, cuentaId: ult.cuentaId, negocioId: ult.negocioId || null });
@@ -101,7 +102,8 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         </details>
         <div class="p-anotar-guardar">${boton('Guardar', { tipo: 'submit', bloque: true })}</div>
       </form>
-      ${otros.length ? html`<details class="detalles p-anotar-otros"><summary>Otras cosas para anotar</summary><div class="detalles__cuerpo">
+      ${atajoTarjeta ? html`<button type="button" class="btn btn--secundario btn--bloque" data-accion="${atajoTarjeta.id}:compra-tarjeta">💳 Compra con tarjeta</button>` : ''}
+      ${otros.length ? html`<details class="detalles p-anotar-otros"><summary>Más tipos de registro</summary><div class="detalles__cuerpo">
         ${otros.map((g) => html`<section class="pila pila--chica">
           ${otros.length > 1 ? html`<h3 class="seccion-titulo">${g.titulo}</h3>` : ''}
           <div class="p-registrar">${g.entradas.map((a) => html`
@@ -227,7 +229,7 @@ function porDefecto(d, tipo) {
   const vivas = d.cuentas.filter((c) => !c.archivada);
   const viva = (id) => !!id && vivas.some((c) => c.id === id);
   const cuentaId = viva(u.cuentaId) ? u.cuentaId : (vivas.find((c) => c.tipo === 'efectivo') || vivas[0])?.id || '';
-  const categoriaId = categoriaPorDefecto({ ultimaCategoriaId: u.categoriaId, categorias: d.categorias, tipo, delOficio: categoriasOficio(d) });
+  const categoriaId = categoriaPorDefecto({ ultimaCategoriaId: u.categoriaId, categorias: d.categorias, tipo, delOficio: categoriasOficio(d), excluir: categoriasDeFijos(d.recurrentes, tipo) });
   const negocioId = negocioPorDefecto({ ultimoNegocioId: u.negocioId, negocios: d.negocios, explicitos: modulosEfectivos(d.ajustes, d) });
   const destinoId = viva(u.cuentaDestinoId) && u.cuentaDestinoId !== cuentaId ? u.cuentaDestinoId : vivas.find((c) => c.id !== cuentaId)?.id || '';
   return { cuentaId, categoriaId, negocioId, destinoId };

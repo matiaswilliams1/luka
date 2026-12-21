@@ -208,8 +208,8 @@ export function fechasRecurrentes(datos, { desde, hasta, hoy }) {
         ruta: 'recurrentes', enCalendario: true,
         // Solo la próxima repetición se paga o se salta; las de más adelante son informativas (la acción actuaría sobre otro mes).
         acciones: f === r.proximaFecha ? [
-          { clave: 'hecho', texto: gasto ? 'Ya lo pagué' : 'Ya me pagaron', variante: 'primario' },
-          { clave: 'omitir', texto: 'Saltar este mes', variante: 'secundario' },
+          { clave: 'hecho', texto: gasto ? 'Ya lo pagué' : 'Recibí el pago', variante: 'primario' },
+          { clave: 'omitir', texto: 'No aplica este mes', variante: 'secundario' },
         ] : [],
         cuentaTexto: cn ? `${gasto ? 'de' : 'a'} ${cn}` : '',
         marca: null, extra: { recId: r.id },

@@ -76,6 +76,7 @@ function itemsNav(d) {
 function marcarNav() {
   const items = $$('.nav__item');
   items.forEach((a) => { a.removeAttribute('aria-current'); a.removeAttribute('data-resalta'); });
+  if (document.activeElement?.classList?.contains('nav__item')) document.activeElement.blur(); // R6 #11: el ítem tocado antes no se queda marcado junto al nuevo
   const mas = items.find((a) => a.dataset.pestana === 'mas');
   const el = items.find((a) => a.dataset.pestana === pestanaActual);
   if (el) {

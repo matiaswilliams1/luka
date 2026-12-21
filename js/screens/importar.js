@@ -64,7 +64,8 @@ function paso2(cont, res, texto) {
   const ver = res.verificacion;
   // Si todas las filas de la nota traen la misma frecuencia, el selector «para todos» arranca con esa.
   const frecuencias = new Set((res.prestamos || []).map((x) => x.frecuencia));
-  const freqDefecto = frecuencias.size === 1 && [...frecuencias][0] ? [...frecuencias][0] : store.ajustes().frecuenciaDefecto || 'mensual';
+  const conFrec = [...frecuencias].filter(Boolean);
+  const freqDefecto = frecuencias.size === 1 && conFrec.length ? conFrec[0] : conFrec.length ? '' : store.ajustes().frecuenciaDefecto || 'mensual';
   const vivas = d.cuentas.filter((c) => !c.archivada && !c.deleted);
   const reciente = anotar.cuentaReciente?.(d, 'entra');
   const cuentaIni = vivas.find((c) => c.id === reciente)?.id || (vivas.find((c) => c.tipo === 'efectivo') || vivas[0])?.id || '';
@@ -79,7 +80,7 @@ function paso2(cont, res, texto) {
 
       <div class="rejilla-2 im-todos">
         <label class="campo"><span class="campo__etiqueta">¿Cuándo cobras la próxima?</span><input type="date" class="campo__control" data-todos="fecha" value="${hoy()}" aria-label="¿Cuándo cobras la próxima? (para todos)"></label>
-        <label class="campo"><span class="campo__etiqueta">Frecuencia (para todos)</span><select class="campo__control" data-todos="frecuencia" aria-label="Frecuencia para todos">${opciones(FRECUENCIAS.slice(1), freqDefecto)}</select></label>
+        <label class="campo"><span class="campo__etiqueta">Frecuencia (solo para las filas que no la traen)</span><select class="campo__control" data-todos="frecuencia" aria-label="Frecuencia para todos">${opciones([{ valor: '', texto: 'La de cada fila' }, ...FRECUENCIAS.slice(1)], freqDefecto)}</select></label>
         <label class="campo"><span class="campo__etiqueta">¿Cuánto ganas?</span><select class="campo__control" data-todos="modoGana" aria-label="Cómo se cuenta lo que ganas">
           <option value="fila" selected>Lo escribo en cada fila</option><option value="pct">Un % de ganancia para todos</option></select></label>
         <label class="campo im-pct" data-pct hidden><span class="campo__etiqueta">% de ganancia</span><input class="campo__control" data-todos="pct" inputmode="decimal" placeholder="Ej: 20" aria-label="Porcentaje de ganancia para todos"></label>
@@ -111,7 +112,7 @@ function paso2(cont, res, texto) {
             <td data-etiqueta="Saldo"><input class="${cl('saldo')}" ${inv('saldo')} data-c="saldo" data-dinero inputmode="numeric" value="${formatoMiles(f.saldo)}" aria-label="Saldo"></td>
             <td data-etiqueta="Frecuencia"><select class="campo__control" data-c="frecuencia" aria-label="Frecuencia">${opciones(FRECUENCIAS, f.frecuencia || '')}</select></td>
             <td data-etiqueta="Cuota"><input class="${cl('cuota')}" ${inv('cuota')} data-c="cuota" data-dinero inputmode="numeric" value="${f.cuota ? formatoMiles(f.cuota) : ''}" aria-label="Cuota"></td>
-            <td data-etiqueta="Le entregaste (opcional)"><input class="campo__control" data-c="entregado" data-dinero inputmode="numeric" value="" aria-label="Le entregaste (opcional)" aria-describedby="im-ayuda-ent"><div class="texto-3" id="im-ayuda-ent">Si ya te abonó, escribe solo el capital que falta</div><div class="im-aviso im-falta-ent" role="status"></div></td>
+            <td data-etiqueta="Le entregaste (opcional)"><input class="campo__control" data-c="entregado" data-dinero inputmode="numeric" value="" aria-label="Le entregaste (opcional)" aria-describedby="im-ayuda-ent"><div class="texto-3" id="im-ayuda-ent">Si ya te abonó, escribe solo el capital que falta</div><div class="texto-3 im-falta-ent" role="status"></div></td>
             <td data-etiqueta="Próxima fecha"><input type="date" class="${cl('fecha')}" ${inv('fecha')} data-c="fecha" value="${f.fechaProxima || ''}" aria-label="Próxima fecha" data-vacia="1"></td>
             <td data-etiqueta="Observaciones" class="texto-3">${[...f.avisos.map(textoAviso), f.pagadoHoy ? 'Pagó hoy' : ''].filter(Boolean).map((x, k) => (k < f.avisos.length && (du.cuota || du.fecha || du.saldo) && x !== 'Sin frecuencia' ? html`<div class="im-aviso" role="alert">${x}</div>` : html`<div>${x}</div>`))}</td>
           </tr>`; })}</tbody></table></div>` : html`<p class="texto-2">No encontré préstamos.</p>`}
@@ -164,7 +165,7 @@ function paso2(cont, res, texto) {
     const cx = raiz.querySelector('[data-pct]'); if (cx) cx.hidden = raiz.querySelector('[data-todos="modoGana"]')?.value !== 'pct';
     for (const tr of filas('prestamo')) {
       const av = tr.querySelector('.im-falta-ent');
-      if (av) av.textContent = pct || leerFila(tr).entregado > 0 ? '' : 'Falta lo que entregaste';
+      if (av) av.textContent = pct || leerFila(tr).entregado > 0 ? '' : 'Si lo dejas vacío, queda con lo que debe';
     }
   };
   raiz.addEventListener('input', () => { pintarDefecto(); pintarEntregado(); });

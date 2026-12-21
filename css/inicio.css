@@ -27,6 +27,9 @@
 .in-acciones { flex-wrap: wrap; align-items: center; }
 .in-acciones .btn { white-space: normal; text-align: center; min-width: 120px; }
 .in-icono { display: grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-full); background: var(--luka-50); font-size: 22px; text-decoration: none; }
+.in-acciones .in-wa { min-height: 44px; min-width: 0; display: inline-flex; align-items: center; gap: var(--e-1); text-decoration: none; }
+.in-wa-tel { font-size: var(--t-s); color: var(--luka-700); min-height: 44px; display: inline-flex; align-items: center; }
+.in-vender .btn { min-height: 52px; font-size: var(--t-l, 1.1rem); }
 .in-hecho > summary, .in-patrimonio > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--texto); font-size: var(--t-s); }
 .in-hecho > summary { color: var(--texto-2); padding: 0 var(--e-1); }
 .in-racha { display: flex; align-items: center; justify-content: center; min-height: 44px; color: var(--texto-2); font-size: var(--t-s); text-decoration: none; text-align: center; }
@@ -77,4 +80,5 @@ div.in-ruta__nombre { cursor: default; }
 .in-ruta__linea { font-size: var(--t-s); color: var(--texto-2); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* una sola línea: la fila no pasa de ~56 px; el texto completo lo lee el lector de pantalla */
 .in-ruta--atraso .in-ruta__linea { color: #8C1D1D; font-weight: 600; } /* rojo oscuro: contraste ≥ 4,5:1 */
 .in-ruta__monto { font-weight: 800; white-space: nowrap; }
+.in-ruta__wa { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: #E7F7EE; text-decoration: none; font-size: 1.2rem; flex-shrink: 0; }
 .in-ruta .btn { min-height: 44px; min-width: 44px; padding: 2px var(--e-3); font-size: var(--t-s); white-space: nowrap; }

@@ -116,11 +116,17 @@ export function negocioPorDefecto({ ultimoNegocioId, negocios, explicitos }) {
 }
 
 // V17: la última categoría usada; si no, la primera del oficio que exista en ese tipo; si no «Otros».
-export function categoriaPorDefecto({ ultimaCategoriaId, categorias, tipo, delOficio = [] }) {
-  const cats = (categorias || []).filter((c) => c && !c.deleted && c.tipo === tipo);
+// R6 #23: `excluir` = categorías de gastos/ingresos fijos; nunca son la de un registro suelto por defecto.
+export function categoriaPorDefecto({ ultimaCategoriaId, categorias, tipo, delOficio = [], excluir = [] }) {
+  const cats = (categorias || []).filter((c) => c && !c.deleted && c.tipo === tipo && !excluir.includes(c.id));
   if (cats.some((c) => c.id === ultimaCategoriaId)) return ultimaCategoriaId;
   const o = (delOficio || []).find((id) => cats.some((c) => c.id === id));
   if (o) return o;
   const otros = tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso';
   return (cats.find((c) => c.id === otros) || cats[0])?.id || null;
+}
+
+// R6 #23: ids de categorías que usan los gastos/ingresos fijos vivos de ese tipo.
+export function categoriasDeFijos(recurrentes, tipo) {
+  return [...new Set((recurrentes || []).filter((r) => r && !r.deleted && r.tipo === tipo && r.categoriaId).map((r) => r.categoriaId))];
 }

@@ -8,7 +8,7 @@ import { saldoCuenta } from '../core/capital.js';
 import { revisarPesos } from '../core/dinero.js';
 import { hoy } from '../core/fechas.js';
 import { normalizarNombre } from '../core/nota.js';
-import { PERFILES_GUIA, CATEGORIAS_PERFIL, categoriasACrear, perfilDeGuia, perfilesDeGuia, perfilesDe, resumenPerfil, queCambia, usaNegocios } from '../core/perfil.js';
+import { PERFILES_GUIA, CATEGORIAS_PERFIL, categoriasACrear, perfilDeGuia, perfilesDeGuia, perfilesDe, resumenPerfil, queCambia, usaNegocios, trabajaPorCuentaPropia } from '../core/perfil.js';
 import { normalizarRecurrente, validarRecurrente, fechaEsteMes } from '../core/recurrentes.js';
 
 const OPCIONES = [
@@ -174,13 +174,16 @@ function pasoCuentas(est) {
               <input class="campo__control" data-k="cuenta-nombre" data-i="${i}" value="${c.nombre}" placeholder="Nombre de la cuenta" maxlength="40" aria-label="Nombre de la cuenta">
               <select class="campo__control" data-k="cuenta-tipo" data-i="${i}" aria-label="Tipo de cuenta">${TIPOS.map(([v, t]) => html`<option value="${v}" ${c.tipo === v ? 'selected' : ''}>${t}</option>`)}</select>
             </div>`
-              : html`<div class="n-guia__nombre"><span aria-hidden="true">${c.emoji}</span> <input class="campo__control" data-k="cuenta-nombre" data-i="${i}" value="${c.nombre}" placeholder="${c.porDefecto || 'Nombre de la cuenta'}" maxlength="40" aria-label="Nombre de la cuenta"></div>`}
-            ${c.activa ? html`<div class="campo--dinero n-guia__dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" data-dinero data-k="cuenta-saldo" data-i="${i}" value="${c.saldo ?? ''}" placeholder="Saldo de hoy" aria-label="Saldo de hoy"></div>` : ''}
+              : html`<div class="n-guia__nombre"><span aria-hidden="true">${c.emoji}</span> <input class="campo__control" id="gs-nombre-${i}" data-k="cuenta-nombre" data-i="${i}" value="${c.nombre}" placeholder="${c.porDefecto || 'Nombre de la cuenta'}" maxlength="40" aria-label="Nombre de la cuenta"></div>`}
+            ${c.activa ? html`<label class="campo__etiqueta" for="gs-saldo-${i}">Saldo de hoy</label><div class="campo--dinero n-guia__dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" id="gs-saldo-${i}" data-dinero data-k="cuenta-saldo" data-i="${i}" value="${c.saldo ?? ''}" placeholder="0" inputmode="numeric"></div>` : ''}
           </div>
         </div>`)}
     </div>
     ${boton('+ Agregar otra cuenta', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'otra-cuenta' } })}`;
 }
+
+// R6: para un pensionado que no trabaja por su cuenta, «negocios» se llama de otra forma.
+const pensionSolo = (est) => est.perfiles.has('pensionado') && !trabajaPorCuentaPropia(est.mods, est.perfiles);
 
 const filasNegocios = (est) => [
   ...Object.entries(NEGOCIOS_GUIA).filter(([mod]) => est.mods.has(mod)).map(([, [id, defecto]]) => ({ id, defecto, nombre: nombreNegocio(est, id, defecto), pista: id === 'neg-servicios' ? 'Ej. Despacho, Consultorio, Estudio' : '' })),
@@ -191,7 +194,7 @@ function pasoNegocios(est) {
   const ids = new Set(sistema.map((n) => n.id));
   const previos = store.datos().negocios.filter((n) => n.id !== 'neg-personal' && !ids.has(n.id));
   return html`
-    ${cabeza('🏷️', 'Tus negocios', 'Sirven para saber cuánto deja cada actividad. «Personal» es para tus gastos de la casa. Puedes cambiar los nombres.')}
+    ${pensionSolo(est) ? cabeza('🏷️', '¿Separas tu plata en partes?', 'Por ejemplo, «Personal» para la casa y otra parte para lo que prestas. Es opcional y puedes cambiar los nombres.') : cabeza('🏷️', 'Tus negocios', 'Sirven para saber cuánto deja cada actividad. «Personal» es para tus gastos de la casa. Puedes cambiar los nombres.')}
     <div class="n-guia__lista">
       <div class="n-guia__fila n-guia__fila--on"><span class="n-guia__tipo">🏠</span><div class="n-guia__cuerpo"><strong>Personal</strong><div class="texto-2 pequeno">Siempre está</div></div></div>
       ${previos.map((n) => html`<div class="n-guia__fila n-guia__fila--on"><span class="n-guia__tipo">✓</span><div class="n-guia__cuerpo"><strong>${n.nombre}</strong><div class="texto-2 pequeno">Ya lo tienes</div></div></div>`)}
@@ -204,7 +207,7 @@ function pasoNegocios(est) {
           <div class="n-guia__cuerpo"><input class="campo__control" data-k="negocio-extra" data-i="${i}" value="${n.nombre}" maxlength="40" aria-label="Nombre del negocio" placeholder="Nombre del negocio"></div>
         </div>`)}
     </div>
-    ${boton('+ Agregar otro negocio', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'otro-negocio' } })}`;
+    ${boton(pensionSolo(est) ? '+ Agregar otra parte' : '+ Agregar otro negocio', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'otro-negocio' } })}`;
 }
 
 // C15: negocio de trabajo al que iría un fijo marcado «Es del trabajo» (el primero que no es Personal), o null.
@@ -213,7 +216,7 @@ function negocioTrabajoId(est) {
   return filasNegocios(est)[0]?.id || previos[0] || est.negociosExtra.find((n) => n.creadoId)?.creadoId || null;
 }
 const hayNegocioTrabajo = (est) => !!(filasNegocios(est).length || store.datos().negocios.some((n) => !n.deleted && n.id !== 'neg-personal'));
-const esDelTrabajo = (f) => (f.trabajo === undefined ? f.categoriaId === 'cat-seguridad-social' : !!f.trabajo);
+const esDelTrabajo = (f, est) => (f.trabajo === undefined ? f.categoriaId === 'cat-seguridad-social' && trabajaPorCuentaPropia(est.mods, est.perfiles) : !!f.trabajo);
 
 // Banco o Nequi con saldo escrito mayor que cero si existe; si no, efectivo; si no, la primera.
 function cuentaPorDefecto(est, opciones) {
@@ -252,7 +255,7 @@ function pasoFijos(est) {
               <div class="campo--dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" data-dinero data-k="fijo-valor" data-i="${i}" value="${f.valor ?? ''}" placeholder="Valor" aria-label="Valor"></div>
               <div class="campo${f.errorDia ? ' campo--error' : ''}"><input class="campo__control" type="number" min="1" max="31" inputmode="numeric" data-k="fijo-dia" data-i="${i}" value="${f.dia ?? ''}" aria-label="Día del mes" placeholder="Día (1 a 31)">${f.errorDia ? html`<div class="campo__error" role="alert">Escribe un día entre 1 y 31</div>` : ''}</div>
             </div><div class="campo__ayuda">Valor y día del mes en que ${f.tipo === 'gasto' ? 'lo pagas' : 'lo recibes'}.</div>
-            ${f.tipo === 'gasto' && trabajo ? html`<label class="rc-pagado"><input type="checkbox" data-k="fijo-trabajo" data-i="${i}"${esDelTrabajo(f) ? ' checked' : ''}><span>Es del trabajo</span></label>` : ''}` : ''}
+            ${f.tipo === 'gasto' && trabajo ? html`<label class="rc-pagado"><input type="checkbox" data-k="fijo-trabajo" data-i="${i}"${esDelTrabajo(f, est) ? ' checked' : ''}><span>Es del trabajo</span></label>` : ''}` : ''}
           </div>
         </div>`)}
     </div>
@@ -277,7 +280,7 @@ function pasoListo(est) {
       <div class="n-guia__punto"><span>🧩</span><div><strong>Módulos</strong><br><span class="texto-2">${nombres.length ? nombres.map((o) => `${o.emoji} ${o.texto}`).join(' · ') : 'Solo finanzas personales'}</span></div></div>
       <div class="n-guia__punto"><span>🧭</span><div><strong>Tu perfil: ${perfil}</strong></div></div>
       <div class="n-guia__punto"><span>👛</span><div><strong>${nCuentas} ${nCuentas === 1 ? 'cuenta nueva' : 'cuentas nuevas'}</strong></div></div>
-      <div class="n-guia__punto"><span>🏷️</span><div><strong>Negocios</strong><br><span class="texto-2">${negocios.length ? negocios.join(' · ') : 'Solo Personal'}</span></div></div>
+      <div class="n-guia__punto"><span>🏷️</span><div><strong>${pensionSolo(est) ? 'Partes de tu plata' : 'Negocios'}</strong><br><span class="texto-2">${negocios.length ? negocios.join(' · ') : 'Solo Personal'}</span></div></div>
       <div class="n-guia__punto"><span>📆</span><div><strong>${nFijos} ${nFijos === 1 ? 'gasto o ingreso fijo' : 'gastos o ingresos fijos'}</strong></div></div>
     </div>
     ${cambia.length ? html`<div class="pf-cambia"><h2 class="pf-cambia__titulo">Esto cambia para ti</h2><ul class="pf-cambia__lista">${cambia.map((t) => html`<li>${t}</li>`)}</ul></div>` : ''}
@@ -300,7 +303,7 @@ function preguntarPagados(atrasados, h) {
       titulo: soloIngresos ? '¿Cuáles ya te pagaron este mes?' : soloGastos ? '¿Cuáles ya pagaste este mes?' : `¿Cuáles de ${mes} ya pagaste o te pagaron?`,
       contenido: html`<form class="pila" novalidate>
         <p class="texto-2">Marca los que ya pasaron. Los demás saldrán en Hoy como atrasados.</p>
-        ${atrasados.map((f) => html`<label class="rc-pagado"><input type="checkbox" value="${f.key}"><span>${f.nombre} · ${f.tipo === 'ingreso' ? 'Ya me pagaron' : 'Ya lo pagué'}</span></label>`)}
+        ${atrasados.map((f) => html`<label class="rc-pagado"><input type="checkbox" value="${f.key}"><span>${f.nombre} · ${f.tipo === 'ingreso' ? 'Recibí el pago' : 'Ya lo pagué'}</span></label>`)}
         <p class="campo__ayuda">Esa plata ya debe estar en el saldo que escribiste: no se vuelve a sumar ni a restar.</p>
         <div class="rc-botones">${boton('Guardar', { tipo: 'submit', bloque: true })}${boton('Cancelar', { variante: 'texto', bloque: true, attrs: { 'data-cerrar': true } })}</div>
       </form>`,
@@ -356,7 +359,7 @@ async function terminar(est) {
     const fechaInicio = esteMes < h && !pagados.has(f.key) ? esteMes : proximaConDia(dia, h);
     const campos = normalizarRecurrente({
       tipo: f.tipo, nombre: f.nombre.trim(), valor: Number.isInteger(f.valor) ? f.valor : 0, cuentaId: cuentaFijos,
-      categoriaId: f.categoriaId, negocioId: f.tipo === 'gasto' && esDelTrabajo(f) && hayNegocioTrabajo(est) ? (negocioTrabajoId(est) || 'neg-personal') : 'neg-personal', frecuencia: 'mensual', fechaInicio, proximaFecha: fechaInicio,
+      categoriaId: f.categoriaId, negocioId: f.tipo === 'gasto' && esDelTrabajo(f, est) && hayNegocioTrabajo(est) ? (negocioTrabajoId(est) || 'neg-personal') : 'neg-personal', frecuencia: 'mensual', fechaInicio, proximaFecha: fechaInicio,
     });
     if (!validarRecurrente(campos).ok) { omitidos++; continue; }
     if (store.datos().recurrentes.some((r) => mismoRec(r, f.tipo, f.nombre))) { yaTenias.push(f.nombre.trim()); continue; }
@@ -471,6 +474,9 @@ registrarPantalla('guia', {
       else if (k === 'fijo-trabajo') est.fijos[i].trabajo = !!el.checked;
       else if (k === 'fijo-dia') { est.fijos[i].dia = el.value === '' ? null : Number(el.value); est.fijos[i].errorDia = false; }
     });
+    // R6 #19: tocar la caja del saldo enfoca el saldo (nunca otro campo).
+    const alTocarSaldo = (ev) => { const w = ev.target?.closest?.('.n-guia__dinero'); const inp = w?.querySelector('input'); if (inp && ev.target !== inp) inp.focus({ preventScroll: true }); };
+    cont.addEventListener('click', alTocarSaldo);
     const alEnfocar = (ev) => { const t = ev.target; if (t?.matches?.('[data-k="negocio-nombre"]')) t.select?.(); };
     cont.addEventListener('focusin', alEnfocar);
     const quitarCambios = delegar(cont, 'change', 'select[data-k]', (ev, el) => {
@@ -478,6 +484,6 @@ registrarPantalla('guia', {
       if (k === 'cuenta-tipo') est.cuentas[i].tipo = el.value;
       else if (k === 'cuenta-fijos') est.cuentaFijos = el.value;
     });
-    return () => { quitarClics(); quitarEntradas(); quitarCambios(); cont.removeEventListener('focusin', alEnfocar); };
+    return () => { quitarClics(); quitarEntradas(); quitarCambios(); cont.removeEventListener('focusin', alEnfocar); cont.removeEventListener('click', alTocarSaldo); };
   },
 });

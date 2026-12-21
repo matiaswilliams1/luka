@@ -122,7 +122,7 @@ export function capitalTotal(datos, hoy) {
     total: totalCuentas + cartera.total,
     cuentas: { total: totalCuentas, detalle },
     inversiones: detalle.filter((c) => c.tipo === 'inversion').reduce((s, c) => s + c.saldo, 0),
-    cartera: { total: cartera.total, mora: cartera.mora, intereses: cartera.intereses },
+    cartera: { total: cartera.total, mora: cartera.mora, intereses: cartera.intereses, sinIntereses: cartera.total - cartera.intereses }, // sinIntereses: lo ya prestado, sin la ganancia por cobrar
   };
 }
 

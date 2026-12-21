@@ -144,7 +144,7 @@ function renderCliente(cont, { id } = {}) {
 
   // Lo más urgente de cobrar (préstamo, venta o servicio) y los textos de WhatsApp.
   const persona = quienMeDebe(d, hoyF).personas.find((x) => x.clienteId === id) || null;
-  const wa = enlaceWhatsApp(c.telefono, persona ? textoCobroPersona(persona, hoyF) : `Hola ${nombreSaludo(c.nombre, c.trato)}`);
+  const wa = enlaceWhatsAppLibre(c.telefono, persona ? textoCobroPersona(persona, hoyF) : `Hola ${nombreSaludo(c.nombre, c.trato)}`);
   const textoCuenta = textoEstadoCuenta(d, id, hoyF, { palabra: palabras.singular.toLowerCase() });
   const anual = resumenAnualCliente(d, id, hoyF);
   const historial = historialCliente(d, id, { palabra: palabras.singular.toLowerCase() });
@@ -176,7 +176,7 @@ function renderCliente(cont, { id } = {}) {
         <div>
           <div class="texto-2">${debe.total > 0 ? 'Te debe' : 'Total que debe'}${lineaDeuda ? html` · <span class="${persona.diasAtraso > 0 ? 'cb-rojo' : ''}">${lineaDeuda}</span>` : ''}</div>
           ${cifra(debe.total, { tam: 'l' })}
-          ${(anual.facturado || anual.cobrado) ? html`<div class="texto-2">Facturado este año ${formatoPesos(anual.facturado)} · Cobrado ${formatoPesos(anual.cobrado)}</div>` : ''}
+          ${(anual.facturado || anual.cobrado) ? html`<div class="texto-2">${anual.soloPrestamos ? `Le he prestado este año ${formatoPesos(anual.prestado)}` : `Facturado este año ${formatoPesos(anual.facturado)}`} · Cobrado ${formatoPesos(anual.cobrado)}</div>` : ''}
         </div>
         <div class="hilera hilera--envolver cb-acciones">
           ${wa ? html`<a class="btn btn--primario btn--chico" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}

@@ -7,16 +7,17 @@ import { hoy, formatoCorto } from '../core/fechas.js';
 import { accionAbono } from '../core/prestamos.js';
 import { abrirPagar } from './prestamo-acciones.js';
 import { abrirAbonoFiado } from './fiado.js';
-import { quienMeDebe, textoCobroPersona, enlaceWhatsApp, formatoTelefono, lineaAlDia } from '../core/clientes.js';
+import { lineaVence } from '../core/servicios.js';
+import { quienMeDebe, textoCobroPersona, enlaceWhatsAppLibre, formatoTelefono, lineaAlDia } from '../core/clientes.js';
 
 registrarPantalla('quien-debe', { titulo: 'Quién me debe', pestaña: 'mas', atras: 'mas', render: renderQuienDebe });
 
 function filaPersona(p, hoyF) {
   const ruta = p.clienteId ? `cliente?id=${p.clienteId}` : p.items[0]?.ruta || 'comisiones';
-  const wa = p.tel ? enlaceWhatsApp(p.tel, textoCobroPersona(p, hoyF)) : null;
+  const wa = enlaceWhatsAppLibre(p.tel, textoCobroPersona(p, hoyF));
   const sub = p.diasAtraso > 0
     ? html`<span class="cb-rojo">${p.diasAtraso} día${p.diasAtraso === 1 ? '' : 's'} de atraso</span>`
-    : lineaAlDia(p, hoyF);
+    : lineaVence(p, hoyF);
   const ab = accionAbono(p);
   const abono = ab ? html`<button type="button" class="btn btn--secundario btn--chico cb-abono" data-abono="${ab.tipo === 'pago' ? ab.prestamoId : ab.clienteId}" data-tipo="${ab.tipo}">Me abonó</button>` : '';
   return html`<div class="cb-debe-fila">
@@ -24,8 +25,7 @@ function filaPersona(p, hoyF) {
       <span><span class="cb-debe-fila__nombre">${p.nombre}</span><span class="texto-2" style="display:block">${sub}</span></span>
       ${cifra(p.total, { tam: 's' })}
     </a>
-    ${abono && !p.tel ? html`<div class="cb-contacto">${abono}</div>` : ''}
-    ${p.tel ? html`<div class="cb-contacto">${abono}<span class="texto-3">${formatoTelefono(p.tel)}</span><a class="btn btn--secundario btn--chico" href="tel:${p.tel}" aria-label="Llamar a ${p.nombre} al ${formatoTelefono(p.tel)}">Llamar</a>${wa ? html`<a class="btn btn--secundario btn--chico" href="${wa}" target="_blank" rel="noopener" aria-label="WhatsApp a ${p.nombre}">WhatsApp</a>` : ''}</div>` : ''}
+    <div class="cb-contacto">${abono}${p.tel ? html`<span class="texto-3">${formatoTelefono(p.tel)}</span><a class="btn btn--secundario btn--chico" href="tel:${p.tel}" aria-label="Llamar a ${p.nombre} al ${formatoTelefono(p.tel)}">Llamar</a>` : ''}<a class="btn btn--secundario btn--chico" href="${wa}" target="_blank" rel="noopener" aria-label="Cobrar por WhatsApp a ${p.nombre}">WhatsApp</a>${!p.tel && p.clienteId ? html`<a class="btn btn--texto btn--chico" href="#/cliente?id=${p.clienteId}">Agregar teléfono</a>` : ''}</div>
   </div>`;
 }
 

@@ -121,7 +121,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
   const est = estadoPrestamo(p, otros(), hoyF);
   const valorIni = editado ? editado.valor : (valor ?? pagoSugerido(p, est));
   const cliente = store.obtener('clientes', p.clienteId);
-  const chips = editado ? [] : chipsPago(valorIni || 0);
+  const chips = editado ? [] : chipsPago(valorIni || 0, { cuota: p.abierto ? 0 : p.valorCuota, saldo: est.saldo });
   const tel = ruta && cliente?.telefono ? String(cliente.telefono) : '';
   const wa = tel ? enlaceWhatsApp(tel, textoRecordatorio({ nombre: cliente.nombre, trato: cliente.trato, cuota: pagoSugerido(p, est), saldo: est.saldo, fecha: fechaDeCobro(est, hoyF), hoy: hoyF })) : null;
   const sinMarcaHoy = !est.marcaHoy;
@@ -134,7 +134,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
         <p class="texto-2">${cliente?.nombre || 'Cliente'} · ${editado ? html`Saldo antes de este pago: ${formatoPesos(est.saldo)} · Hoy debe: ${formatoPesos(estadoPrestamo(p, store.datos().pagos.filter((x) => x.prestamoId === prestamoId), hoyF).saldo)}` : html`Saldo ${formatoPesos(est.saldo)}`}</p>
         ${est.cuotasVencidas > 0 ? (() => { const n = cuotasQueDebe(est); return html`<p class="hilera">${etiqueta(`Debe ${n} cuota${n === 1 ? '' : 's'}`, 'peligro')}<span class="texto-2">Atrasado ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}</span></p>`; })() : ''}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor recibido', valor: valorIni || null, requerido: true })}
-        ${chips.length ? html`<div class="rc2-chips" role="group" aria-label="Valores rápidos">${chips.map((v, i) => html`<button type="button" class="chip rc2-chip" data-chip="${v}">${i === 0 ? 'La mitad · ' : ''}${formatoPesos(v)}</button>`)}</div>` : ''}
+        ${chips.length ? html`<div class="rc2-chips" role="group" aria-label="Valores rápidos">${chips.map((v) => html`<button type="button" class="chip rc2-chip" data-chip="${v}">${v === est.saldo ? 'Todo · ' : v === Math.ceil((p.valorCuota || 0) / 1000) * 1000 && !p.abierto ? 'La cuota · ' : 'La mitad · '}${formatoPesos(v)}</button>`)}</div>` : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado ? editado.fecha : (fecha || hoyF), requerido: true, min: p.fechaInicio, max: hoyF })}
         ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: editado?.cuentaId || cuentaParaCobro(d, p) || '', opciones: opcionesCuentas(d), requerido: true })}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
@@ -228,22 +228,22 @@ export async function abrirDescuento(prestamoId, { pagoId = null } = {}) {
   const saldo = estadoPrestamo(p, otros(), hoyF).saldo;
 
   return hojaForm({
-    titulo: editado ? 'Editar descuento' : 'Dar un descuento',
+    titulo: editado ? 'Editar lo perdonado' : 'Perdonar una parte',
     contenido: html`
       <form class="pila" novalidate>
-        <p class="texto-2">Un descuento rebaja lo que debe el cliente. No mueve plata de tus cuentas. Saldo actual: ${formatoPesos(saldo)}.</p>
-        ${campoDinero({ nombre: 'valor', etiqueta: 'Valor del descuento', valor: editado?.valor || null, requerido: true })}
+        <p class="texto-2">Perdonar una parte rebaja lo que debe el cliente. No mueve plata de tus cuentas. Saldo actual: ${formatoPesos(saldo)}.</p>
+        ${campoDinero({ nombre: 'valor', etiqueta: 'Valor que le perdonas', valor: editado?.valor || null, requerido: true })}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true, min: p.fechaInicio, max: hoyF })}
         ${campoArea({ nombre: 'motivo', etiqueta: 'Motivo', valor: editado?.motivo || '', filas: 2, placeholder: 'Ej. pagó anticipado' })}
-        ${boton(editado ? 'Guardar cambios' : 'Aplicar descuento', { tipo: 'submit', bloque: true })}
-        ${editado ? boton('Borrar descuento', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
+        ${boton(editado ? 'Guardar cambios' : 'Perdonar', { tipo: 'submit', bloque: true })}
+        ${editado ? boton('Borrar lo perdonado', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
-      if (await confirmar({ titulo: 'Borrar descuento', mensaje: '¿Borrar este descuento? El saldo del cliente vuelve a subir.', aceptar: 'Borrar', peligro: true })) {
+      if (await confirmar({ titulo: 'Borrar lo perdonado', mensaje: '¿Borrar esto que perdonaste? El saldo del cliente vuelve a subir.', aceptar: 'Borrar', peligro: true })) {
         await store.borrar('pagos', pagoId);
-        toast('Descuento borrado', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: () => store.actualizar('pagos', pagoId, { deleted: false }) } });
+        toast('Borrado', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: () => store.actualizar('pagos', pagoId, { deleted: false }) } });
         cerrar(null);
       }
     });
@@ -251,19 +251,19 @@ export async function abrirDescuento(prestamoId, { pagoId = null } = {}) {
       const errores = {};
       const valor = Number.isInteger(v.valor) ? v.valor : 0;
       const motivo = String(v.motivo || '').trim();
-      if (valor < 1) errores.valor = 'Escribe el valor del descuento';
-      else if (valor > saldo) errores.valor = `El descuento supera el saldo de ${formatoPesos(saldo)}`;
+      if (valor < 1) errores.valor = 'Escribe cuánto le perdonas';
+      else if (valor > saldo) errores.valor = `Lo que perdonas supera el saldo de ${formatoPesos(saldo)}`;
       if (!esFechaValida(v.fecha) || v.fecha > hoyF) errores.fecha = 'Elige una fecha válida (no futura)';
       if (!motivo) errores.motivo = 'Escribe el motivo';
       mostrarErrores(form, errores);
       if (Object.keys(errores).length) return;
       if (editado) {
         await store.actualizar('pagos', pagoId, { valor, fecha: v.fecha, motivo });
-        toast('Descuento actualizado', { tipo: 'ok' });
+        toast('Actualizado', { tipo: 'ok' });
         cerrar(pagoId);
       } else {
         const c = await store.crear('pagos', crearDescuento({ prestamoId, valor, motivo, fecha: v.fecha }));
-        toast('Descuento aplicado', { tipo: 'ok' });
+        toast('Listo, le perdonaste esa parte', { tipo: 'ok' });
         cerrar(c.id);
       }
     });
@@ -278,18 +278,18 @@ export async function abrirPerdida(prestamoId) {
   const { p, pagos, hoyF } = ctx;
   const saldo = estadoPrestamo(p, pagos, hoyF).saldo;
   const r = await hojaForm({
-    titulo: 'Marcar como pérdida',
+    titulo: 'Ya no me va a pagar',
     contenido: html`
       <form class="pila" novalidate>
-        <p class="texto-2">Quedan ${formatoPesos(saldo)} por cobrar. Al marcarlo como pérdida sale de tu cartera y de tu patrimonio, y queda guardado en los reportes. La mora deja de correr.</p>
+        <p class="texto-2">Quedan ${formatoPesos(saldo)} por cobrar. Al marcarlo así sale de tu cartera y de tu patrimonio, y queda guardado en los reportes. La mora deja de correr.</p>
         ${campoArea({ nombre: 'motivo', etiqueta: 'Motivo (opcional)', filas: 2, placeholder: 'Ej. no responde hace meses' })}
-        ${boton('Marcar como pérdida', { tipo: 'submit', variante: 'peligro', bloque: true })}
+        ${boton('Ya no me va a pagar', { tipo: 'submit', variante: 'secundario', bloque: true })}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
     alEnviar(form, async (v) => {
       await store.actualizar('prestamos', prestamoId, marcarPerdida(p, pagos, hoyF, String(v.motivo || '').trim()));
-      toast('Marcado como pérdida', { tipo: 'info' });
+      toast('Anotado: ya no te va a pagar', { tipo: 'info' });
       cerrar('si');
     });
   });

@@ -94,9 +94,9 @@ registrarModulo({
               </div>
             </div>
             <div class="mo-nivel-mini">
-              <div class="mo-nivel-mini__fila"><span>${n.emoji} Nivel ${n.nivel} · ${n.nombre}</span><span class="texto-2">${xp} XP ${ayuda('xp')}</span></div>
+              <div class="mo-nivel-mini__fila"><span>${n.emoji} Vas en «${n.nombre}»</span><span class="texto-2">${xp} puntos ${ayuda('xp')}</span></div>
               <div class="mo-barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>
-              <div class="texto-2 mo-pequeno">${sig ? `Te faltan ${n.hasta - xp} XP para ${sig[1]}` : '¡Llegaste al nivel más alto!'} · <a href="#/logros">Ver logros</a></div>
+              <div class="texto-2 mo-pequeno">${sig ? `Te faltan ${n.hasta - xp} puntos para ${sig[1]}` : '¡Llegaste al nivel más alto!'} · <a href="#/logros">Ver logros</a></div>
             </div>
           </section>`;
       },

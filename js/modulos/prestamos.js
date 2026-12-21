@@ -5,8 +5,8 @@ import { modulosEfectivos } from '../data/esquema.js';
 import { ir } from '../ui/router.js';
 import { toast } from '../ui/ui.js';
 import { formatoPesos } from '../core/dinero.js';
-import { diasEntre } from '../core/fechas.js';
-import { enlaceWhatsApp, textoRecordatorio, fechaDeCobro } from '../core/clientes.js';
+import { diasEntre, formatoCorto } from '../core/fechas.js';
+import { contactoCobro, nombreSaludo, textoRecordatorio, fechaDeCobro } from '../core/clientes.js';
 import { cobrosDeHoy, cuotasQueDebe, estadoPrestamo, cobrosDiariosFuturos, marcaPagoHoy, cuentaParaCobro } from '../core/prestamos.js';
 import { carteraPorCobrar, interesesCobrados } from '../core/capital.js';
 import { transaccionesFiado } from '../core/fiado.js';
@@ -91,11 +91,7 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
       { clave: 'otro', texto: 'Otro valor', variante: 'secundario' },
       { clave: 'nopago', texto: 'No pagó', variante: 'texto' },
     ];
-    const tel = cli?.telefono ? String(cli.telefono) : '';
-    if (tel) {
-      item.extra.tel = tel;
-      item.extra.wa = enlaceWhatsApp(tel, textoRecordatorio({ nombre, trato: cli?.trato, cuota: sugerido, saldo: est.saldo, fecha: fechaDeCobro(est, hoy), hoy }));
-    }
+    Object.assign(item.extra, contactoCobro(cli?.telefono, textoRecordatorio({ nombre, trato: cli?.trato, cuota: sugerido, saldo: est.saldo, fecha: fechaDeCobro(est, hoy), hoy }), p.clienteId));
   }
   return item;
 }
@@ -129,10 +125,12 @@ function fechas(datos, { desde, hasta, hoy }) {
     if (!dentro(p.fechaCobro)) continue;
     const { saldo, cerrado } = estadoPrestamo(p, datos.pagos, hoy);
     if (cerrado || !(saldo > 0)) continue;
+    const cliF = datos.clientes.find((c) => c.id === p.clienteId);
+    const textoF = `Hola ${nombreSaludo(cliF?.nombre, cliF?.trato)}, ${cliF?.trato ? 'le recuerdo su' : 'te recuerdo tu'} saldo pendiente: ${$(saldo)}${p.fechaCobro ? ` (pago acordado: ${formatoCorto(p.fechaCobro)})` : ''}. ¡Gracias!`;
     items.push({
       clave: `fiado:${p.id}`, modulo: 'prestamos', tipo: 'cobro', fecha: p.fechaCobro, titulo: `Cobrar fiado: ${nombreDe(datos, p)}`,
       detalle: `Debe ${$(saldo)}`, monto: saldo, vencido: p.fechaCobro < hoy, acciones: [{ clave: 'abonar', texto: 'Abonar' }],
-      extra: { prestamoId: p.id, clienteId: p.clienteId },
+      extra: { prestamoId: p.id, ...contactoCobro(cliF?.telefono, textoF, p.clienteId) },
     });
   }
   // Próximos 7 días: una sola fila para todos los diarios; Agenda y recordatorios, por día.

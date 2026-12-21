@@ -9,7 +9,7 @@ import { ayuda } from '../ui/ayuda.js';
 import { formatoPesos } from '../core/dinero.js';
 import { esFechaValida, formatoCorto, formatoFecha, diasEntre, hoy, sumarDias, formatoRelativo } from '../core/fechas.js';
 import { normalizarRecurrente, siguienteFecha } from '../core/recurrentes.js';
-import { validarServicioPrestado, abonarServicio, porCobrar, generarDesdeRecurrente } from '../core/servicios.js';
+import { validarServicioPrestado, abonarServicio, porCobrar, generarDesdeRecurrente, negocioDeIguala } from '../core/servicios.js';
 import { enlaceWhatsApp, textoCobroServicio, quienMeDebe } from '../core/clientes.js';
 import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import { pintar, hojaForm, alEnviar, pausa, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
@@ -82,7 +82,7 @@ function renderServicios(cont) {
       </div>
 
       <div class="pila pila--chica">
-        <div class="hilera hilera--entre"><div class="seccion-titulo">Servicios mensuales por cliente</div>${boton('Nuevo servicio mensual', { variante: 'texto', chico: true, icono: 'mas', attrs: { 'data-accion': 'iguala' } })}</div>
+        <div class="hilera hilera--entre"><div class="seccion-titulo">Igualas mensuales</div>${boton('Nuevo servicio mensual', { variante: 'texto', chico: true, icono: 'mas', attrs: { 'data-accion': 'iguala' } })}</div>
         ${igualas.length ? html`<div class="lista">${igualas.map((r) => fila({
           titulo: clientes.get(r.clienteId) || r.nombre,
           subtitulo: `${r.nombre} · ${textoFrec(r)} · próximo cobro ${formatoCorto(r.proximaFecha)}`,
@@ -173,7 +173,7 @@ export async function accionIguala(accion, recId, fecha) {
   if (!rec) { toast('No encontramos ese servicio mensual', { tipo: 'error' }); return null; }
   if (accion === 'omitir') {
     await store.actualizar('recurrentes', recId, { proximaFecha: siguienteFecha(rec, rec.proximaFecha) });
-    toast('Omitido por esta vez', { tipo: 'info' });
+    toast('Listo: no aplica este mes', { tipo: 'info' });
     return null;
   }
   const cobrado = accion === 'recibido';
@@ -399,11 +399,11 @@ export async function abrirFormIguala({ id = null } = {}) {
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor de cada cobro', valor: r?.valor || null, requerido: true })}
         ${selector({ nombre: 'frecuencia', etiqueta: 'Cada cuánto', valor: r?.frecuencia || 'mensual', opciones: Object.entries(NOMBRE_FREC).map(([valor, texto]) => ({ valor, texto })) })}
         <div data-solo="cada-n" hidden>${campoTexto({ nombre: 'cadaDias', etiqueta: 'Cada cuántos días', tipo: 'number', valor: r?.cadaDias || '', attrs: { min: '1', step: '1', inputmode: 'numeric' } })}</div>
+        ${mostrarNegocio(d, r) ? selector({ nombre: 'negocioId', etiqueta: '¿A cuál negocio va?', valor: r?.negocioId || negocioDeIguala(d.negocios) || negocioIni(d), opciones: opcionesNegocios(d) }) : ''}
         ${campoFecha({ nombre: 'proximaFecha', etiqueta: r ? 'Próximo cobro' : 'Primer cobro', valor: r?.proximaFecha || hoyF, requerido: true })}
         <details class="detalles">
           <summary>Más opciones</summary>
           <div class="pila">
-            ${mostrarNegocio(d, r) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: r?.negocioId || negocioIni(d), opciones: opcionesNegocios(d) }) : ''}
             ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: r?.categoriaId || 'cat-honorarios', opciones: opcionesCategorias(d) })}
             ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: r?.nota || '' })}
           </div>

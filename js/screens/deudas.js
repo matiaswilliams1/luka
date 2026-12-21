@@ -50,10 +50,10 @@ function barraPagado(pagado, total) {
 }
 
 // Resultado del plan para un presupuesto: orden, mes libre y ahorro.
-function resultadoPlan(items, presupuesto, h) {
+function resultadoPlan(items, presupuesto, h, soloMinimos = false) {
   const r = planDePago(items, presupuesto, estrategia === 'bola-de-nieve' ? 'pequena' : 'cara', h);
   const por = new Map(items.map((x) => [x.id, x]));
-  const intro = r.alcanza ? `Con ${formatoPesos(presupuesto)} al mes puedes empezar así:` : `Para cubrir todos los mínimos te faltan ${formatoPesos(r.faltan)} al mes. Así repartes lo que tienes:`;
+  const intro = r.alcanza ? (soloMinimos ? `Con solo los mínimos (${formatoPesos(presupuesto)} al mes) ${r.mesLibre ? `quedas libre en ${mesLargo(r.mesLibre)}` : 'no terminas de pagar'}. ¿Puedes pagar más? Escríbelo aquí arriba.` : `Con ${formatoPesos(presupuesto)} al mes puedes empezar así:`) : `Para cubrir todos los mínimos te faltan ${formatoPesos(r.faltan)} al mes. Así repartes lo que tienes:`;
   const mejor = r.alcanza ? planDePago(items, presupuesto + 100000, estrategia === 'bola-de-nieve' ? 'pequena' : 'cara', h).mesLibre : null;
   return html`
     <p class="${r.alcanza ? 'texto-2' : 'banner banner--alerta'}">${intro}</p>
@@ -64,11 +64,11 @@ function resultadoPlan(items, presupuesto, h) {
       ruta: por.get(o.id)?.tipo === 'tarjeta' ? `tarjeta?id=${o.id}` : `deuda?id=${o.id}`,
     }))}</div>
     <p><strong>${r.mesLibre ? `Quedas libre de deudas en ${mesLargo(r.mesLibre)}` : 'Con este pago no terminas de pagar: sube lo que pagas al mes'}</strong></p>
-    ${r.ahorro > 0 ? html`<p class="texto-2">Te ahorras ${formatoPesos(r.ahorro)} en intereses frente a pagar solo los mínimos.</p>` : ''}
+    ${r.ahorro >= 1000 ? html`<p class="texto-2">Te ahorras ${formatoPesos(r.ahorro)} en intereses frente a pagar solo los mínimos.</p>` : ''}
     ${mejor && (!r.mesLibre || mejor < r.mesLibre) ? html`<p class="texto-2">Si pagas ${formatoPesos(100000)} más al mes, sales en ${mesLargo(mejor)}.</p>` : ''}`;
 }
 
-registrarPantalla('deudas', { titulo: 'Mis deudas', pestaña: 'deudas', render: renderDeudas });
+registrarPantalla('deudas', { titulo: 'Deudas y tarjetas', pestaña: 'deudas', render: renderDeudas });
 registrarPantalla('deuda', { titulo: 'Deuda', pestaña: 'deudas', atras: 'deudas', render: renderDeuda });
 
 async function renderDeudas(cont) {
@@ -130,11 +130,11 @@ async function renderDeudas(cont) {
         <h2 class="seccion-titulo">Tu plan para salir de deudas</h2>
         ${campoDinero({ nombre: 'presupuestoDeudas', etiqueta: '¿Cuánto puedes pagar al mes?', valor: presupuesto })}
         ${items.length >= 2 ? html`<div class="dt-chips" role="group" aria-label="Orden de pago">
-          <button type="button" class="dt-chip${estrategia === 'avalancha' ? ' dt-chip--activo' : ''}" aria-pressed="${estrategia === 'avalancha'}" data-accion="estrategia" data-valor="avalancha">Primero la más cara</button>
-          <button type="button" class="dt-chip${estrategia === 'bola-de-nieve' ? ' dt-chip--activo' : ''}" aria-pressed="${estrategia === 'bola-de-nieve'}" data-accion="estrategia" data-valor="bola-de-nieve">Primero la más pequeña</button>
+          <button type="button" class="dt-chip${estrategia === 'avalancha' ? ' dt-chip--activo' : ''}" aria-pressed="${estrategia === 'avalancha'}" data-accion="estrategia" data-valor="avalancha">Primero la que más intereses cobra</button>
+          <button type="button" class="dt-chip${estrategia === 'bola-de-nieve' ? ' dt-chip--activo' : ''}" aria-pressed="${estrategia === 'bola-de-nieve'}" data-accion="estrategia" data-valor="bola-de-nieve">Primero la más pequeña (te animas al cerrarla)</button>
         </div>
-        <p class="texto-2">${estrategia === 'avalancha' ? 'La más cara: la de mayor interés; ahorras más plata.' : 'La más pequeña: terminas una pronto y te motiva.'} ${ayuda(estrategia)}</p>` : ''}
-        <div data-plan aria-live="polite">${resultadoPlan(items, presupuesto, h)}</div>
+        <p class="texto-2">${estrategia === 'avalancha' ? 'Pagas primero la que más intereses cobra: ahorras más plata. Una deuda sin interés (con un familiar) va de última porque no cobra intereses.' : 'La más pequeña: terminas una pronto y te motiva.'} ${ayuda(estrategia)}</p>` : ''}
+        <div data-plan aria-live="polite">${resultadoPlan(items, presupuesto, h, !(guardado > 0))}</div>
       </section>` : ''}
     </div>`;
 
@@ -152,7 +152,8 @@ function engancharPresupuesto(cont, items, h) {
   const caja = cont.querySelector('[data-plan]');
   if (!campo || !caja) return;
   const valor = () => revisarPesos(campo.value).valor ?? 0;
-  campo.addEventListener('input', () => { try { montar(caja, resultadoPlan(items, valor(), h)); } catch (e) { console.error('Plan de deudas:', e?.message); } });
+  const minimosPlan = presupuestoInicial({}, items.reduce((t, x) => t + Math.min(x.minimo, x.saldo), 0));
+  campo.addEventListener('input', () => { try { montar(caja, resultadoPlan(items, valor(), h, !(store.ajustes()?.presupuestoDeudas > 0) && valor() === minimosPlan)); } catch (e) { console.error('Plan de deudas:', e?.message); } });
   campo.addEventListener('change', async () => {
     const v = valor();
     if (!(v > 0) || v === store.ajustes()?.presupuestoDeudas) return;

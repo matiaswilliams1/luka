@@ -12,7 +12,7 @@ registrarModulo({
   emoji: '💳',
   descripcion: 'Cupo, fecha de corte, pago mínimo y cuánto te cuestan los intereses',
   orden: 60,
-  pestana: { id: 'deudas', texto: 'Tarjetas', icono: 'deudas', ruta: 'deudas' },
+  pestana: { id: 'deudas', texto: 'Deudas y tarjetas', icono: 'deudas', ruta: 'deudas' },
   registrar: [
     { clave: 'compra-tarjeta', emoji: '💳', texto: 'Compra con tarjeta', abrir: () => abrirCompraTarjeta({}) },
     { clave: 'pago-tarjeta', emoji: '✅', texto: 'Pago de tarjeta', abrir: () => abrirPagarTarjeta() },

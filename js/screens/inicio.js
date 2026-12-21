@@ -7,9 +7,10 @@ import { estadoGuia, MODULOS_ACTIVABLES, modulosEfectivos } from '../data/esquem
 import { hoy, horaBogota, formatoRelativo, formatoCorto, sumarDias, diasEntre } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
 import { patrimonioNeto, saldosCuentas } from '../core/capital.js';
-import { quienMeDebe } from '../core/clientes.js';
-import { perfilInicio, resumenCobros, libreSemana, limpioHoy, cuotaCarro, cuentasNegativas, ordenarHoy, ventasDeHoy, porAcabarse, textoVencido, resumenHechoDetalle, mostrarRacha, partesCapital, horizonteLibre, libreHasta, textoAtraso, textoCapital, hormigaMes } from '../core/inicio.js';
+import { quienMeDebe, mostrarVender } from '../core/clientes.js';
+import { perfilInicio, resumenCobros, libreSemana, limpioHoy, cuotaCarro, cuentasNegativas, ordenarHoy, ventasDeHoy, porAcabarse, textoVencido, resumenHechoDetalle, actividadHoy, mostrarRacha, partesCapital, horizonteLibre, libreHasta, textoAtraso, textoCapital, hormigaMes } from '../core/inicio.js';
 import { apartadoMetas } from '../core/metas.js';
+import { faltaDelPlanMes } from '../core/deudas.js';
 import { calcularRacha } from '../core/racha.js';
 import { activos as modulosActivos, bloquesInicio, itemsFecha, aportesPatrimonio, ejecutar } from '../modulos/registro.js';
 
@@ -116,6 +117,7 @@ function lineaHormiga(d, h) {
 const subDeben = (t) => [t.fijosHoy > 0 ? `incluye ${$p(t.fijosHoy)} que cobras hoy` : '', t.n ? `${t.n} ${t.n === 1 ? 'vencido' : 'vencidos'} ▸` : ''].filter(Boolean).join(' · ');
 
 // V8: «Puedes gastar» descuenta lo que vence hasta el próximo ingreso (tarjetas, cuotas y fijos incluidos).
+const fechaLarga = (f) => `${Number(f.slice(8, 10))} de ${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][Number(f.slice(5, 7)) - 1]}`;
 function datoPuedesGastar({ d, h, hoyItems, proximos, enCuentas, estado }) {
   const ap = seguro('apartado', () => apartadoMetas(d.metas, d.aportesMeta)) || { total: 0, lista: [] };
   const hz = horizonteLibre(d, h);
@@ -124,19 +126,26 @@ function datoPuedesGastar({ d, h, hoyItems, proximos, enCuentas, estado }) {
   let todasTarj = [];
   try { todasTarj = tarjetasMod.proximoPagoTarjetas?.(d, h) || []; } catch (e) { console.error('Tarjetas:', e?.message); }
   const L = libreHasta({ enCuentas, items: itemsH, tarjetas: todasTarj, apartado: ap.total, hasta: hz.hasta });
+  // R6 #31: si la persona escribió cuánto paga al mes de deudas, lo que falta de ese plan este mes también se aparta.
+  const presPlan = Number(d.ajustes?.presupuestoDeudas) || 0;
+  const yaContado = L.restados.filter((r) => /^(deuda|tarjeta):/.test(r.clave || '')).reduce((t, r) => t + r.monto, 0) + L.tarjetas.reduce((t, r) => t + r.monto, 0);
+  const plan = seguro('plan', () => faltaDelPlanMes(d, h, presPlan, yaContado)) || 0;
+  L.libre -= plan; L.descontado += plan;
   const hasta = formatoCorto(hz.hasta);
+  const hastaLargo = fechaLarga(hz.hasta);
   const fila = (txt, val) => html`<div class="desglose"><span>${txt}</span><span>${formatoPesos(val)}</span></div>`;
   estado.desglose = html`
-    <p class="texto-2">Cuenta lo que vence hasta el ${hasta}${hz.ingreso ? ` (llega ${hz.ingreso.nombre})` : ''}.</p>
+    <p class="texto-2">Cuenta lo que vence hasta el ${hastaLargo}${hz.ingreso ? `, cuando te llega ${hz.ingreso.nombre}` : ''}.</p>
     ${fila('Plata en tus cuentas', enCuentas)}
     ${L.restados.map((r) => fila(`− ${r.titulo} · ${formatoCorto(r.fecha)}`, r.monto))}
     ${L.tarjetas.map((t) => fila(`− Tarjeta ${t.nombre} · ${formatoCorto(t.fecha)}`, t.monto))}
+    ${plan > 0 ? fila(`− Lo que falta de tu plan de deudas este mes (de ${formatoPesos(presPlan)})`, plan) : ''}
     ${ap.lista.map((m) => fila((d.metas || []).find((x) => x.id === m.id)?.estado === 'cumplida' ? `− Apartado en la meta cumplida ${m.nombre} (si ya lo usaste, ve a Metas y toca «Ya usé esta plata»)` : `− Apartado para ${m.nombre}`, m.valor))}
     <div class="desglose desglose--total"><strong>Puedes gastar</strong><strong>${formatoPesos(L.libre)}</strong></div>
-    ${L.restados.length || L.tarjetas.length || ap.lista.length ? '' : html`<p class="texto-2">No tienes pagos antes del ${hasta}.</p>`}`;
+    ${L.restados.length || L.tarjetas.length || ap.lista.length || plan > 0 ? '' : html`<p class="texto-2">No tienes pagos antes del ${hasta}.</p>`}`;
   let sub, rojo = true;
   if (L.libre < 0) { rojo = false; sub = `Te faltan ${$p(-L.libre)} para cubrir lo que vence antes del ${hasta}`; } // tono amable: sin rojo grande
-  else sub = L.descontado > 0 ? `Ya apartamos ${$p(L.descontado)} que vence hasta el ${hasta}${hz.ingreso ? ` (llega ${hz.ingreso.nombre})` : ''}`
+  else sub = L.descontado > 0 ? `Reservado para pagos hasta el ${hastaLargo}${hz.ingreso ? `, cuando te llega ${hz.ingreso.nombre}` : ''}: ${$p(L.descontado)}`
     : hz.ingreso ? 'No tienes pagos antes de tu próximo ingreso' : 'No tienes pagos en los próximos 30 días';
   return dato(html`Puedes gastar <button type="button" class="in-pregunta" data-accion="desglose-libre" aria-label="¿Cómo se calcula?">?</button>`, L.libre, sub, '', { rojo });
 }
@@ -151,7 +160,7 @@ function franja(perfil, { d, h, p, hoyItems, proximos, tarjetas, estado }) {
     const pct = r.total > 0 ? Math.max(0, Math.min(100, Math.round(100 * r.alDia / r.total))) : undefined;
     const sub = r.total <= 0 ? 'Hoy no te toca cobrar a nadie' : r.faltanMonto <= 0 ? '¡Ya cobraste todo lo de hoy!' : `Faltan ${$p(r.faltanMonto)} de ${$p(r.total)}`;
     a = dato('Cobrado hoy', r.cobrado, sub, '', { barra: pct });
-    b = dato(html`Capital total ${ayuda('capital-total')}`, cap.total, textoCapital(cap));
+    b = dato(html`Mi plata en total ${ayuda('capital-total')}`, cap.total, textoCapital(cap));
     if (r.pendientes.length) {
       const v = r.pendientes.slice(0, 3).map((x) => `${x.nombre} ${$p(x.monto)}`).join(' · ');
       const mas = r.pendientes.length > 3 ? ` y ${r.pendientes.length - 3} más` : '';
@@ -238,9 +247,11 @@ function itemHoy(it, h, { varios = false } = {}) {
     </div>
     <div class="fila__der">${cifra(it.monto, { tam: 's' })}</div>`;
   const tel = telLimpio(it.extra?.tel);
-  const contacto = !it.marca && (tel || it.extra?.wa) ? html`
+  const conWa = cobro && !it.marca && it.extra?.wa;
+  const contacto = !it.marca && (tel || conWa) ? html`
     ${tel ? html`<a class="in-icono" href="tel:${tel}" aria-label="Llamar a ${it.titulo}">📞</a>` : ''}
-    ${it.extra?.wa ? html`<a class="in-icono" href="${it.extra.wa}" target="_blank" rel="noopener" aria-label="WhatsApp a ${it.titulo}">💬</a>` : ''}` : '';
+    ${conWa ? html`<a class="btn btn--secundario btn--chico in-wa" href="${it.extra.wa}" target="_blank" rel="noopener" aria-label="Cobrar por WhatsApp a ${it.titulo}"><span aria-hidden="true">💬</span> WhatsApp</a>` : ''}
+    ${conWa && it.extra.waLibre && it.extra.clienteId ? html`<a class="in-wa-tel" href="#/cliente?id=${encodeURIComponent(it.extra.clienteId)}">Agregar teléfono</a>` : ''}` : '';
   let pie = '';
   if (it.marca) {
     pie = html`
@@ -265,6 +276,14 @@ function itemHoy(it, h, { varios = false } = {}) {
       </div>
       ${varios ? '' : pie}
     </div>`;
+}
+
+// «Deshacer» en una fila de cobro quita exactamente lo que la fila muestra: todos los pagos de hoy de ese préstamo.
+async function deshacerCobrosDeHoy(prestamoId) {
+  const hoyStr = hoy();
+  const pagos = store.listar('pagos').filter((x) => !x.deleted && x.prestamoId === prestamoId && x.tipo === 'pago' && x.fecha === hoyStr);
+  for (const g of pagos) await store.borrar('pagos', g.id);
+  toast(pagos.length > 1 ? `Listo, se deshicieron ${pagos.length} pagos (${$p(pagos.reduce((s, g) => s + g.valor, 0))})` : 'Listo, se deshizo');
 }
 
 const sePuedePagar = (it) => it.modulo === 'prestamos' && it.extra?.prestamoId && !it.marca && it.acciones?.some((a) => a.clave === 'pago');
@@ -292,6 +311,7 @@ function filaRuta(it, h, { varios = false } = {}) {
     ${sel ? html`<label class="in-casilla"><input type="checkbox" data-sel="${it.clave}" ${seleccion.has(it.clave) ? 'checked' : ''} aria-label="Seleccionar a ${nombre}"></label>` : ''}
     <button type="button" class="in-ruta__nombre" data-accion="hoy" data-item="${it.clave}" data-hoy="otro">${cuerpo}<span class="solo-lector"> · toca para otra cantidad o contacto</span></button>
     <span class="in-ruta__monto">${$p(valor || 0)}</span>
+    ${x.wa && !varios ? html`<a class="in-ruta__wa" href="${x.wa}" target="_blank" rel="noopener" aria-label="Cobrar por WhatsApp a ${nombre}">💬</a>` : ''}
     ${noPago
       ? boton('Deshacer', { variante: 'texto', chico: true, attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': 'deshacer' } })
       : varios ? '' : boton('✓ Pagó', { attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': 'pago', 'data-largo': '1', 'aria-label': `Pagó ${nombre} ${$p(it.monto || 0)}` } })}
@@ -346,16 +366,23 @@ function seccionHoy(hoyItems, h, perfil) {
     </section>`;
 }
 
-function seccionHecho(hoyItems, h, perfil) {
+const filaSuelta = (f) => html`<div class="cobro n-item"><div class="in-fila"><div class="cobro__cabeza">
+  <span class="n-item__emoji" aria-hidden="true">${f.entro ? '💰' : '💸'}</span>
+  <div class="fila__cuerpo"><div class="fila__titulo in-completo">${f.titulo}</div></div>
+  <div class="fila__der">${cifra(f.valor, { tam: 's' })}</div></div></div></div>`;
+
+function seccionHecho(hoyItems, h, perfil, d) {
   const hechos = hoyItems.filter((it) => !sigueEnHoy(it));
-  if (!hechos.length) return '';
-  const r = resumenHechoDetalle([...hechos, ...hoyItems.filter((it) => !it.marca && it.extra?.pagadoHoy > 0)]); // los abonos parciales también suman: cuadra con «Cobrado hoy»
-  if (!r.n) return '';
+  const parciales = hoyItems.filter((it) => !it.marca && it.extra?.pagadoHoy > 0); // los abonos parciales también suman: cuadra con «Cobrado hoy»
+  const r = resumenHechoDetalle([...hechos, ...parciales]);
+  const act = actividadHoy(d, h, [...hechos, ...parciales]); // gastos, ingresos, préstamos entregados, tarjetas y ventas anotados hoy
+  if (!r.n && !act.filas.length) return '';
   const noPago = hoyItems.filter((it) => it.extra?.noPago && it.marca).length;
-  const partes = perfil === 'prestamista'
+  const soloCobros = perfil === 'prestamista' && !act.filas.length && r.n === r.cobros;
+  const partes = soloCobros
     ? [`${r.cobros} ${r.cobros === 1 ? 'cobro' : 'cobros'}`, r.cobrado ? $p(r.cobrado) : '', noPago ? `${noPago} no pagó` : '']
-    : [String(r.n), r.entro ? `entró ${$p(r.entro)}` : '', r.salio ? `salió ${$p(r.salio)}` : ''];
-  return html`<details class="in-hecho" ${hechoAbierto ? 'open' : ''}><summary>Hecho hoy: ${partes.filter(Boolean).join(' · ')} ▸</summary><div class="tarjeta">${hechos.map((it) => (esRuta(it) && !it.marca ? filaRuta(it, h) : itemHoy(it, h)))}</div></details>`;
+    : [String(r.n + act.filas.length), act.entro ? `entró ${$p(act.entro)}` : '', act.salio ? `salió ${$p(act.salio)}` : '', noPago ? `${noPago} no pagó` : ''];
+  return html`<details class="in-hecho" ${hechoAbierto ? 'open' : ''}><summary>${soloCobros ? 'Ya cobré hoy' : 'Hecho hoy'}: ${partes.filter(Boolean).join(' · ')} ▸</summary><div class="tarjeta">${hechos.map((it) => (esRuta(it) && !it.marca ? filaRuta(it, h) : itemHoy(it, h)))}${act.filas.map(filaSuelta)}</div></details>`;
 }
 
 const textoTarjeta = (t) => tarjetasMod.textoProximoPago?.(t) || `${t.nombre} · paga antes del ${formatoCorto(t.fecha)} · mínimo ${formatoPesos(t.minimo)}${t.estimado ? ' (aprox.)' : ''}`;
@@ -471,13 +498,14 @@ registrarPantalla('inicio', {
               <span class="banner__texto"><strong>¿Ya anotaste lo de hoy?</strong><br>Anota tus gastos y cobros de hoy.</span>
               ${boton('Anotar', { chico: true, attrs: { 'data-accion': 'registrar' } })}
             </div>` : ''}
+          ${mostrarVender(modulosEfectivos(aj, d)) ? html`<div class="in-vender">${boton('Vender', { bloque: true, attrs: { 'data-accion': 'vender' } })}</div>` : ''}
           <div class="in-columnas">
             <div class="in-col pila pila--grande">
               ${seguro('franja', () => franja(perfil, { d, h, p: patrimonio, hoyItems, proximos, tarjetas, estado }))}
               ${seguro('rojas', () => lineasRojas(d))}
               ${perfil === 'prestamista' ? '' : plan}
               ${seguro('hoy', () => seccionHoy(hoyItems, h, perfil))}
-              ${seguro('hecho', () => seccionHecho(hoyItems, h, perfil))}
+              ${seguro('hecho', () => seccionHecho(hoyItems, h, perfil, d))}
             </div>
             <div class="in-col pila pila--grande">
               ${perfil === 'prestamista' ? plan : ''}
@@ -577,6 +605,7 @@ registrarPantalla('inicio', {
       }
       if (accion === 'desglose-libre') { if (desgloseLibre) abrirHoja({ titulo: 'Cómo sale lo que puedes gastar', ancho: 'ancho', contenido: desgloseLibre }); return; }
       if (accion === 'registrar') { (await de('registrar'))?.abrirRegistrar(); return; }
+      if (accion === 'vender') { (await de('inventario'))?.abrirVenta({}); return; }
       if (accion === 'importar') { ir('importar'); return; }
       if (accion === 'guia') { ir('guia'); return; }
       if (accion === 'primera-cuenta') { (await de('cuentas'))?.abrirFormCuenta(); return; }
@@ -603,7 +632,10 @@ registrarPantalla('inicio', {
         const item = items.get(el.dataset.item);
         if (!item || el.disabled) return;
         el.disabled = true; // evita doble toque mientras se guarda
-        try { await ejecutar(item, el.dataset.hoy); }
+        try {
+          if (el.dataset.hoy === 'deshacer' && item.modulo === 'prestamos' && item.extra?.prestamoId && !item.extra.noPago) await deshacerCobrosDeHoy(item.extra.prestamoId);
+          else await ejecutar(item, el.dataset.hoy);
+        }
         catch (e) { console.error('Acción de Hoy:', e?.message); toast('No se pudo guardar. Intenta de nuevo', { tipo: 'error' }); }
         finally { el.disabled = false; }
       }

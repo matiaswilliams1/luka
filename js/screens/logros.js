@@ -10,6 +10,10 @@ import { calcularRacha } from '../core/racha.js';
 import { perfilInicio, mostrarRacha } from '../core/inicio.js';
 import { ayuda } from '../ui/ayuda.js';
 
+// Medallas que solo tienen sentido si la persona tiene lo que miden (una ganada siempre se ve).
+const REQUIERE = { 'tarjeta-total': (d) => (d.tarjetas || []).some((t) => !t.deleted) };
+export const medallaAplica = (x, d, ganada) => ganada || !REQUIERE[x.id] || REQUIERE[x.id](d);
+
 const reducido = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Tarjeta con medalla que aparece y rebota (1,2 s) + confeti + vibración. Con movimiento reducido, solo el aviso.
@@ -39,10 +43,11 @@ export function tarjetaNivel(datos) {
     <section class="tarjeta mo-nivel" aria-label="Tu nivel">
       <div class="mo-nivel__emoji" aria-hidden="true">${n.emoji}</div>
       <div class="mo-nivel__cuerpo">
-        <div class="mo-nivel__nombre">Nivel ${n.nivel} · ${n.nombre} ${ayuda('nivel')}</div>
-        <div class="mo-nivel__xp">${xp} XP ${ayuda('xp')}</div>
+        <div class="mo-nivel__nombre">Vas en «${n.nombre}» ${ayuda('nivel')}</div>
+        <div class="mo-nivel__xp">${xp} puntos ${ayuda('xp')}</div>
+        <div class="texto-2 mo-pequeno">Los puntos son un premio por tu constancia: no valen plata, solo te animan a seguir.</div>
         <div class="mo-barra" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(n.progreso * 100)}"><span style="width:${Math.round(n.progreso * 100)}%"></span></div>
-        <div class="texto-2 mo-pequeno">${sig ? `Te faltan ${n.hasta - xp} XP para ${sig[1]} ${sig[2]}` : '¡Llegaste al nivel más alto!'}</div>
+        <div class="texto-2 mo-pequeno">${sig ? `Te faltan ${n.hasta - xp} puntos para «${sig[1]}» ${sig[2]}` : '¡Llegaste al nivel más alto!'}</div>
       </div>
     </section>`;
 }
@@ -58,7 +63,7 @@ registrarPantalla('logros', {
     const elegidos = modulosEfectivos(d.ajustes, d);
     const defs = registro.modulos()
       .flatMap((m) => (m.logros || []).map((x) => ({ x, ok: m.siempre || elegidos.has(m.id) })))
-      .filter(({ x, ok }) => ganados.has(x.id) || (x.modulo ? elegidos.has(x.modulo) : ok))
+      .filter(({ x, ok }) => medallaAplica(x, d, ganados.has(x.id)) && (ganados.has(x.id) || (x.modulo ? elegidos.has(x.modulo) : ok)))
       .map(({ x }) => x);
     const obtenidos = defs.filter((x) => ganados.has(x.id)).length;
     const racha = calcularRacha((d.actividad || []).map((a) => a.id), hoy());
@@ -85,7 +90,7 @@ registrarPantalla('logros', {
             })}
           </div>
         </section>
-        <p class="texto-3 centro mo-pequeno">Cada día que registras suma 10 XP, cada registro 2 XP y cada medalla 50 XP.</p>
+        <p class="texto-3 centro mo-pequeno">Cada día que registras suma 10 puntos, cada registro 2 y cada medalla 50.</p>
       </div>`);
     const onCambio = async (ev) => {
       if (!ev.target?.matches?.('[data-racha-inicio]')) return;

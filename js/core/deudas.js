@@ -4,7 +4,6 @@ import { formatoPesos, formatoPorcentaje } from './dinero.js';
 import { estadoPrestamo, FRECUENCIAS } from './prestamos.js';
 import { tasaReal } from './tasa.js';
 import { fechasTarjetas, estadoTarjeta, proximoPagoMinimo, HORIZONTE_DIAS, cuentaDePago } from './tarjetas.js';
-import { totalMensual } from './recurrentes.js';
 
 const esEntero = (n) => Number.isInteger(n);
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
@@ -320,14 +319,18 @@ export function fechaDelFijo(rec, fechaDeuda) {
   return { distinta: !!(fechaFijo && fechaDeuda && fechaFijo.slice(8, 10) !== fechaDeuda.slice(8, 10)), fechaFijo, fechaDeuda };
 }
 
-const redondeoArriba = (n) => Math.ceil(n / 10000) * 10000;
-// Con lo que sobra de los fijos (ingresos − gastos) se arranca el plan; si no hay, con los mínimos.
+// R6 #30: mientras la persona no escriba cuánto puede pagar, el plan arranca con la suma de los mínimos (no con lo que sobra del sueldo, que se ve irreal).
 export function presupuestoInicial(d, minimos) {
-  // La cuota de una deuda viva que ya está como gasto fijo no se resta otra vez.
-  const yaEnDeuda = new Set((d.deudas || []).filter((x) => !x.deleted && x.estado !== 'cerrada').map((x) => gastoFijoParecido(x, d.recurrentes || [])?.id).filter(Boolean));
-  const fijos = (d.recurrentes || []).filter((r) => !yaEnDeuda.has(r.id));
-  const libre = totalMensual(fijos, 'ingreso') - totalMensual(fijos, 'gasto');
-  return libre > 0 ? Math.round(libre) : redondeoArriba(minimos);
+  return Math.ceil(minimos || 0);
+}
+
+// R6 #31: lo que falta pagar del plan este mes (presupuesto − pagado en el mes − lo que ya se cuenta como cuota o mínimo pendiente).
+export function faltaDelPlanMes(datos, hoy, presupuesto, yaContado = 0) {
+  if (!(presupuesto > 0)) return 0;
+  const mes = hoy.slice(0, 7);
+  const delMes = (l) => vivos(l).filter((x) => String(x.fecha).slice(0, 7) === mes && x.fecha <= hoy).reduce((s, x) => s + (x.valor || 0), 0);
+  const pagado = delMes(datos.pagosDeuda) + delMes(datos.pagosTarjeta);
+  return Math.max(0, Math.round(presupuesto - pagado - yaContado));
 }
 
 // E24: un gasto fijo vivo con valor y día (o nombre) parecidos a la cuota de la deuda: se contaría dos veces.

@@ -40,6 +40,13 @@ export function categoriasACrear(idsPerfil, categoriasExistentes) {
     && !vivas.some((x) => x.id === c.id || (x.tipo === c.tipo && norm(x.nombre) === norm(c.nombre))));
 }
 
+// R6 #10: ¿trabaja por cuenta propia? (negocio de ventas, servicios o comisiones, o conductor/domiciliario). Un pensionado no.
+export const trabajaPorCuentaPropia = (mods, perfiles) => {
+  const m = mods instanceof Set ? mods : new Set(mods || []);
+  const p = perfiles instanceof Set ? perfiles : new Set(perfiles || []);
+  return ['compraventa', 'servicios', 'comisiones'].some((k) => m.has(k)) || p.has('conductor') || p.has('domicilios');
+};
+
 export const ORDEN_PERFIL = ['conductor', 'domicilios', 'empleado', 'pensionado', 'estudiante', 'gastos'];
 export const perfilDeGuia = (ids) => ORDEN_PERFIL.find((p) => (ids || []).includes(p)) || null;
 // C11: todos los perfiles marcados en la guía, en orden.

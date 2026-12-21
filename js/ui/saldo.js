@@ -27,7 +27,7 @@ export async function elegirCuenta({ cuentaId, valor, anterior = 0, excluir = []
         <p class="texto-2">Tiene ${formatoPesos(saldo)} y vas a sacar ${formatoPesos(valor)}.${otras.length ? '' : ' Ninguna otra cuenta tiene suficiente.'}</p>
         <div class="rc-botones">
           ${otras.map((o) => boton(`${transferencia ? 'Transferir desde' : 'Pagar con'} ${o.nombre} (${formatoPesos(o.saldo)})`, { bloque: true, attrs: { 'data-pagar': o.id } }))}
-          ${boton(`Dejar ${cuenta.nombre} en negativo`, { variante: 'secundario', bloque: true, attrs: { 'data-seguir': true } })}
+          ${boton(`Registrarlo igual (${cuenta.nombre} quedará en negativo)`, { variante: 'secundario', bloque: true, attrs: { 'data-seguir': true } })}
           ${boton('Cancelar', { variante: 'texto', bloque: true, attrs: { 'data-cerrar': true } })}
         </div>
       </div>`,

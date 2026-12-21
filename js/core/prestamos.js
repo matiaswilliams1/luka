@@ -184,12 +184,18 @@ export function estadoPrestamo(p, pagos, hoy) {
   const saldoSinMora = cuotas.reduce((s, c) => s + c.faltante, 0);
   const saldo = Math.max(0, saldoSinMora + moraPendiente);
   const sinFecha = p.abierto === true && !esFechaValida(p.fechaCobro); // «me abona cuando pueda»: no se atrasa
+  const marcas = todos
+    .filter((x) => (x.tipo === 'pago' || x.tipo === 'nopago') && x.fecha === hoy)
+    .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  const ultima = marcas[marcas.length - 1];
+  // «No pagó» hoy: la cuota de hoy ya cuenta como vencida (si no, el cliente seguía «Al día»).
+  const noPagoHoy = ultima?.tipo === 'nopago' && !cerradoManual && !sinFecha;
   for (const c of cuotas) {
-    c.estado = c.faltante <= 0 ? 'pagada' : c.fecha < hoyEf && !sinFecha ? 'vencida' : c.fecha === hoyEf ? 'hoy' : 'pendiente';
+    c.estado = c.faltante <= 0 ? 'pagada' : (c.fecha < hoyEf || (noPagoHoy && c.fecha === hoyEf)) && !sinFecha ? 'vencida' : c.fecha === hoyEf ? 'hoy' : 'pendiente';
   }
   const vencidas = cuotas.filter((c) => c.estado === 'vencida');
   const vencido = vencidas.reduce((s, c) => s + c.faltante, 0);
-  const cuotaHoy = cuotas.find((c) => c.fecha === hoyEf) || null;
+  const cuotaHoy = cuotas.find((c) => c.fecha === hoyEf && c.estado !== 'vencida') || null; // con «No pagó» hoy ya cuenta como vencida
   const proximaCuota = cuotas.find((c) => c.faltante > 0 && c.fecha >= hoyEf) || null;
 
   let estado;
@@ -198,11 +204,6 @@ export function estadoPrestamo(p, pagos, hoy) {
   else if (moraCausada > 0 || (cierre && hoyEf > cierre && !sinFecha)) estado = 'en-mora';
   else if (vencido > 0) estado = 'atrasado';
   else estado = 'al-dia';
-
-  const marcas = todos
-    .filter((x) => (x.tipo === 'pago' || x.tipo === 'nopago') && x.fecha === hoy)
-    .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
-  const ultima = marcas[marcas.length - 1];
 
   return {
     estado,
@@ -216,7 +217,7 @@ export function estadoPrestamo(p, pagos, hoy) {
     vencido, cuotaHoy, proximaCuota,
     aCobrarHoy: vencido + (cuotaHoy ? cuotaHoy.faltante : 0) + moraPendiente,
     fechaCierre: cierre,
-    diasAtraso: vencidas.length ? diasEntre(vencidas[0].fecha, hoyEf) : 0,
+    diasAtraso: vencidas.length ? Math.max(1, diasEntre(vencidas[0].fecha, hoyEf)) : 0,
     marcaHoy: ultima ? { tipo: ultima.tipo, pagoId: ultima.id } : null,
     ganancia: p.porCompletar && !p.entregado ? null : p.totalDevolver - (p.entregado || 0) - (p.arrastre || 0),
   };
@@ -364,6 +365,7 @@ export function vistaPreviaPago(p, pagos, { valor, fecha }, hoy) {
   // Lo que el pago abona a cuotas que no alcanza a cubrir completas (después de mora y cuotas enteras).
   const sobrante = despues.cuotas.reduce((s, c, i) => s + (c.faltante > 0 ? Math.max(0, c.abonado - (antes.cuotas[i]?.abonado || 0)) : 0), 0);
   return {
+    sinCuotas: p.abierto === true,
     saldoAntes: antes.saldo,
     saldoDespues: despues.saldo,
     sobrante,
@@ -384,6 +386,7 @@ export function textoVistaPago(vista, valor) {
     const queda0 = `Queda debiendo ${$(vista.saldoDespues)}.`;
     if (antes > despues && despues === 0) return `Tus ${$(valor)} pagan el recargo de ${$(antes)} y abonan ${$(Math.max(0, valor - antes))} a la cuota más atrasada. ${queda0}`;
     if (antes > despues) return `Tus ${$(valor)} abonan a la cuota más atrasada y el recargo baja de ${$(antes)} a ${$(despues)}. ${queda0}`;
+    if (vista.sinCuotas) return queda0.replace('Queda', `Tus ${$(valor)} abonan. Queda`);
     return `Tus ${$(valor)} abonan a la ${antes > 0 ? 'cuota más atrasada' : 'cuota que sigue'}. ${queda0}`;
   }
   const cuotas = `${n} cuota${n === 1 ? '' : 's'}`;
@@ -397,12 +400,13 @@ export function textoVistaPago(vista, valor) {
   return `Tus ${$(valor)} cubren ${cuotas}. ${queda}`;
 }
 
-/** Montos rápidos para «Pagó otra cantidad»: la mitad (a miles), 20.000 y 30.000; solo los menores que lo sugerido. */
-export function chipsPago(sugerido) {
-  const mitad = Math.ceil(sugerido / 2 / 1000) * 1000;
+/** Montos rápidos para «Pagó otra cantidad», sacados del préstamo: la cuota, la mitad del saldo y todo el saldo (redondeados a miles). */
+export function chipsPago(sugerido, { cuota = 0, saldo = 0 } = {}) {
+  const mil = (v) => Math.ceil(v / 1000) * 1000;
+  const tope = saldo > 0 ? saldo : sugerido;
   const out = [];
-  for (const v of [mitad, 20000, 30000]) if (v > 0 && v < sugerido && !out.includes(v)) out.push(v);
-  return out.slice(0, 3);
+  for (const v of [cuota > 0 ? mil(cuota) : 0, mil(tope / 2), tope]) if (v > 0 && v <= tope && v !== sugerido && !out.includes(v)) out.push(v);
+  return out.sort((a, b) => a - b).slice(0, 3);
 }
 
 /** V32: «No pagó» no tiene sentido en cuenta abierta, fiado ni antes de la primera cuota. */

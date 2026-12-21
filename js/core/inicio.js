@@ -1,7 +1,7 @@
 // Luka$ — cifras del Inicio por perfil (puro, sin DOM).
 import { estadoDeuda } from './deudas.js';
 import { sumarDias, diasEntre } from './fechas.js';
-import { capitalTotal } from './capital.js';
+import { capitalTotal, flujosCaja } from './capital.js';
 import { estadoProducto } from './inventario.js';
 import { siguienteFecha } from './recurrentes.js';
 import { formatoPesos } from './dinero.js';
@@ -89,6 +89,32 @@ export function resumenHechoDetalle(items) {
   return { n, cobros, cobrado: entro, noPago, entro, salio };
 }
 
+// Todo lo que de verdad entró y salió hoy (gastos e ingresos sueltos, préstamos entregados, pagos de tarjeta, ventas, abonos…).
+// `cubiertos` = filas de «Hecho hoy» que ya muestran su plata (para no repetirla): trae `filas` con lo que falta mostrar.
+export function actividadHoy(datos, hoy, cubiertos = []) {
+  const ids = new Set(), prestamos = new Set(), tarjetas = new Set(), iguales = new Set();
+  for (const it of cubiertos || []) {
+    const x = it.extra || {};
+    for (const k of [x.movId, x.pagoId, x.id]) if (k) ids.add(k);
+    if (x.prestamoId) prestamos.add(x.prestamoId);
+    if (x.tarjetaId) tarjetas.add(x.tarjetaId);
+    if (x.recurrenteId) iguales.add(x.recurrenteId);
+  }
+  const por = (col, id) => (datos[col] || []).find((r) => r.id === id);
+  let entro = 0, salio = 0;
+  const filas = [];
+  for (const f of flujosCaja(datos, hoy, hoy)) {
+    if (!f.valor) continue;
+    if (f.valor > 0) entro += f.valor; else salio -= f.valor;
+    const { col, id } = f.ref || {};
+    const g = col === 'pagos' ? por('pagos', id) : col === 'pagosTarjeta' ? por('pagosTarjeta', id) : col === 'serviciosPrestados' ? por('serviciosPrestados', id) : null;
+    const cubierto = ids.has(id) || (col === 'pagos' && g && prestamos.has(g.prestamoId)) || (col === 'pagosTarjeta' && g && tarjetas.has(g.tarjetaId))
+      || (col === 'serviciosPrestados' && g?.recurrenteId && iguales.has(g.recurrenteId));
+    if (!cubierto) filas.push({ clave: `${col}:${id}`, titulo: f.titulo || (f.valor > 0 ? 'Ingreso' : 'Gasto'), valor: Math.abs(f.valor), entro: f.valor > 0 });
+  }
+  return { entro, salio, filas };
+}
+
 // «ayer no pagó · debe $25.000 + mora $2.500» (V2)
 export function textoAtraso({ diasAtraso = 0, ultimoNoPago = null, debe = 0, mora = 0, hoy, noPagoHoy = false }) {
   const resto = `debe ${formatoPesos(debe)}${mora > 0 ? ` + mora ${formatoPesos(mora)}` : ''}`;
@@ -100,7 +126,7 @@ export function textoAtraso({ diasAtraso = 0, ultimoNoPago = null, debe = 0, mor
 
 // V38: línea corta del capital.
 export function textoCapital(cap) {
-  return `En cuentas ${formatoPesos(cap.enCuentas)} · En la calle ${formatoPesos(cap.enLaCalle)}${cap.interesesPorCobrar > 0 ? ` (incl. ${formatoPesos(cap.interesesPorCobrar)} de intereses)` : ''}`;
+  return `En cuentas ${formatoPesos(cap.enCuentas)} · En la calle ${formatoPesos(cap.enLaCalle)}${cap.interesesPorCobrar > 0 ? ` (con ${formatoPesos(cap.interesesPorCobrar)} de intereses por cobrar)` : ''}`;
 }
 
 // Gasto hormiga del mes contra su tope (opcional).

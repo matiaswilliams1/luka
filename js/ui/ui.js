@@ -93,7 +93,7 @@ export function toast(mensaje, { tipo = 'info', duracion = 3000, accion } = {}) 
   const c = capaToasts();
   while (c.children.length >= 3) c.firstChild.remove();
   c.append(t);
-  setTimeout(quitar, accion ? Math.max(duracion, 5000) : duracion);
+  setTimeout(quitar, accion ? Math.max(duracion, 8000) : duracion);
 }
 
 // ---------- Hojas ----------

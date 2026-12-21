@@ -10,7 +10,7 @@ import { formatoPesos, formatoPorcentaje, formatoMiles, leerPesos } from '../cor
 import { esFechaValida, formatoFecha, formatoCorto, sumarDias, hoy } from '../core/fechas.js';
 import { nuevoId } from '../data/esquema.js';
 import { normalizarNombre } from '../core/nota.js';
-import { calcularPorcentaje, calcularTotal, calcularCuota, validarPrestamo, cronograma, fechaCierre } from '../core/prestamos.js';
+import { calcularPorcentaje, calcularTotal, calcularCuota, validarPrestamo, cronograma, fechaCierre, estadoPrestamo } from '../core/prestamos.js';
 import { tasaReal, tasaVisible } from '../core/tasa.js';
 import * as anotar from '../core/anotar.js';
 import { esTienda, palabrasCredito, mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
@@ -30,6 +30,10 @@ const unidadesTexto = (n) => `${n} unidad${n === 1 ? '' : 'es'}`;
 const entero = (s) => { const n = parseInt(String(s ?? ''), 10); return Number.isFinite(n) ? n : null; };
 const decimal = (s) => { const n = parseFloat(String(s ?? '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
 const fmtPct = (n) => (n == null ? '' : String(n).replace('.', ','));
+/** Una sola explicación de lo que deja una venta en cuotas: la venta y el recargo por financiar. */
+export const textoGananciaCuotas = (ganancia, recargo) => (recargo > 0
+  ? `Ganas ${formatoPesos(ganancia)} en la venta y ${formatoPesos(recargo)} por venderlo en cuotas: ${formatoPesos(ganancia + recargo)} en total`
+  : `Ganas ${formatoPesos(ganancia)} en la venta`);
 
 /** Cuenta donde entra la plata si nadie dijo cuál: efectivo, y si no, la primera. null si no hay cuentas. */
 export function cuentaPorDefecto(d = store.datos(), sentido = 'entra') {
@@ -559,7 +563,7 @@ export async function abrirVenta({ productoId = null, id = null, cobro = 'contad
         <div class="pila" data-lineas></div>
         ${boton('+ Agregar otro producto', { variante: 'secundario', bloque: true, attrs: { 'data-agregar': '1' } })}
         <div class="ng-total" data-total aria-live="polite"></div>
-        ${segmentado({ nombre: 'cobro', etiqueta: '¿Cómo te pagan?', valor: ['contado', 'fiado', 'cuotas'].includes(cobro) ? cobro : 'contado', opciones: [{ valor: 'contado', texto: '💵 De contado' }, { valor: 'fiado', texto: tienda ? '📒 Fiado' : '🧾 A crédito sin cuotas' }, { valor: 'cuotas', texto: '🗓️ A cuotas' }] })}
+        ${segmentado({ nombre: 'cobro', etiqueta: '¿Cómo te pagan?', valor: ['contado', 'fiado', 'cuotas'].includes(cobro) ? cobro : 'contado', opciones: [{ valor: 'contado', texto: '💵 De contado' }, { valor: 'fiado', texto: tienda ? '📒 Le fié' : '🧾 Me paga después' }, { valor: 'cuotas', texto: '🗓️ Me paga en cuotas' }] })}
         <div data-solo="contado">${selector({ nombre: 'cuentaId', etiqueta: 'Entra a la cuenta', valor: cuentaPorDefecto(d) || '', opciones: cuentas })}</div>
         ${selector({ nombre: 'clienteId', etiqueta: 'Cliente (opcional)', valor: clienteId || '', opciones: opcionesClientes(d, 'Sin cliente') })}
         <p class="texto-3" data-solo="fiado" hidden>${tienda ? 'Queda en su cuenta de fiados: abona cuando pueda, sin cuotas ni recargo.' : 'Abona cuando pueda, sin cuotas ni recargo.'}</p>
@@ -686,8 +690,8 @@ export async function abrirVenta({ productoId = null, id = null, cobro = 'contad
             filas.push(filaVivo('Cuotas', `${n} de ${formatoPesos(cuota)}${ultima !== cuota ? ` (la última, ${formatoPesos(ultima)})` : ''}`));
             filas.push(filaVivo('Recargo por financiar', formatoPesos(t - valor)));
             if (cierre) filas.push(filaVivo('Última cuota', formatoFecha(cierre)));
-            if (tv.corto) filas.push(html`<span class="texto-2">${tv.textoCorto}</span>`);
-            else if (tv.mensualTexto) filas.push(html`<div class="ng-vivo__fila"><span class="texto-2">Tasa real ${ayuda('tasa-real')}</span><b>${tv.mensualTexto} mensual</b></div>`);
+            filas.push(html`<span class="texto-2">${textoGananciaCuotas(ganancia, t - valor)}</span>`);
+            if (!tv.corto && tv.mensualTexto) filas.push(html`<div class="ng-vivo__fila"><span class="texto-2">Tasa real ${ayuda('tasa-real')}</span><b>${tv.mensualTexto} mensual</b></div>`);
           } catch { /* sin vista previa */ }
         } else filas.push(html`<span class="texto-2">Escribe el total y las cuotas para ver el plan.</span>`);
       }
@@ -794,7 +798,7 @@ async function abrirEditarVenta({ productoId = null, id = null } = {}) {
           ${campoTexto({ nombre: 'unidades', etiqueta: 'Unidades', tipo: 'number', valor: editado?.unidades || 1, requerido: true, attrs: { min: '1', step: '1', inputmode: 'numeric' } })}
           ${campoDinero({ nombre: 'valor', etiqueta: 'Valor de la venta', valor: editado?.valor || (prodIni.precio || null), requerido: true })}
         </div>
-        ${editado ? '' : segmentado({ nombre: 'cobro', etiqueta: '¿Cómo te pagan?', valor: 'contado', opciones: [{ valor: 'contado', texto: '💵 De contado' }, { valor: 'credito', texto: '🧾 A crédito (cuotas)' }] })}
+        ${editado ? '' : segmentado({ nombre: 'cobro', etiqueta: '¿Cómo te pagan?', valor: 'contado', opciones: [{ valor: 'contado', texto: '💵 De contado' }, { valor: 'credito', texto: '🗓️ Me paga en cuotas' }] })}
         <div data-solo="contado">${selector({ nombre: 'cuentaId', etiqueta: 'Entra a la cuenta', valor: editado?.cuentaId || cuentaPorDefecto(d) || '', opciones: cuentas })}</div>
         ${selector({ nombre: 'clienteId', etiqueta: 'Cliente (opcional)', valor: editado?.clienteId || '', opciones: opcionesClientes(d, 'Sin cliente') })}
         <div class="ng-plan" data-solo="credito" hidden>
@@ -903,6 +907,7 @@ async function abrirEditarVenta({ productoId = null, id = null } = {}) {
             const tasa = tasaReal(r.prestamo); const cierre = fechaCierre(r.prestamo);
             filas.push(filaVivo('Cuotas', `${n} de ${formatoPesos(cuota)}${ultima !== cuota ? ` (la última, ${formatoPesos(ultima)})` : ''}`));
             filas.push(filaVivo('Recargo por financiar', formatoPesos(t - valor)));
+            filas.push(html`<span class="texto-2">${textoGananciaCuotas(ganancia, t - valor)}</span>`);
             if (cierre) filas.push(filaVivo('Última cuota', formatoFecha(cierre)));
             if (tasa) filas.push(html`<div class="ng-vivo__fila"><span class="texto-2">Tasa real ${ayuda('tasa-real')}</span><b>${formatoPorcentaje(tasa.mensual)} mensual</b></div>`);
           } catch { /* sin vista previa */ }
@@ -982,6 +987,8 @@ function verVentaCredito(m) {
   const grupo = m.grupoVenta ? store.datos().movInventario.filter((x) => x.grupoVenta === m.grupoVenta && !x.deleted) : [m];
   const abonos = store.datos().pagos.filter((x) => x.prestamoId === m.prestamoId && !x.deleted && x.tipo === 'pago');
   const totalAbonos = abonos.reduce((n, x) => n + (x.valor || 0), 0);
+  let cuotasVenta = [];
+  try { cuotasVenta = prestamo && !prestamo.fiado && prestamo.numCuotas > 1 ? estadoPrestamo(prestamo, store.datos().pagos, hoy()).cuotas : []; } catch { /* sin cronograma */ }
   return new Promise((resolve) => {
     let resultado = null;
     const h = abrirHoja({
@@ -995,7 +1002,8 @@ function verVentaCredito(m) {
           ${prestamo ? filaVivo(prestamo.fiado ? 'Total de la cuenta' : 'Total en cuotas', formatoPesos(prestamo.totalDevolver)) : ''}
           ${filaVivo('Fecha', formatoFecha(m.fecha))}
         </div>
-        <p class="texto-2">Las cuotas, los pagos y la mora se manejan en la venta.</p>
+        ${cuotasVenta.length ? html`<div class="pila pila--chica">${cuotasVenta.map((q) => html`<div class="fila__linea"><span>Cuota ${q.n} · ${formatoCorto(q.fecha)} · ${formatoPesos(q.monto)}</span> ${q.estado === 'pagada' ? etiqueta('Pagada', 'ok') : q.estado === 'vencida' ? etiqueta('Atrasada', 'peligro') : etiqueta('Falta pagar', 'neutro')}</div>`)}</div>` : ''}
+        <p class="texto-2">Los pagos y la mora se manejan en la venta.</p>
         ${prestamo ? boton(abonos.length ? 'Ver abonos ▸' : 'Ver la venta', { bloque: true, attrs: { 'data-ver': '1' } }) : ''}
         ${boton(abonos.length ? 'Borrar venta y sus abonos' : 'Borrar venta', { variante: 'peligro', bloque: true, attrs: { 'data-borrar': '1' } })}
       </div>`,

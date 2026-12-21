@@ -20,7 +20,7 @@ export async function abrirFiadoRapido({ clienteId = null } = {}) {
   const negocioId = negocioAlGuardar('', null, (d.negocios.find((n) => n.id === 'neg-compraventa') || d.negocios.find((n) => n.id !== 'neg-personal') || { id: 'neg-personal' }).id);
   const conInventario = modulosEfectivos(d.ajustes, d).has('compraventa') && (d.productos || []).some((x) => !x.deleted);
   return hojaForm({
-    titulo: 'Fiado rápido',
+    titulo: 'Le fié a alguien',
     contenido: html`
       <form class="pila" novalidate>
         ${selector({ nombre: 'clienteId', etiqueta: '¿A quién?', valor: clienteId || '', opciones: opcionesClientes(d, 'Elige a quién le fías'), requerido: true })}

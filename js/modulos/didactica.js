@@ -25,7 +25,7 @@ registrarModulo({
     id: 'consejo',
     orden: 60,
     pintar: (ctx) => {
-      const c = consejoDelDia(todosLosConsejos(ctx.datos, ctx.hoy, ctx.activos), ctx.hoy);
+      const c = consejoDelDia(todosLosConsejos(ctx.datos, ctx.hoy, ctx.activos), ctx.hoy, { datos: ctx.datos, activos: ctx.activos });
       return html`<section class="pila pila--chica" aria-label="Consejo del día">
         <div class="seccion-titulo">Consejo del día</div>
         ${tarjetaConsejo(c)}

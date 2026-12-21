@@ -6,6 +6,26 @@ import { palabraClientes } from '../core/perfil.js';
 import { registrarPantalla } from '../ui/router.js';
 import { html, montar } from '../ui/ui.js';
 
+const REVISAR = new Set(['reportes', 'resumen', 'logros']);
+const AJUSTES = new Set(['modulos', 'guia', 'ajustes']);
+
+/** Quita repetidos (por ruta o por nombre) y reparte los cuadros en grupos con título. Sin duplicados, sin grupos vacíos. */
+export function agruparMas(lista, { prestamista = false } = {}) {
+  const rutas = new Set(), textos = new Set();
+  const unicas = lista.filter((e) => {
+    const t = e.texto.trim().toLowerCase();
+    if (rutas.has(e.ruta) || textos.has(t)) return false;
+    rutas.add(e.ruta); textos.add(t); return true;
+  });
+  const diarios = unicas.filter((e) => !REVISAR.has(e.ruta) && !AJUSTES.has(e.ruta));
+  if (prestamista) diarios.sort((a, b) => (b.ruta === 'quien-debe') - (a.ruta === 'quien-debe'));
+  return [
+    { titulo: 'Lo de todos los días', items: diarios },
+    { titulo: 'Para revisar', items: unicas.filter((e) => REVISAR.has(e.ruta)) },
+    { titulo: 'Ajustes', items: unicas.filter((e) => AJUSTES.has(e.ruta)) },
+  ].filter((g) => g.items.length);
+}
+
 registrarPantalla('mas', {
   titulo: 'Más',
   pestaña: 'mas',
@@ -23,8 +43,7 @@ registrarPantalla('mas', {
       { texto: 'Guía de inicio', emoji: '🧭', ruta: 'guia' },
       { texto: 'Ajustes', emoji: '⚙️', ruta: 'ajustes' },
     ];
-    const vistas = new Set();
-    const unicas = lista.filter((e) => !vistas.has(e.ruta) && vistas.add(e.ruta));
+    const grupos = agruparMas(lista, { prestamista: activos(d).has('prestamos') });
     let consejo = '';
     try {
       const h = hoy();
@@ -32,12 +51,15 @@ registrarPantalla('mas', {
     } catch (e) { console.error('Consejo del día:', e?.message); }
     montar(cont, html`
       ${consejo}
-      <div class="n-mas">
-        ${unicas.map((e) => html`
-          <a class="n-mas__item" href="#/${e.ruta}">
-            <span class="n-mas__emoji" aria-hidden="true">${e.emoji}</span>
-            <span>${e.texto}</span>
-          </a>`)}
-      </div>`);
+      ${grupos.map((g) => html`<section class="pila pila--chica" aria-label="${g.titulo}">
+        <div class="seccion-titulo">${g.titulo}</div>
+        <div class="n-mas">
+          ${g.items.map((e) => html`
+            <a class="n-mas__item" href="#/${e.ruta}">
+              <span class="n-mas__emoji" aria-hidden="true">${e.emoji}</span>
+              <span>${e.texto}</span>
+            </a>`)}
+        </div>
+      </section>`)}`);
   },
 });

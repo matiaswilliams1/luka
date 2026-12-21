@@ -2,7 +2,7 @@
 import { esFechaValida } from './fechas.js';
 import { siguienteFecha } from './recurrentes.js';
 import { formatoPesos } from './dinero.js';
-import { enlaceWhatsApp, textoCobroServicio } from './clientes.js';
+import { contactoCobro, textoCobroServicio, lineaAlDia } from './clientes.js';
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
 const esEntero = (n) => Number.isInteger(n);
@@ -62,9 +62,7 @@ export function fechasServicios(datos, { desde, hasta, hoy, cuentaId = null }) {
     const quien = nombreCliente(datos, s.clienteId) || s.descripcion || 'Servicio';
     const parcial = s.valorOriginal > s.valor;
     const cliS = vivos(datos.clientes).find((c) => c.id === s.clienteId);
-    const tel = cliS?.telefono;
-    const extra = { id: s.id };
-    if (tel) { extra.tel = String(tel); extra.wa = enlaceWhatsApp(tel, textoCobroServicio({ nombre: quien, trato: cliS?.trato, descripcion: s.descripcion || 'el servicio', valor: s.valor, fecha: s.fechaVence, hoy })); }
+    const extra = { id: s.id, ...contactoCobro(cliS?.telefono, textoCobroServicio({ nombre: quien, trato: cliS?.trato, descripcion: s.descripcion || 'el servicio', valor: s.valor, fecha: s.fechaVence, hoy }), s.clienteId) };
     out.push({
       clave: `serv:${s.id}`, modulo: 'servicios', tipo: 'cobro', fecha: s.fechaVence,
       titulo: `Cobrar: ${quien}`,
@@ -85,9 +83,9 @@ export function fechasServicios(datos, { desde, hasta, hoy, cuentaId = null }) {
           titulo: `Cobrar: ${quien}`, detalle: `Servicio mensual · ${r.nombre}`, monto: r.valor,
           vencido: f < hoy, ruta: 'servicios', enCalendario: true,
           acciones: [
-            { clave: 'recibido', texto: 'Recibido' },
+            { clave: 'recibido', texto: 'Recibí el pago' },
             { clave: 'por-cobrar', texto: 'Queda por cobrar', variante: 'secundario' },
-            { clave: 'omitir', texto: 'Omitir esta vez', variante: 'secundario' },
+            { clave: 'omitir', texto: 'No aplica este mes', variante: 'secundario' },
           ],
           marca: null, extra: { recurrenteId: r.id }, cuentaTexto,
         });
@@ -121,4 +119,16 @@ export function transaccionesServicios(datos, desde, hasta) {
     negocioId: s.negocioId || 'neg-servicios', origen: 'serviciosPrestados',
     ref: { col: 'serviciosPrestados', id: s.id }, texto: `${s.abonoDe ? 'Abono' : 'Servicio'} · ${s.descripcion || 'Servicio'}`,
   }));
+}
+
+// R6 #22: negocio que se propone para un servicio mensual: el llamado «Iguala…» (o parecido) y, si no hay, null.
+export function negocioDeIguala(negocios) {
+  const n = (negocios || []).find((x) => x && !x.deleted && /iguala/i.test(x.nombre || ''));
+  return n ? n.id : null;
+}
+
+// R6 #27: un servicio o cobro fijo que vence hoy no está «al día»: falta cobrarlo (o lo que falte si abonó).
+export function lineaVence(p, hoyF) {
+  const falta = p.items.filter((i) => (i.tipo === 'servicio' || i.tipo === 'fijo') && i.fecha === hoyF).reduce((n, i) => n + i.saldo, 0);
+  return falta > 0 ? `Vence hoy · falta ${formatoPesos(falta)}` : lineaAlDia(p, hoyF);
 }

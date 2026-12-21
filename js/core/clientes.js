@@ -6,12 +6,12 @@ import { normalizarNombre } from './nota.js';
 
 const TITULOS = ['don', 'doña', 'dona', 'dr', 'dra', 'sr', 'sra', 'señor', 'señora', 'senor', 'senora'];
 /** Palabra para saludar: «Doña Rosa» si empieza por un tratamiento, si no la primera palabra. */
-const PALABRAS_EMPRESA = ['estudio', 'cafe', 'tienda', 'taller', 'ferreteria', 'drogueria', 'restaurante', 'panaderia', 'almacen', 'distribuidora', 'inversiones', 'grupo', 'constructora', 'consultorio', 'despacho'];
+const PALABRAS_EMPRESA = ['estudio', 'cafe', 'tienda', 'taller', 'ferreteria', 'drogueria', 'restaurante', 'panaderia', 'almacen', 'distribuidora', 'inversiones', 'grupo', 'constructora', 'consultorio', 'despacho', 'clinica', 'laboratorio', 'fundacion', 'corporacion', 'hotel', 'colegio', 'hospital', 'comercializadora', 'empresa', 'agencia', 'compania', 'supermercado'];
 const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 /** V21: ¿el nombre es de una empresa? (por su primera palabra o por terminar en S.A.S./Ltda). */
 const pareceEmpresa = (nombre) => {
   const t = String(nombre || '').trim();
-  return PALABRAS_EMPRESA.includes(sinTildes(t.split(/\s+/)[0])) || /\b(s\.?a\.?s\.?|ltda\.?)$/i.test(t);
+  return PALABRAS_EMPRESA.includes(sinTildes(t.split(/\s+/)[0])) || /\b(s\.?a\.?s?\.?|ltda\.?|e\.?u\.?|cia\.?|cía\.?)$/i.test(t) || t.split(/\s+/).length > 3;
 };
 export function nombreSaludo(nombre, trato = '') {
   if (trato === 'empresa' || (!trato && pareceEmpresa(nombre))) return String(nombre || '').trim();
@@ -87,6 +87,16 @@ export function enlaceWhatsApp(telefono, texto) {
 export function enlaceWhatsAppLibre(telefono, texto) {
   return enlaceWhatsApp(telefono, texto) || `https://wa.me/?text=${encodeURIComponent(texto || '')}`;
 }
+
+/** Datos de contacto de una fila de cobro: siempre trae WhatsApp (libre si no hay número válido); tel solo si lo hay. */
+export function contactoCobro(telefono, texto, clienteId = null) {
+  const tel = String(telefono || '').trim();
+  const wa = enlaceWhatsApp(tel, texto);
+  return { ...(tel ? { tel } : {}), wa: wa || enlaceWhatsAppLibre('', texto), ...(wa ? {} : { waLibre: true }), ...(clienteId ? { clienteId } : {}) };
+}
+
+/** Inicio muestra el botón «Vender» solo a quien vende productos (módulo compraventa activo). */
+export const mostrarVender = (modulos) => !!modulos?.has?.('compraventa');
 
 // Con trato (Don/Doña) se habla de usted; sin trato, de tú.
 export function textoRecordatorio({ nombre, trato = '', cuota, saldo, fecha, hoy: hoyF }) {
@@ -232,7 +242,7 @@ export function historialCliente(datos, clienteId, { palabra = 'venta a crédito
     const venta = p.fiado || p.origen === 'venta';
     out.push({
       fecha: p.fechaInicio, tipo: venta ? 'venta' : 'prestamo', valor: venta ? p.totalDevolver : p.entregado ?? p.totalDevolver,
-      texto: p.fiado ? (p.nota ? `Fiado · ${p.nota}` : 'Fiado') : venta ? `Venta a crédito: ${textoVenta(p, movs, productos)}` : 'Préstamo entregado',
+      texto: p.fiado ? (p.nota ? `Fiado · ${p.nota}` : 'Fiado') : venta ? `Venta a crédito: ${textoVenta(p, movs, productos)}` : p.importado ? 'Préstamo pasado desde mi nota' : 'Préstamo entregado',
     });
   }
   for (const g of vivos(datos.pagos)) {
@@ -255,7 +265,8 @@ export function resumenAnualCliente(datos, clienteId, hoyF) {
   const h = historialCliente(datos, clienteId).filter((x) => x.fecha.startsWith(anio));
   const dePrestamos = vivos(datos.prestamos).filter((p) => p.clienteId === clienteId && String(p.fechaInicio || '').startsWith(anio));
   const facturado = suma(h.filter((x) => x.tipo === 'servicio'), 'valor') + suma(dePrestamos, 'totalDevolver') - suma(dePrestamos, 'arrastre'); // el arrastre ya se contó en el préstamo viejo
-  return { facturado, cobrado: suma(h.filter((x) => x.tipo === 'abono' || x.tipo === 'cobro'), 'valor') };
+  const soloPrestamos = dePrestamos.length > 0 && dePrestamos.every((p) => !p.fiado && p.origen !== 'venta') && !h.some((x) => x.tipo === 'servicio' || x.tipo === 'venta');
+  return { facturado, soloPrestamos, prestado: suma(dePrestamos, 'entregado'), cobrado: suma(h.filter((x) => x.tipo === 'abono' || x.tipo === 'cobro'), 'valor') };
 }
 
 /** Texto para mandar por WhatsApp: lo que debe y lo que ha pagado este año (máx. 5 pagos). */
