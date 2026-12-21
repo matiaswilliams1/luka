@@ -11,7 +11,7 @@ const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036
 /** V21: ¿el nombre es de una empresa? (por su primera palabra o por terminar en S.A.S./Ltda). */
 const pareceEmpresa = (nombre) => {
   const t = String(nombre || '').trim();
-  return PALABRAS_EMPRESA.includes(sinTildes(t.split(/\s+/)[0])) || /\b(s\.?a\.?s?\.?|ltda\.?|e\.?u\.?|cia\.?|cía\.?)$/i.test(t) || t.split(/\s+/).length > 3;
+  return PALABRAS_EMPRESA.includes(sinTildes(t.split(/\s+/)[0])) || /\b(s\.?a\.?s?\.?|ltda\.?|e\.?u\.?|cia\.?|cía\.?)$/i.test(t) || t.split(/\s+/).length > 4; // 4 palabras es lo normal en Colombia: dos nombres y dos apellidos
 };
 export function nombreSaludo(nombre, trato = '') {
   if (trato === 'empresa' || (!trato && pareceEmpresa(nombre))) return String(nombre || '').trim();
