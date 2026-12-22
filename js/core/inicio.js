@@ -132,7 +132,11 @@ export function fraseCobro(cuando, items, recurrentes) {
 // Lo que se cobra hoy manda sobre lo que viene.
 export function fraseCobros(hoyItems, vienen, hoy, recurrentes) {
   const deHoy = (hoyItems || []).filter((it) => it.tipo === 'cobro' && !it.marca && it.monto > 0);
-  if (deHoy.length) return fraseCobro('Hoy', deHoy, recurrentes);
+  if (deHoy.length) { // lo ya vencido no es plata que llegue hoy
+    const vencidos = deHoy.filter((it) => it.vencido), alDia = deHoy.filter((it) => !it.vencido);
+    return [vencidos.length ? `Te deben ${formatoPesos(vencidos.reduce((s, it) => s + it.monto, 0))} ya vencidos.` : '',
+      alDia.length ? fraseCobro('Hoy', alDia, recurrentes) : ''].filter(Boolean).join(' ');
+  }
   const c = proximoCobro(vienen, hoy);
   return c ? fraseCobro(`El ${formatoCorto(c.fecha)}`, c.items, recurrentes) : '';
 }
@@ -146,16 +150,22 @@ export function proximoCobro(items, hoy) {
   return { fecha, monto: del.reduce((s, it) => s + it.monto, 0), items: del };
 }
 
+export const nombrePago = (it) => String(it.titulo || '').replace(/^Pagar( tarjeta)?: /, '');
+
 // Una línea útil arriba de Inicio: lo atrasado manda; lo demás se turna de un día a otro. `items`: lo de hoy y lo que viene.
 export function fraseDelDia({ hoy, items = [], movimientos = [], recurrentes = [], falta = false, consejoDeuda = null }) {
   const pagos = items.filter((it) => it.tipo === 'pago' && !it.marca && it.monto > 0);
   const atrasados = pagos.filter((it) => it.vencido);
-  if (atrasados.length) return `Tienes ${atrasados.length === 1 ? 'un pago atrasado' : `${atrasados.length} pagos atrasados`} por ${formatoPesos(atrasados.reduce((s, it) => s + it.monto, 0))}.`;
+  if (atrasados.length === 1) return `Un pago está atrasado: ${nombrePago(atrasados[0])}, ${formatoPesos(atrasados[0].monto)}.`;
+  if (atrasados.length) { // se empieza por el más pequeño: si alguno alcanza con lo que hay, es ese
+    const primero = atrasados.reduce((a, b) => (b.monto < a.monto ? b : a));
+    return `${atrasados.length} pagos están atrasados (${formatoPesos(atrasados.reduce((s, it) => s + it.monto, 0))}). Vamos de a uno: empieza por ${nombrePago(primero)}.`;
+  }
   const frases = [];
   const cobro = falta ? null : proximoCobro(items, hoy); // con plata faltante, ese dato ya va junto a la cifra
   if (cobro) frases.push(fraseCobro(`El ${formatoCorto(cobro.fecha)}`, cobro.items, recurrentes));
   const sigue = pagos.filter((it) => it.fecha > hoy).sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
-  if (sigue && diasEntre(hoy, sigue.fecha) > 7) frases.push(`Lo próximo que vence es el ${formatoCorto(sigue.fecha)}: ${sigue.titulo.replace(/^Pagar( tarjeta)?: /, '')}, ${formatoPesos(sigue.monto)}.`);
+  if (sigue && diasEntre(hoy, sigue.fecha) > 7) frases.push(`Lo próximo que vence es el ${formatoCorto(sigue.fecha)}: ${nombrePago(sigue)}, ${formatoPesos(sigue.monto)}.`);
   const gastado = (desde, hasta) => vivos(movimientos).filter((m) => m.tipo === 'gasto' && m.fecha >= desde && m.fecha <= hasta).reduce((s, m) => s + (m.valor || 0), 0);
   const ahora = gastado(sumarDias(hoy, -6), hoy), antes = gastado(sumarDias(hoy, -13), sumarDias(hoy, -7));
   if (ahora > 0 && antes > 0) frases.push(`En los últimos 7 días gastaste ${formatoPesos(ahora)}${ahora === antes ? ', igual que' : `: ${formatoPesos(Math.abs(ahora - antes))} ${ahora < antes ? 'menos' : 'más'} que`} en los 7 anteriores.`);

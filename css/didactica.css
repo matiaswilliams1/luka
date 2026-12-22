@@ -29,9 +29,8 @@ a.di-consejo:hover { box-shadow: var(--sombra-1); }
 .di-consejo--peligro { background: var(--peligro-50); border-color: #F5C2C2; }
 
 /* Pantalla Reportes */
-.di-reportes .chips { overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; border-bottom: 0; box-shadow: none; scrollbar-width: none; }
-.di-reportes .chips::-webkit-scrollbar { display: none; }
-.di-reportes .chip { white-space: nowrap; }
+.di-reportes .chips { border-bottom: 0; box-shadow: none; }
+.di-reportes .chip { white-space: nowrap; flex: 1 0 auto; justify-content: center; padding-inline: 8px; min-height: 44px; }
 .di-negocio { display: block; }
 .di-totales .rejilla-2 { margin-top: var(--e-2); }
 .di-neto { display: flex; align-items: baseline; justify-content: space-between; gap: var(--e-3); margin-top: var(--e-3); padding-top: var(--e-3); border-top: 1px solid var(--borde); }

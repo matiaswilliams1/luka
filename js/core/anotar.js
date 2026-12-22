@@ -61,6 +61,9 @@ export function ordenarCategorias(categorias, idsPrimero = []) {
   return [...new Set(primeros)].concat(lista.filter((c) => !primeros.includes(c)));
 }
 
+// Saldo inicial que hace que la cuenta tenga HOY `tieneHoy`: se le quita lo ya movido (saldoAhora − inicial).
+export const saldoInicialPara = (tieneHoy, saldoAhora, inicial) => tieneHoy - (saldoAhora - (inicial || 0));
+
 // «= $1.000.000» mientras se escribe; vacío si no hay valor válido.
 export function textoEco(valor) {
   const n = Number(valor);

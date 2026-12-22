@@ -1,7 +1,7 @@
 // Pantallas de préstamos: lista con filtros y detalle (cronograma, historial, acciones).
 import * as store from '../data/store.js';
 import {
-  html, $, toast, confirmar, boton, cifra, etiqueta, fila, listaVacia,
+  html, $, montar, toast, confirmar, boton, cifra, etiqueta, fila, listaVacia,
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos, formatoPorcentaje } from '../core/dinero.js';
@@ -9,6 +9,7 @@ import { formatoCorto, formatoFecha, hoy, sumarDias } from '../core/fechas.js';
 import { estadoPrestamo, calcularPorcentaje, pagoSugerido, puedeMarcarNoPago, tituloCreditoTexto, lineaCuentaAbierta } from '../core/prestamos.js';
 import { tasaReal, tasaVisible } from '../core/tasa.js';
 import { palabrasCredito } from '../core/perfil.js';
+import { normalizarNombre } from '../core/nota.js';
 import { pintar, iniciales, pausa } from './cuentas.js';
 import { enlaceWhatsApp, textoRecordatorio, fechaDeCobro } from './clientes.js';
 import { abrirFormPrestamo } from './prestamo-form.js';
@@ -28,7 +29,9 @@ const NOMBRE_FRECUENCIA_PLURAL = { diaria: 'Diarios', semanal: 'Semanales', quin
 
 /** Etiqueta de estado de un préstamo (HtmlSeguro). */
 export function etiquetaEstado(est, p) {
-  if (p?.abierto && (est.estado === 'atrasado' || est.estado === 'en-mora')) return etiqueta('Cuenta abierta', 'neutro');
+  if ((p?.abierto || p?.fiado) && (est.estado === 'atrasado' || est.estado === 'en-mora')) {
+    return etiqueta(est.diasAtraso > 0 ? `Vencido hace ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}` : 'Cuenta abierta', est.diasAtraso > 0 ? 'peligro' : 'neutro');
+  }
   if (p?.porCompletar && est.estado !== 'perdida' && est.estado !== 'renovado') return etiqueta('Faltan datos', 'alerta');
   if (est.estado === 'atrasado' && est.diasAtraso === 0) return etiqueta('No pagó hoy', 'alerta');
   const [texto, tono] = ESTADOS[est.estado] || ['—', 'neutro'];
@@ -45,6 +48,7 @@ registrarPantalla('prestamo', { titulo: ({ id } = {}) => tituloCredito(store.obt
 
 let filtroEstado = 'activos';
 let filtroFrec = 'todas';
+let busqueda = '';
 
 const FILTROS_ESTADO = [
   ['activos', 'Activos', (x) => x.p.estado === 'activo' && !x.est.cerrado],
@@ -59,35 +63,51 @@ function renderLista(cont) {
   const hoyF = hoy();
   const clientes = new Map(d.clientes.map((c) => [c.id, c]));
   const todos = d.prestamos.map((p) => ({ p, est: estadoPrestamo(p, d.pagos, hoyF), cli: clientes.get(p.clienteId) }));
-  const frecOk = (x) => filtroFrec === 'todas' || x.p.frecuencia === filtroFrec;
+  const frecuencias = Object.entries(NOMBRE_FRECUENCIA_PLURAL).filter(([k]) => todos.some((x) => !esAbierta(x.p) && x.p.frecuencia === k)); // fiado y «cuando pueda» no tienen frecuencia
+  if (frecuencias.length < 2 || !frecuencias.some(([k]) => k === filtroFrec)) filtroFrec = 'todas';
+  const frecOk = (x) => filtroFrec === 'todas' || (!esAbierta(x.p) && x.p.frecuencia === filtroFrec);
+  const conBuscador = todos.length > 6;
+  if (!conBuscador) busqueda = '';
   const filtro = FILTROS_ESTADO.find((f) => f[0] === filtroEstado) || FILTROS_ESTADO[0];
   const lista = todos.filter((x) => filtro[2](x) && frecOk(x)).sort((a, b) =>
     (b.est.diasAtraso - a.est.diasAtraso) || String(a.cli?.nombre || '').localeCompare(String(b.cli?.nombre || ''), 'es'));
   const porCompletar = todos.filter(FILTROS_ESTADO[2][2]).length;
 
-  pintar(cont, html`
+  const filas = () => {
+    const q = normalizarNombre(busqueda);
+    const vistas = q ? lista.filter((x) => normalizarNombre(x.cli?.nombre || '').includes(q)) : lista;
+    if (vistas.length) return html`<div class="lista">${vistas.map(({ p, est, cli }) => fila({
+      titulo: cli?.nombre || 'Cliente',
+      subtitulo: subtituloFila(p, est, hoyF),
+      derecha: html`<div class="derecha">${cifra(est.saldo, { tam: 's' })}<div>${etiquetaEstado(est, p)}</div></div>`,
+      ruta: `prestamo?id=${p.id}`,
+      avatar: iniciales(cli?.nombre),
+    }))}</div>`;
+    if (q) return listaVacia({ icono: '🔍', titulo: 'Sin resultados', texto: 'Prueba con otro nombre o cambia el filtro.' });
+    return listaVacia({
+      icono: '💸',
+      titulo: todos.length ? 'No hay préstamos con este filtro' : 'Aún no tienes préstamos',
+      texto: todos.length ? '' : 'Crea el primero o pega tu nota para traerlos todos de una vez.',
+    });
+  };
+
+  const raiz = pintar(cont, html`
     <div class="pila pila--grande">
       ${porCompletar && filtroEstado !== 'completar' ? html`<p class="texto-2"><button type="button" class="btn btn--texto btn--chico" data-accion="estado" data-v="completar">${porCompletar} préstamo${porCompletar === 1 ? '' : 's'} con datos por completar · Ver ▸</button></p>` : ''}
       <div class="pila pila--chica">
-        <div class="chips">${FILTROS_ESTADO.map(([k, texto, fn]) => html`
-          <button type="button" class="chip ${k === filtroEstado ? 'chip--activo' : ''}" data-accion="estado" data-v="${k}">${texto} (${todos.filter((x) => fn(x) && frecOk(x)).length})</button>`)}</div>
-        <div class="chips">
+        ${conBuscador ? html`<input type="search" class="campo__control in-busca" data-busca value="${busqueda}" placeholder="Buscar cliente" aria-label="Buscar cliente" autocomplete="off">` : ''}
+        <div class="chips">${FILTROS_ESTADO.map(([k, texto, fn]) => {
+          const n = todos.filter((x) => fn(x) && frecOk(x)).length;
+          return n || k === filtroEstado ? html`
+          <button type="button" class="chip ${k === filtroEstado ? 'chip--activo' : ''}" data-accion="estado" data-v="${k}">${texto} (${n})</button>` : '';
+        })}</div>
+        ${frecuencias.length > 1 ? html`<div class="chips pr-frec">
           <button type="button" class="chip ${filtroFrec === 'todas' ? 'chip--activo' : ''}" data-accion="frec" data-v="todas">Todos</button>
-          ${Object.entries(NOMBRE_FRECUENCIA_PLURAL).map(([k, texto]) => html`
+          ${frecuencias.map(([k, texto]) => html`
             <button type="button" class="chip ${k === filtroFrec ? 'chip--activo' : ''}" data-accion="frec" data-v="${k}">${texto}</button>`)}
-        </div>
+        </div>` : ''}
       </div>
-      ${lista.length ? html`<div class="lista">${lista.map(({ p, est, cli }) => fila({
-        titulo: cli?.nombre || 'Cliente',
-        subtitulo: subtituloFila(p, est, hoyF),
-        derecha: html`<div class="derecha">${cifra(est.saldo, { tam: 's' })}<div>${etiquetaEstado(est, p)}</div></div>`,
-        ruta: `prestamo?id=${p.id}`,
-        avatar: iniciales(cli?.nombre),
-      }))}</div>` : listaVacia({
-        icono: '💸',
-        titulo: todos.length ? 'No hay préstamos con este filtro' : 'Aún no tienes préstamos',
-        texto: todos.length ? '' : 'Crea el primero o pega tu nota para traerlos todos de una vez.',
-      })}
+      <div data-lista>${filas()}</div>
       <div class="rejilla-2">
         ${boton('Nuevo préstamo', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nuevo' } })}
         ${boton('Pegar mi lista de préstamos', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'importar' } })}
@@ -98,12 +118,13 @@ function renderLista(cont) {
     nuevo: () => abrirFormPrestamo(),
     importar: () => ir('importar'),
   });
+  // Solo se repinta la lista: el teclado no pierde el foco.
+  $('[data-busca]', raiz)?.addEventListener('input', (ev) => { busqueda = ev.target.value; montar($('[data-lista]', raiz), filas()); });
 }
 
 function subtituloFila(p, est, hoyF) {
   if (esAbierta(p) && !est.cerrado) {
-    const atraso = est.diasAtraso > 0 && p.fechaCobro ? `${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'} de atraso` : '';
-    return [p.fiado ? tituloCreditoTexto(p, palabrasCredito(store.datos())) : '', lineaCuentaAbierta(p), atraso].filter(Boolean).join(' · ');
+    return [p.fiado ? tituloCreditoTexto(p, palabrasCredito(store.datos())) : '', lineaCuentaAbierta(p)].filter(Boolean).join(' · ');
   }
   const partes = [p.fiado || p.origen === 'venta' ? tituloCreditoTexto(p, palabrasCredito(store.datos())) : '', NOMBRE_FRECUENCIA[p.frecuencia] || ''];
   if (est.cerrado) partes.push(est.estado === 'pagado' ? (p.origen === 'venta' || p.fiado ? 'Cuenta saldada' : 'Pagado') : 'Cerrado');

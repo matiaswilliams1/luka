@@ -99,7 +99,7 @@ export function saldosCuentas(datos) {
 
 // La cuenta propuesta si alcanza para `valor`; si no, la que más tenga entre las que alcanzan (sin inversiones); si ninguna, la misma.
 export function cuentaQueAlcance(datos, id, valor) {
-  if (!id || !(valor > 0)) return id;
+  if (!id || !(valor > 0) || por(datos.cuentas, id)?.saldoPorPoner) return id; // sin saldo puesto no se sabe si alcanza
   const saldos = Object.fromEntries(saldosCuentas(datos).map((x) => [x.cuenta.id, x.saldo]));
   if (saldos[id] >= valor) return id;
   return opcionesPago({ cuentas: datos.cuentas, saldos, valor, cuentaId: id })[0]?.id || id;

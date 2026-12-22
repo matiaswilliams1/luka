@@ -70,14 +70,16 @@ export async function abrirRapido({ modo = 'venta' } = {}) {
       if (servicio) return;
       campo.readOnly = lineas.size > 0;
       montar($('[data-reg="productos"]', form), html`
-        ${top.length ? html`<p class="seccion-titulo">Lo que más vendes</p>
+        ${top.length ? html`<p class="seccion-titulo">${top.some((t) => t.unidades) ? 'Lo que más vendes' : 'Tus productos'}</p>
         <div class="p-rapido-lista">${top.map(({ producto: p }) => { const u = lineas.get(p.id) || 0; return html`<div class="p-rapido-linea${u ? ' p-rapido-linea--on' : ''}">
           ${boton(html`<span>${p.nombre}</span><span>${formatoPesos(p.precio)}</span>`, { variante: 'secundario', attrs: { 'data-mas': p.id, 'aria-label': `${p.nombre}, ${formatoPesos(p.precio)}${u ? `. Llevas ${u}` : ''}` } })}
           <strong aria-hidden="true">${u ? `× ${u}` : ''}</strong>
           ${boton('−', { variante: 'secundario', attrs: { 'data-menos': p.id, 'aria-label': `Quitar una de ${p.nombre}` } })}
         </div>`; })}</div>` : ''}`);
     };
+    const sucia = () => form.dispatchEvent(new CustomEvent('hoja:sucia', { bubbles: true }));
     const cambiarUnidades = (id, delta) => {
+      sucia();
       const u = (lineas.get(id) || 0) + delta;
       if (u > 0) lineas.set(id, u); else lineas.delete(id);
       poner([...lineas].reduce((s, [pid, n]) => s + n * (store.obtener('productos', pid)?.precio || 0), 0));
@@ -98,6 +100,7 @@ export async function abrirRapido({ modo = 'venta' } = {}) {
       $('[data-reg="reparto"]', form).textContent = p && valor() && pct > 0 && pct <= 100 ? `A ${p.nombre} ${formatoPesos(parte)} · te quedan ${formatoPesos(valor() - parte)}` : '';
     };
     delegar(el, 'click', '[data-servicio]', (ev, b) => {
+      sucia();
       elegido = catalogo.find((s) => s.id === b.dataset.servicio);
       if (elegido.precio) poner(elegido.precio);
       form.elements.descripcion.value = elegido.nombre;
@@ -124,6 +127,7 @@ export async function abrirRapido({ modo = 'venta' } = {}) {
         pintarReparto();
       }
       pintarProductos();
+      form.dispatchEvent(new CustomEvent('hoja:limpia', { bubbles: true }));
     };
     const guardarServicio = async (cuentaId) => {
       const p = quien();

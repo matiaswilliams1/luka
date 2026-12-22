@@ -90,10 +90,11 @@ export function validarPrestamo(p) {
 }
 
 // ---------- cronograma ----------
+const esCuentaAbierta = (p) => p.abierto === true || p.fiado === true;
 export function cronograma(p) {
   const total = p.totalDevolver, n = p.numCuotas;
   // Cuenta abierta con fecha de pago: esa es su única fecha (datos viejos guardaban inicio + 30 días).
-  const primera = p.abierto === true && esFechaValida(p.fechaCobro) ? p.fechaCobro : p.fechaPrimeraCuota;
+  const primera = esCuentaAbierta(p) && esFechaValida(p.fechaCobro) ? p.fechaCobro : p.fechaPrimeraCuota;
   if (!(total > 0) || !(n >= 1) || !esFechaValida(primera)) return [];
   const saltar = p.frecuencia === 'diaria' ? p.saltar : 'ninguno';
   const salida = [];
@@ -185,7 +186,7 @@ export function estadoPrestamo(p, pagos, hoy) {
 
   const saldoSinMora = cuotas.reduce((s, c) => s + c.faltante, 0);
   const saldo = Math.max(0, saldoSinMora + moraPendiente);
-  const sinFecha = p.abierto === true && !esFechaValida(p.fechaCobro); // «me abona cuando pueda»: no se atrasa
+  const sinFecha = esCuentaAbierta(p) && !esFechaValida(p.fechaCobro); // fiado o «me abona cuando pueda»: sin fecha no se atrasa
   const marcas = todos
     .filter((x) => (x.tipo === 'pago' || x.tipo === 'nopago') && x.fecha === hoy)
     .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));

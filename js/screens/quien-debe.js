@@ -6,7 +6,7 @@ import { pintarFechas } from './agenda.js';
 import { formatoPesos } from '../core/dinero.js';
 import { hoy, formatoCorto } from '../core/fechas.js';
 import { accionAbono } from '../core/prestamos.js';
-import { abrirPagar, abrirPromesa } from './prestamo-acciones.js';
+import { abrirPagar } from './prestamo-acciones.js';
 import { textoPromesa } from '../core/promesa.js';
 import { abrirAbonoFiado } from './fiado.js';
 import { lineaVence } from '../core/servicios.js';
@@ -26,10 +26,10 @@ function filaPersona(p, hoyF) {
   const promesa = deCredito.find((i) => i.promesa)?.promesa;
   return html`<div class="cb-debe-fila">
     <a class="cb-debe-fila__cab" href="#/${ruta}">
-      <span><span class="cb-debe-fila__nombre">${p.nombre}</span><span class="texto-2" style="display:block">${sub}</span>${promesa ? html`<span class="texto-2" style="display:block">${textoPromesa(promesa, hoyF)}</span>` : ''}</span>
-      ${cifra(p.total, { tam: 's' })}
+      <span class="cb-debe-fila__l1"><span class="cb-debe-fila__nombre">${p.nombre}</span>${cifra(p.total, { tam: 's' })}</span>
+      <span class="texto-2">${sub}</span>${promesa ? html`<span class="texto-2">${textoPromesa(promesa, hoyF)}</span>` : ''}
     </a>
-    <div class="cb-contacto">${abono}${deCredito.length ? html`<button type="button" class="btn btn--secundario btn--chico" data-quedo="${deCredito.map((i) => i.id).join(',')}">Quedó de pagar</button>` : ''}${p.tel ? html`<span class="texto-3">${formatoTelefono(p.tel)}</span><a class="btn btn--secundario btn--chico" href="tel:${p.tel}" aria-label="Llamar a ${p.nombre} al ${formatoTelefono(p.tel)}">Llamar</a>` : ''}<a class="btn btn--secundario btn--chico" href="${wa}" target="_blank" rel="noopener" aria-label="Cobrar por WhatsApp a ${p.nombre}">WhatsApp</a>${!p.tel && p.clienteId ? html`<a class="btn btn--texto btn--chico" href="#/cliente?id=${p.clienteId}">Agregar teléfono</a>` : ''}</div>
+    <div class="cb-contacto">${abono}<a class="btn btn--secundario btn--chico" href="${wa}" target="_blank" rel="noopener" aria-label="Cobrar por WhatsApp a ${p.nombre}">WhatsApp</a>${p.tel ? html`<a class="btn btn--secundario btn--chico cb-llamar" href="tel:${p.tel}" aria-label="Llamar a ${p.nombre} al ${formatoTelefono(p.tel)}">📞</a>` : ''}${!p.tel && p.clienteId ? html`<a class="btn btn--texto btn--chico" href="#/cliente?id=${p.clienteId}">Agregar teléfono</a>` : ''}</div>
   </div>`;
 }
 
@@ -39,9 +39,9 @@ function renderQuienDebe(cont) {
   const hoyF = hoy();
   const r = quienMeDebe(store.datos(), hoyF);
   montar(cont, html`<div class="pila pila--grande">
-    ${r.personas.length ? html`<div class="tarjeta pila">
+    ${r.personas.length ? html`<div class="tarjeta pila pila--chica">
       <div class="texto-2">Te deben en total</div>
-      ${cifra(r.total, { tam: 'xl' })}
+      ${cifra(r.total, { tam: 'l' })}
       ${r.vencido > 0 ? html`<div class="cb-rojo">Vencido ${formatoPesos(r.vencido)} (${r.nVencidos} vencido${r.nVencidos === 1 ? '' : 's'})</div>` : ''}
     </div>
     <div class="lista">${r.personas.map((p) => filaPersona(p, hoyF))}</div>` : listaVacia({ icono: '🎉', titulo: 'Nadie te debe', texto: '¡Todo cobrado!' })}
@@ -51,7 +51,6 @@ function renderQuienDebe(cont) {
   if (!pintarFechas(pliegue.querySelector('[data-fechas]'), 'cobro')) pliegue.hidden = true;
   pliegue.addEventListener('toggle', () => { fechasAbiertas = pliegue.open; });
   // Se repinta sola al guardar: el almacén avisa y el router vuelve a pintar; por si acaso, también al cerrar la hoja.
-  cont.querySelectorAll('[data-quedo]').forEach((b) => b.addEventListener('click', () => abrirPromesa(b.dataset.quedo.split(','))));
   cont.querySelectorAll('[data-abono]').forEach((b) => b.addEventListener('click', async () => {
     try {
       if (b.dataset.tipo === 'pago') await abrirPagar(b.dataset.abono);

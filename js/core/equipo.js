@@ -23,7 +23,7 @@ export function validarPartes(partes) {
 // Todo trabajo que reparte: cobrado = ya entró la plata, así que la parte ya se debe.
 function fuentes(datos) {
   const out = [];
-  const poner = (col, r, cobrado, fechaCobro, negocioId, texto) => { if (r.partes?.length) out.push({ col, id: r.id, partes: r.partes, valor: r.valor, fecha: r.fecha, cobrado, fechaCobro, negocioId, texto }); };
+  const poner = (col, r, cobrado, fechaCobro, negocioId, texto) => { if (r.partes?.length) out.push({ col, id: r.id, trabajo: r.abonoDe || r.id, partes: r.partes, valor: r.valor, fecha: r.fecha, cobrado, fechaCobro, negocioId, texto }); };
   for (const s of vivos(datos.serviciosPrestados)) poner('serviciosPrestados', s, s.estado === 'cobrado', s.fechaCobro || s.fecha, s.negocioId || 'neg-servicios', s.descripcion || 'Servicio');
   for (const c of vivos(datos.comisiones)) poner('comisiones', c, c.estado === 'cobrada', c.fechaCobro || c.fecha, c.negocioId || 'neg-comisiones', c.descripcion || 'Comisión');
   for (const m of vivos(datos.movimientos)) if (m.tipo === 'ingreso') poner('movimientos', m, true, m.fecha, m.negocioId || 'neg-personal', m.nota || 'Ingreso');
@@ -44,7 +44,7 @@ export function resumenEquipo(datos) {
   for (const f of fuentes(datos)) for (const p of f.partes) {
     const v = valorParte(f.valor, p.porcentaje), x = fila(p.equipoId);
     if (f.cobrado) x.ganado += v; else x.esperando += v;
-    x.trabajos.push({ col: f.col, id: f.id, fecha: f.cobrado ? f.fechaCobro : f.fecha, texto: f.texto, valor: v, cobrado: f.cobrado });
+    x.trabajos.push({ col: f.col, id: f.id, fecha: f.cobrado ? f.fechaCobro : f.fecha, texto: f.texto, valor: v, cobrado: f.cobrado, total: f.valor, hecho: f.fecha, trabajo: f.trabajo });
   }
   for (const g of vivos(datos.pagosEquipo)) fila(g.equipoId).pagado += g.valor;
   return [...filas.values()].map((x) => {
@@ -60,6 +60,12 @@ export function resumenEquipo(datos) {
     }
     return x;
   }).sort((a, b) => b.debes - a.debes || a.nombre.localeCompare(b.nombre, 'es'));
+}
+
+/** En qué trabajos estuvo la persona en el mes ('2026-12') y cuánto sumaron completos. Los abonos de un mismo servicio cuentan una vez. */
+export function trabajosDelMes(fila, mes) {
+  const l = fila.trabajos.filter((t) => t.hecho.slice(0, 7) === mes);
+  return { n: new Set(l.map((t) => t.trabajo)).size, total: l.reduce((s, t) => s + t.total, 0) };
 }
 
 /** Total que debes al equipo: ya = para pagar; total = incluye la parte de lo que aún no te pagan (menos adelantos). */

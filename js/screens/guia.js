@@ -2,7 +2,7 @@
 // Nada se guarda hasta «Terminar». Se puede repetir desde Ajustes y «Más» (precarga lo que ya existe).
 import * as store from '../data/store.js';
 import { MODULOS_ACTIVABLES, NEGOCIOS_GUIA, modulosEfectivos } from '../data/esquema.js';
-import { registrarPantalla, ir } from '../ui/router.js';
+import { registrarPantalla } from '../ui/router.js';
 import { html, montar, delegar, boton, celebrar, toast, abrirHoja, $, $$ } from '../ui/ui.js';
 import { saldoCuenta } from '../core/capital.js';
 import { revisarPesos } from '../core/dinero.js';
@@ -305,7 +305,9 @@ function pasoListo(est) {
   const nombres = OPCIONES.filter((o) => est.mods.has(o.id));
   const negocios = [...filasNegocios(est).map((n) => n.nombre), ...est.negociosExtra.map((n) => n.nombre.trim()).filter(Boolean)];
   const perfil = resumenPerfil([...est.perfiles], [...est.mods]);
-  const cambia = queCambia([...est.perfiles], [...est.mods]);
+  const haySueldo = est.fijos.some((f) => f.categoriaId === 'cat-sueldo' && f.activo && f.valor > 0)
+    || (store.datos().recurrentes || []).some((r) => !r.deleted && r.activo !== false && r.categoriaId === 'cat-sueldo');
+  const cambia = queCambia([...est.perfiles], [...est.mods], haySueldo);
   return html`
     ${cabeza('🎉', '¡Todo listo!', 'Esto es lo que vamos a dejar configurado. Al tocar «Terminar» se guarda.')}
     <div class="n-guia__lista">
@@ -352,7 +354,7 @@ function preguntarPagados(atrasados, h) {
   });
 }
 
-async function terminar(est) {
+async function terminar(est, salir) {
   const h = hoy();
   const validoDia = (f) => f.activo && !f.recId && !f.ya && Number.isInteger(f.dia) && f.dia >= 1 && f.dia <= 31 && Number.isInteger(f.valor) && f.valor > 0 && f.nombre.trim();
   const atrasados = est.fijos.filter((f) => validoDia(f) && fechaEsteMes(f.dia, h) < h);
@@ -369,7 +371,7 @@ async function terminar(est) {
     if (c.yaLaTiene || !c.activa || !nombreCuenta) continue;
     const igual = !c.creadoId && store.datos().cuentas.find((x) => !x.deleted && !x.archivada && normalizarNombre(x.nombre || '') === normalizarNombre(nombreCuenta));
     if (igual) { claves.set(c.key, igual.id); yaTenias.push(nombreCuenta); continue; }
-    if (!c.creadoId) c.creadoId = (await store.crear('cuentas', { nombre: nombreCuenta, tipo: c.tipo, saldoInicial: Number.isInteger(c.saldo) ? c.saldo : 0, archivada: false })).id;
+    if (!c.creadoId) c.creadoId = (await store.crear('cuentas', { nombre: nombreCuenta, tipo: c.tipo, saldoInicial: Number.isInteger(c.saldo) ? c.saldo : 0, ...(c.saldo == null ? { saldoPorPoner: true } : {}), archivada: false })).id;
     claves.set(c.key, c.creadoId);
   }
   for (const { id, defecto } of filasNegocios(est)) {
@@ -420,12 +422,12 @@ async function terminar(est) {
   if (omitidos) toast(`${omitidos} gasto${omitidos === 1 ? '' : 's'} fijo${omitidos === 1 ? '' : 's'} sin valor o sin cuenta no se guardó. Puedes agregarlo en Más › Gastos e ingresos fijos`, { duracion: 7000 });
   await ofrecerRecordatorio();
   await pausa(); // la hoja cierra volviendo en el historial: sin esto, ese «atrás» deshace el salto a Inicio
-  ir('inicio');
+  await salir();
 }
 
-async function saltar(est) {
+async function saltar(est, salir) {
   await store.guardarAjustes({ guia: 'descartada', modulos: Object.fromEntries(MODULOS_ACTIVABLES.map((k) => [k, est.mods.has(k)])) });
-  ir('inicio');
+  await salir();
 }
 
 // ---------- Pantalla ----------
@@ -466,6 +468,23 @@ registrarPantalla('guia', {
     };
     pintar();
 
+    // Cada paso deja una entrada en el historial (`n` = cuántas): el «atrás» del celular vuelve un paso sin perder nada.
+    let terminada = false;
+    const avanzar = () => { history.pushState({ guia: est.paso, n: (history.state?.n || 0) + 1 }, ''); pintar(); };
+    const alAtrasCelular = () => {
+      if (terminada || history.state?.hoja || !location.hash.startsWith('#/guia')) return;
+      const paso = history.state?.guia ?? 0;
+      if (paso !== est.paso) { est.paso = paso; pintar(); }
+    };
+    window.addEventListener('popstate', alAtrasCelular);
+    // Al salir se borran esas entradas: el «atrás» desde Inicio no vuelve a pasos viejos.
+    const salir = async () => {
+      terminada = true;
+      const n = history.state?.n || 0;
+      if (n) await new Promise((r) => { window.addEventListener('popstate', r, { once: true }); history.go(-n); });
+      location.replace('#/inicio');
+    };
+
     const quitarClics = delegar(cont, 'click', '[data-accion]', async (ev, el) => {
       const a = el.dataset.accion;
       const i = Number(el.dataset.i);
@@ -479,9 +498,12 @@ registrarPantalla('guia', {
         }
         est.paso = Math.min(PASOS - 1, est.paso + 1);
         if (est.paso === 3 && saltaNegocios(est)) est.paso = 4;
-        pintar();
+        avanzar();
       }
-      else if (a === 'atras') { est.paso = Math.max(0, est.paso - 1); if (est.paso === 3 && saltaNegocios(est)) est.paso = 2; pintar(); }
+      else if (a === 'atras') {
+        if (history.state?.guia === est.paso) history.back();
+        else { est.paso = Math.max(0, est.paso - 1); if (est.paso === 3 && saltaNegocios(est)) est.paso = 2; pintar(); }
+      }
       else if (a === 'toggle-tipo') { tocarTipo(est, el.dataset.id); pintar(false); }
       else if (a === 'toggle-perfil') { const id = el.dataset.id; if (est.perfiles.has(id)) est.perfiles.delete(id); else est.perfiles.add(id); if (id === 'pensionado' && !est.letraTocada) est.letraGrande = est.perfiles.has(id); sincronizarFijosPerfil(est); pintar(false); }
       else if (a === 'toggle-modulo') { const id = el.dataset.id; if (est.mods.has(id)) est.mods.delete(id); else est.mods.add(id); sincronizarFijosPerfil(est); pintar(false); }
@@ -496,7 +518,7 @@ registrarPantalla('guia', {
       } else if (a === 'saltar' || a === 'terminar') {
         if (est.guardando) return;
         est.guardando = true; el.disabled = true;
-        try { if (a === 'saltar') await saltar(est); else await terminar(est); }
+        try { if (a === 'saltar') await saltar(est, salir); else await terminar(est, salir); }
         catch (e) { console.error('Guía:', e?.message); toast('No se pudo guardar todo. Intenta de nuevo; lo que ya quedó guardado no se duplica', { tipo: 'error' }); }
         finally { est.guardando = false; el.disabled = false; }
       }
@@ -527,6 +549,6 @@ registrarPantalla('guia', {
       else if (k === 'fijo-negocio') { est.fijos[i].negocio = el.value; est.fijos[i].errorNegocio = false; }
       else if (k === 'fijo-trabajo') { est.fijos[i].trabajo = !!el.checked; pintar(false); } // muestra u oculta «¿De cuál negocio?»
     });
-    return () => { quitarClics(); quitarEntradas(); quitarCambios(); cont.removeEventListener('focusin', alEnfocar); cont.removeEventListener('click', alTocarSaldo); };
+    return () => { window.removeEventListener('popstate', alAtrasCelular); quitarClics(); quitarEntradas(); quitarCambios(); cont.removeEventListener('focusin', alEnfocar); cont.removeEventListener('click', alTocarSaldo); };
   },
 });

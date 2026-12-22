@@ -4,8 +4,9 @@ import { html, montar, $, $$, boton, cifra, fila, etiqueta, listaVacia } from '.
 import { registrarPantalla } from '../ui/router.js';
 import { todosLosMovimientos, conDeuda, filtrarMovimientos, totalesMovimientos, loQueResta } from '../core/movimientos.js';
 import { formatoPesos } from '../core/dinero.js';
+import { saldosCuentas } from '../core/capital.js';
 import { hoy, sumarDias, diaSemana, formatoCorto, NOMBRES_DIAS, MESES_CORTOS } from '../core/fechas.js';
-import { pintar, abrirOrigen } from './cuentas.js';
+import { pintar, abrirOrigen, faltaPorPoner } from './cuentas.js';
 
 const PASO = 100;
 const CHIPS = [['todo', 'Todo'], ['efectivo', 'Efectivo'], ['cuentas', 'Nequi y bancos'], ['tarjetas', 'Tarjetas'], ['deudas', 'Pagos de deudas']];
@@ -44,12 +45,13 @@ function aviso(hoyF) {
 
 const linea = (texto, valor) => html`<div class="di-linea"><span class="texto-2">${texto}</span><strong>${valor}</strong></div>`;
 
-function resumen(r) {
+function resumen(r, falta) {
   const conSaldo = r.cuentas.filter((c) => c.saldo !== 0), enCero = r.cuentas.filter((c) => c.saldo === 0);
   const debes = r.totalTarjetas + r.totalDeudas;
   return html`<section class="tarjeta pila pila--chica" aria-label="Lo que te queda">
     <div class="texto-2">Lo que te queda en tus cuentas</div>
-    ${cifra(r.totalCuentas, { tam: 'xl', signo: r.totalCuentas < 0 })}
+    ${cifra(r.totalCuentas, { tam: 'xl', signo: r.totalCuentas + falta < 0 })}
+    ${falta ? html`<div class="texto-2">Incluye cuentas donde falta poner cuánto tienes.</div>` : ''}
     <details class="detalles"><summary>Ver cuenta por cuenta</summary><div class="detalles__cuerpo">
       ${conSaldo.map((c) => linea(c.nombre, formatoPesos(c.saldo)))}
       ${enCero.length ? html`<div class="texto-3">Otras cuentas en $0: ${enCero.map((c) => c.nombre).join(', ')}</div>` : ''}
@@ -80,8 +82,9 @@ function filaMov(m) {
 
 function resultados(datos, todos, mes, hoyF) {
   const lista = filtrarMovimientos(todos, { ...filtro, mes });
+  if (!todos.length) return listaVacia({ icono: '🧾', titulo: 'Lo que anotes aparecerá aquí' });
   if (!lista.length) {
-    return html`${listaVacia({ icono: '🧾', titulo: 'No hay movimientos para mostrar', texto: filtro.texto || mes ? 'Con estos filtros no aparece nada.' : 'Lo que anotes aparecerá aquí.' })}
+    return html`${listaVacia({ icono: '🧾', titulo: 'No hay movimientos para mostrar', texto: 'Con estos filtros no aparece nada.' })}
       ${mes ? boton('Buscar en todos los meses', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'todos-los-meses' } }) : ''}`;
   }
   const t = totalesMovimientos(lista);
@@ -134,7 +137,7 @@ function render(cont) {
   pintar(cont, html`
     <div class="pila pila--grande">
       <div data-aviso>${aviso(hoyF)}</div>
-      ${resumen(loQueResta(d, hoyF))}
+      ${resumen(loQueResta(d, hoyF), faltaPorPoner(saldosCuentas(d)))}
       <div class="chips" role="group" aria-label="Qué movimientos ver">
         ${chips.map(([v, t]) => html`<button type="button" class="chip ${v === filtro.clase ? 'chip--activo' : ''}" data-accion="clase" data-clase="${v}" aria-pressed="${v === filtro.clase ? 'true' : 'false'}">${t}</button>`)}
       </div>

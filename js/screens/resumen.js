@@ -9,7 +9,7 @@ import { hoy, sumarDias, diasEntre, formatoCorto, esFechaValida } from '../core/
 import { formatoPesos } from '../core/dinero.js';
 import { ayuda } from '../ui/ayuda.js';
 import { gananciaNegocios, prestadoPorCobrar } from '../core/reportes.js';
-import { bloquePlata, bloqueGanancia } from './reportes.js';
+import { bloquePlata, bloqueGanancia, hayNegocio } from './reportes.js';
 
 // Cuentas del resumen de la semana que empieza en `desde` (lunes).
 export function resumenDeSemana(datos, desde) {
@@ -36,12 +36,15 @@ function lineaComparacion(r) {
 
 export function tarjetaResumen(r, semana, categorias = []) {
   const cat = r.topCategoria ? categorias.find((c) => c.id === r.topCategoria.categoriaId) : null;
+  const primeroGanancia = hayNegocio(r.ganancia);
+  const ganancia = (r.ganancia || []).length ? html`<h3 class="tarjeta__titulo mo-resumen__plata">Ganancia por negocio</h3>${bloqueGanancia(r.ganancia)}` : '';
   return html`
     <section class="tarjeta mo-resumen di-oscuro" aria-label="Resumen de la semana">
       <div class="mo-resumen__tit">Semana del ${formatoCorto(semana.desde)} al ${formatoCorto(semana.hasta)} ${ayuda('resumen-semanal')}</div>
+      ${primeroGanancia ? ganancia : ''}
       <h3 class="tarjeta__titulo mo-resumen__plata">Tu plata esta semana</h3>
       ${bloquePlata(r)}
-      ${(r.ganancia || []).length ? html`<h3 class="tarjeta__titulo mo-resumen__plata">Ganancia por negocio</h3>${bloqueGanancia(r.ganancia)}` : ''}
+      ${primeroGanancia ? '' : ganancia}
       ${r.intereses > 0 ? html`<div class="di-linea"><span>📈 Intereses ganados</span><strong>${formatoPesos(r.intereses)}</strong></div>` : ''}
       <div class="mo-resumen__pie">
         ${r.topCategoria ? html`<div>Donde más gastaste: <strong>${cat ? `${cat.emoji} ${cat.nombre}` : 'Otros'}</strong> · ${formatoPesos(r.topCategoria.valor)}${r.comprasTarjeta > 0 ? ' (con las compras de tarjeta)' : ''}</div>` : ''}

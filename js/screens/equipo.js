@@ -4,7 +4,7 @@ import { registrarPantalla } from '../ui/router.js';
 import { html, $, $$, toast, confirmar, boton, cifra, campoTexto, campoDinero, campoFecha, selector, listaVacia } from '../ui/ui.js';
 import { formatoPesos, formatoMiles } from '../core/dinero.js';
 import { hoy, formatoCorto, esFechaValida } from '../core/fechas.js';
-import { resumenEquipo, debesAlEquipo, validarPagoEquipo, valorParte, PAGO_EQUIPO } from '../core/equipo.js';
+import { resumenEquipo, debesAlEquipo, trabajosDelMes, validarPagoEquipo, valorParte, PAGO_EQUIPO } from '../core/equipo.js';
 import { partesExactas } from '../core/repartir.js';
 import { cuentaDePago } from '../core/tarjetas.js';
 import { elegirCuenta } from '../ui/saldo.js';
@@ -16,13 +16,15 @@ const topeDe = (f) => Math.max(0, f.ganado + f.esperando - f.pagado);
 
 function tarjetaPersona(p, pagos) {
   const movimientos = [
-    ...p.trabajos.map((t) => ({ fecha: t.fecha, texto: `${t.texto}${t.cobrado ? '' : ' · sin cobrar'}`, valor: t.valor })),
+    ...p.trabajos.filter((t) => t.total > 0).map((t) => ({ fecha: t.fecha, texto: `${t.texto} de ${formatoPesos(t.total)} · su parte ${formatoPesos(t.valor)}${t.cobrado ? '' : ' · sin cobrar'}` })),
     ...pagos.map((g) => ({ fecha: g.fecha, texto: 'Le pagaste', valor: -g.valor, pago: g.id })),
   ].sort((a, b) => b.fecha.localeCompare(a.fecha)).slice(0, 30);
+  const mes = trabajosDelMes(p, hoy().slice(0, 7));
   return html`<div class="tarjeta pila pila--chica">
     <div class="eq-cabeza">
       <div><strong>${p.nombre}</strong>
         <div>${p.debes > 0 ? `Le debes ${formatoPesos(p.debes)}` : 'Al día'}</div>
+        ${mes.n ? html`<div class="texto-2">${mes.n} trabajo${mes.n === 1 ? '' : 's'} este mes · hizo ${formatoPesos(mes.total)}</div>` : ''}
         ${p.esperando > 0 ? html`<div class="texto-2">Cuando te paguen: ${formatoPesos(p.esperando)}</div>` : ''}
         ${p.adelanto > 0 ? html`<div class="texto-2">Le adelantaste ${formatoPesos(p.adelanto)}</div>` : ''}
       </div>
@@ -31,7 +33,7 @@ function tarjetaPersona(p, pagos) {
     <details class="detalles"><summary>Trabajos y pagos</summary>
       ${movimientos.length ? movimientos.map((m) => (m.pago
         ? html`<button type="button" class="eq-linea eq-linea--boton" data-accion="ver-pago" data-id="${m.pago}"><span>${formatoCorto(m.fecha)} · ${m.texto}</span><span>${formatoPesos(m.valor)}</span></button>`
-        : html`<div class="eq-linea"><span>${formatoCorto(m.fecha)} · ${m.texto}</span><span>${formatoPesos(m.valor)}</span></div>`)) : html`<p class="texto-3">Todavía no tiene trabajos.</p>`}
+        : html`<div class="eq-linea"><span>${formatoCorto(m.fecha)} · ${m.texto}</span></div>`)) : html`<p class="texto-3">Todavía no tiene trabajos.</p>`}
     </details>
     ${store.obtener('equipo', p.id) ? boton('Editar', { variante: 'texto', chico: true, attrs: { 'data-accion': 'editar', 'data-id': p.id } }) : ''}
   </div>`;

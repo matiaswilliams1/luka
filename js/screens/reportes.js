@@ -83,6 +83,8 @@ export function bloquePlata(bal, { desdeEntro = [] } = {}) {
     </div>`;
 }
 
+export const hayNegocio = (filas) => (filas || []).some((g) => g.negocioId !== 'neg-personal');
+
 // «Ganancia por negocio»: una línea de cuentas por negocio. Sin filas, no hay nada.
 export function bloqueGanancia(filas) {
   return (filas || []).map((g) => {
@@ -92,7 +94,9 @@ export function bloqueGanancia(filas) {
     const soloIntereses = g.vendiste === 0 && (g.intereses > 0 || g.noPagaron > 0); // prestamista: no hubo ventas, solo intereses; sin «Facturaste $0» ni un 100 % sin sentido
     return html`<section class="tarjeta pila pila--chica di-ganancia" aria-label="Ganancia de ${g.nombre}">
       <h3 class="tarjeta__titulo">${g.nombre}</h3>
-      ${soloIntereses ? '' : html`<div class="di-linea"><span>${g.conVentas ? 'Vendiste' : 'Facturaste'}</span><strong>${formatoPesos(g.vendiste)}</strong></div>`}
+      ${soloIntereses ? '' : g.servicios > 0 && g.productos > 0
+        ? lineas([['Servicios', g.servicios], ['Productos', g.productos], ['Otras ventas', g.vendiste - g.servicios - g.productos]])
+        : html`<div class="di-linea"><span>${g.conVentas ? 'Vendiste' : 'Facturaste'}</span><strong>${formatoPesos(g.vendiste)}</strong></div>`}
       ${g.fiadoSinCosto > 0 ? html`<p class="texto-2 di-nota di-gris">Además fiaste ${formatoPesos(g.fiadoSinCosto)} sin anotar el costo: no se cuenta en la ganancia</p>` : ''}
       ${g.intereses > 0 ? html`<div class="di-linea"><span class="${soloIntereses ? '' : 'texto-2'}">${soloIntereses ? 'Intereses cobrados' : '+ Intereses cobrados'}</span><strong>${formatoPesos(g.intereses)}</strong></div>` : ''}
       ${lineas([['− Costo de lo vendido', g.costo - g.perdido], ['− Mercancía perdida', g.perdido]])}
@@ -145,7 +149,9 @@ function pintarReportes(cont) {
       <p class="texto-3 di-nota">Todavía no salen de tus cuentas: salen cuando pagas la tarjeta.</p>
     </section>` : ''}`;
   };
-  const secGanancia = () => bloqueGanancia(gananciaNegocios({ datos: d, transacciones: todas, desde: per.desde, hasta: per.hasta, hoy: hoyF, negocioId: filtro.negocioId || null }));
+  let ganancia = [];
+  try { ganancia = gananciaNegocios({ datos: d, transacciones: todas, desde: per.desde, hasta: per.hasta, hoy: hoyF, negocioId: filtro.negocioId || null }); } catch (e) { console.error('Reportes · ganancia:', e?.message); }
+  const primeroGanancia = hayNegocio(ganancia); // «¿gané?» va antes que la plata de las cuentas
   const secAlertas = () => {
     const avisos = alertas(d, hoyF, activos);
     return avisos.length ? html`<section class="pila pila--chica" aria-label="Alertas">
@@ -156,9 +162,12 @@ function pintarReportes(cont) {
   const secCategorias = () => {
     const gastosHormiga = enPeriodo.some((t) => t.tipo === 'gasto' && t.valor <= 15000);
     const intereses = bal.gastosPor.interesesDeudas + bal.gastosPor.cargosTarjeta;
+    const filas = filasCategorias(bal.porCategoria.gasto, d.categorias);
+    // Vacía solo sale cuando no hay ningún dato: es el aviso de «aún no hay nada».
+    if (!filas.length && !intereses && (delNegocio.length || flujosTodos.length)) return '';
     return html`<section class="tarjeta">
       <h3 class="tarjeta__titulo">¿En qué se va la plata? ${gastosHormiga ? ayuda('gasto-hormiga') : ''}</h3>
-      ${barrasHorizontales(filasCategorias(bal.porCategoria.gasto, d.categorias))}
+      ${filas.length || !intereses ? barrasHorizontales(filas) : ''}
       ${bal.comprasTarjeta > 0 ? html`<p class="texto-3 di-nota">Incluye ${formatoPesos(bal.comprasTarjeta)} que compraste con tarjeta, aunque se pague después.</p>` : ''}
       ${intereses > 0 ? html`<div class="di-linea"><span class="texto-2">Aparte, en intereses y cuota de manejo</span><strong>${formatoPesos(intereses)}</strong></div>` : ''}
     </section>`;
@@ -166,6 +175,7 @@ function pintarReportes(cont) {
   const secMeses = () => {
     const meses = recortarMesesVacios(balancePorMes({ flujos: flujosTodos, transacciones: delNegocio, desde: desdeMes, hasta: per.hasta })
       .map((m) => ({ clave: m.mes, nombre: etiquetaMes(m.mes), largo: mesLargo(m.mes), entro: m.entro, salio: m.salio })));
+    if (meses.filter((m) => m.entro || m.salio).length < 2) return '';
     return html`<section class="tarjeta">
       <h3 class="tarjeta__titulo">Entró y salió por mes</h3>
       ${barrasMeses(meses)}
@@ -195,6 +205,7 @@ function pintarReportes(cont) {
     const hist = (d.historial || []).filter((h) => !h.deleted && h.id !== mesHoy).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(vivo === null ? -12 : -11)
       .map((h) => ({ etiqueta: etiquetaMes(h.id), valor: h.patrimonio }));
     if (vivo !== null) hist.push({ etiqueta: etiquetaMes(mesHoy), valor: vivo });
+    if (hist.length < 2) return '';
     return html`<section class="tarjeta">
       <h3 class="tarjeta__titulo">Cuánto tengo mes a mes ${ayuda('patrimonio')}</h3>
       ${linea(hist)}
@@ -204,7 +215,7 @@ function pintarReportes(cont) {
   };
 
   montar(cont, html`
-    <div class="pantalla pila di-reportes">
+    <div class="pila di-reportes">
       <div class="chips" role="group" aria-label="Periodo">
         ${PERIODOS.map((p) => html`<button type="button" class="chip ${p.clave === filtro.periodo ? 'chip--activo' : ''}" data-periodo="${p.clave}" aria-pressed="${p.clave === filtro.periodo ? 'true' : 'false'}">${p.texto}</button>`)}
       </div>
@@ -215,8 +226,9 @@ function pintarReportes(cont) {
           ${negocios.map((n) => html`<option value="${n.id}" ${n.id === filtro.negocioId ? 'selected' : ''}>${n.nombre}</option>`)}
         </select>
       </label>` : ''}
+      ${primeroGanancia ? seguro('ganancia', () => bloqueGanancia(ganancia)) : ''}
       ${seguro('plata', secPlata)}
-      ${seguro('ganancia', secGanancia)}
+      ${primeroGanancia ? '' : seguro('ganancia', () => bloqueGanancia(ganancia))}
       ${seguro('alertas', secAlertas)}
       ${seguro('categorias', secCategorias)}
       ${seguro('meses', secMeses)}

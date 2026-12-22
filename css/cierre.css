@@ -6,3 +6,4 @@
 .ci-estado--ojo { color: #8A5A00; }
 .ci-que .chip { min-height: 44px; }
 .ci-otras > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: var(--luka-700); }
+.ci-ver { display: inline-block; min-width: 44px; min-height: 44px; line-height: 44px; text-align: center; font-weight: 700; }

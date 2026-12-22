@@ -197,6 +197,9 @@ export function quienMeDebe(datos, hoy) {
       fecha: abierto ? fcobro : fechaDeCobro(est, hoy), diasAtraso: abierto ? atrasoAbierto : est.diasAtraso || 0,
       vencido: abierto ? (atrasoAbierto > 0 ? est.saldo : 0) : est.vencido || 0, cuota, ruta: `prestamo?id=${p.id}`,
       noPagoHoy: !abierto && est.marcaHoy?.tipo === 'nopago' && est.vencido > 0,
+      // Cuántos pagos faltan y cuánto vence en la próxima fecha (para no parecer que ese día vence todo).
+      pagos: abierto ? 1 : est.cuotas.filter((c) => c.faltante > 0).length,
+      proximo: abierto ? est.saldo : est.proximaCuota?.faltante,
       promesa: promesaVigente(p, datos.pagos, hoy),
     });
   }
@@ -252,7 +255,12 @@ export function lineaAlDia(persona, hoyF) {
   if (persona.items.some((i) => i.noPagoHoy)) return 'No pagó hoy';
   const prox = persona.items.map((i) => i.fecha).filter((f) => f && f >= hoyF).sort()[0] || null;
   if (prox === hoyF) return 'Al día · vence hoy';
-  if (prox) return `Al día · próximo cobro ${formatoCorto(prox)}`;
+  if (prox) {
+    const monto = suma(persona.items.filter((i) => i.fecha === prox).map((i) => ({ v: i.proximo ?? i.saldo })), 'v');
+    const pagos = persona.items.filter((i) => i.fecha && i.fecha >= prox).reduce((n, i) => n + (i.pagos || 1), 0);
+    if (pagos > 1 && monto < persona.total) return `Próximo: ${formatoPesos(monto)} el ${formatoCorto(prox)} · ${pagos} pagos`;
+    return `Al día · próximo cobro ${formatoCorto(prox)}`;
+  }
   return persona.items.some((i) => i.tipo === 'fiado' && !i.fecha) ? 'Fiado · sin fecha de pago' : 'Al día';
 }
 

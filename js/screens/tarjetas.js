@@ -474,7 +474,7 @@ export async function abrirCompraTarjeta({ tarjetaId = null, id = null } = {}) {
 }
 
 // ---------- Pago a la tarjeta (es una transferencia, no un gasto) ----------
-export async function abrirPagarTarjeta(tarjetaId = null, { pagoId = null } = {}) {
+export async function abrirPagarTarjeta(tarjetaId = null, { pagoId = null, vacio = false } = {}) {
   const d0 = store.datos();
   const editado = pagoId ? store.obtener('pagosTarjeta', pagoId) : null;
   if (pagoId && !editado) { toast('No encontramos ese pago', { tipo: 'error' }); return null; }
@@ -549,6 +549,8 @@ export async function abrirPagarTarjeta(tarjetaId = null, { pagoId = null } = {}
     form.elements.tarjetaId.addEventListener('change', () => { const a = estadoActual(); if (a) elegirModo(a.modo); llenar(); });
     $('[data-modos]', form)?.addEventListener('change', llenar);
     mostrarResumen();
+    const otroValor = () => { elegirModo('otro'); campoValor.value = ''; mostrarResumen(); campoValor.focus(); };
+    if (vacio) setTimeout(otroValor, 50);
 
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
       if (await confirmar({ titulo: 'Borrar pago', mensaje: `¿Borrar este pago de ${formatoPesos(editado.valor)}? La plata vuelve a tu cuenta y la deuda de la tarjeta sube.`, aceptar: 'Borrar', peligro: true })) {
@@ -570,7 +572,7 @@ export async function abrirPagarTarjeta(tarjetaId = null, { pagoId = null } = {}
       const min = a.m;
       if (!editado && !min.cubierto && min.valor > 0 && v.valor < min.valor && v.valor < a.e.saldo
         && !(await confirmar({ titulo: 'Es menos que el mínimo', mensaje: 'Es menos que el mínimo: te pueden cobrar intereses de mora. ¿Lo registras así?', aceptar: 'Registrar así' }))) return;
-      const cuentaElegida = await elegirCuenta({ cuentaId: v.cuentaId, valor: v.valor, anterior });
+      const cuentaElegida = await elegirCuenta({ cuentaId: v.cuentaId, valor: v.valor, anterior, otroValor });
       if (!cuentaElegida) return;
       const selCuenta = form.querySelector('[name="cuentaId"]');
       if (selCuenta) selCuenta.value = cuentaElegida;
@@ -596,7 +598,7 @@ export async function pagarMinimoRapido(tarjetaId, pedido = null) {
   if (!cuentaId || valor < 1) return abrirPagarTarjeta(tarjetaId);
   const r = validarPagoTarjeta({ estado: e, pago: { valor, fecha: hoyF, cuentaId }, hoy: hoyF });
   if (!r.ok) return abrirPagarTarjeta(tarjetaId);
-  const cuentaElegida = await elegirCuenta({ cuentaId, valor });
+  const cuentaElegida = await elegirCuenta({ cuentaId, valor, otroValor: () => abrirPagarTarjeta(tarjetaId, { vacio: true }) });
   if (!cuentaElegida) return null;
   const c = await store.crear('pagosTarjeta', { tarjetaId, valor, fecha: hoyF, cuentaId: cuentaElegida, nota: '' });
   celebrar('¡Pago de tarjeta registrado!');

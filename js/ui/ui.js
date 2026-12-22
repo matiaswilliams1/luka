@@ -171,16 +171,33 @@ export function abrirHoja({ titulo = '', contenido, alAbrir, ancho = 'normal' } 
     if (empujada) { esperandoAtras = true; history.back(); }
   }
   function cerrarSinHistorial() { if (cerrando) return; cerrando = true; empujada = false; limpiar(); }
+  // Solo cuenta lo que la persona toca (isTrusted): los valores puestos por el código no.
+  let escrito = false, preguntando = false;
+  const alEscribir = (ev) => { if (ev.isTrusted && ev.target.type !== 'search') escrito = true; };
+  hoja.addEventListener('input', alEscribir);
+  hoja.addEventListener('change', alEscribir);
+  hoja.addEventListener('hoja:limpia', () => { escrito = false; }); // la lanza quien guarda y deja la hoja abierta
+  hoja.addEventListener('hoja:sucia', () => { escrito = true; }); // la lanza quien escoge algo con botones
+  async function preguntarCierre() {
+    if (preguntando) return; preguntando = true;
+    const si = await confirmar({ titulo: '¿Cerrar sin guardar?', aceptar: 'Cerrar sin guardar', cancelar: 'Seguir escribiendo', peligro: true });
+    preguntando = false;
+    if (!si) return;
+    // La pregunta aún está volviendo en el historial: se espera para no pisar los dos «atrás».
+    if (esperandoAtras) window.addEventListener('popstate', () => cerrar(), { once: true }); else cerrar();
+  }
   function alAtras() {
     if (cerrando || !empujada) return;
-    if (idHoja > (history.state?.hoja ?? 0)) { cerrando = true; empujada = false; limpiar(); }
+    if (idHoja <= (history.state?.hoja ?? 0)) return;
+    if (escrito) { history.pushState({ hoja: idHoja }, ''); preguntarCierre(); return; }
+    cerrando = true; empujada = false; limpiar();
   }
   function teclas(ev) {
     if (!fondo.isConnected) return;
     // solo la hoja más alta reacciona
     const todas = document.querySelectorAll('.hoja__fondo');
     if (todas[todas.length - 1] !== fondo) return;
-    if (ev.key === 'Escape') { ev.stopPropagation(); cerrar(); return; }
+    if (ev.key === 'Escape') { ev.stopPropagation(); if (escrito) preguntarCierre(); else cerrar(); return; }
     if (ev.key === 'Tab') {
       const f = $$(FOCO, hoja).filter((e) => e.offsetParent !== null);
       if (!f.length) { ev.preventDefault(); return; }
@@ -195,7 +212,10 @@ export function abrirHoja({ titulo = '', contenido, alAbrir, ancho = 'normal' } 
   x.addEventListener('click', cerrar);
   let pulsoEnFondo = false;
   fondo.addEventListener('pointerdown', (e) => { pulsoEnFondo = e.target === fondo; });
-  fondo.addEventListener('click', (e) => { if (e.target === fondo && pulsoEnFondo) cerrar(); });
+  fondo.addEventListener('click', (e) => {
+    if (e.target !== fondo || !pulsoEnFondo) return;
+    if (escrito) toast('Toca la X para cerrar sin guardar'); else cerrar();
+  });
   hoja.addEventListener('click', (e) => { if (e.target instanceof Element && e.target.closest('[data-cerrar]')) cerrar(); });
 
   // T15: el primer campo de escribir queda listo en todos los anchos (en el celular abre el teclado).
@@ -320,6 +340,11 @@ export function errorCampo(el, mensaje) {
   if (!nodo) return;
   if (mensaje) ponerError(nodo, mensaje); else quitarError(nodo);
 }
+// Un número que ya viene puesto queda seleccionado: al escribir 3 sobre un 1 queda 3, no 13.
+document.addEventListener('focusin', (ev) => {
+  const t = ev.target;
+  if (t instanceof HTMLInputElement && t.type === 'number' && t.value !== '') setTimeout(() => { if (document.activeElement === t) t.select(); }, 0);
+});
 document.addEventListener('wheel', (ev) => {
   const t = ev.target;
   if (t instanceof HTMLInputElement && t.type === 'number' && t === document.activeElement) t.blur();

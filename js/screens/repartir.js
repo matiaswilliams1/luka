@@ -2,13 +2,17 @@
 import * as store from '../data/store.js';
 import { html, $, $$, toast, boton, campoDinero } from '../ui/ui.js';
 import { formatoPesos } from '../core/dinero.js';
-import { hoy, formatoRelativo } from '../core/fechas.js';
+import { hoy, formatoRelativo, sumarDias } from '../core/fechas.js';
+import { puedesGastar, horizonteLibre, perfilInicio } from '../core/inicio.js';
+import { apartadoMetas } from '../core/metas.js';
+import { modulosEfectivos } from '../data/esquema.js';
+import { proximoPagoTarjetas } from '../core/tarjetas.js';
 import { usaEquipo } from '../core/perfil.js';
 import { resumenEquipo } from '../core/equipo.js';
 import { cambioEstadoMeta, progresoMeta } from '../core/metas.js';
 import { ingresoPorRepartir, hayQueRepartir, pagosQueVienen, metasPorAportar, teQuedan, aLaMano, textoQueda } from '../core/repartir.js';
 import { elegirCuenta } from '../ui/saldo.js';
-import { ejecutar } from '../modulos/registro.js';
+import { ejecutar, itemsFecha } from '../modulos/registro.js';
 import { hojaForm, alEnviar } from './cuentas.js';
 import { cuentaPorDefecto } from './inventario.js';
 import { seccionPartes, conectarPartes } from './equipo.js';
@@ -16,7 +20,17 @@ import { seccionPartes, conectarPartes } from './equipo.js';
 /** Aviso «¿Repartir esa plata?» después de un cobro, si hay algo que repartir. */
 export function ofrecerRepartir(origen) {
   if (!hayQueRepartir(store.datos(), hoy(), origen)) return;
+  // En Inicio la tarjeta «Te entraron…» ya lo ofrece.
+  if (/^(#\/?(inicio)?)?$/.test(location.hash) && ingresoPorRepartir(store.datos(), hoy())) return;
   toast('¿Repartir esa plata?', { accion: { texto: 'Repartir', alTocar: () => abrirRepartir({ origen }) } });
+}
+
+// El «Puedes gastar» de Inicio (mismo cálculo); null si Inicio no muestra esa cifra.
+function puedesDeInicio() {
+  const d = store.datos(), h = hoy(), mods = modulosEfectivos(d.ajustes, d);
+  if (!mods.has('deudas') && !mods.has('tarjetas') && perfilInicio({ explicitos: mods, ajustes: d.ajustes, negocios: d.negocios }) !== 'hogar') return null;
+  const items = [...itemsFecha(d, { desde: null, hasta: h, hoy: h }), ...itemsFecha(d, { desde: sumarDias(h, 1), hasta: horizonteLibre(d, h).hasta, hoy: h })];
+  return puedesGastar({ datos: d, hoy: h, items, tarjetas: proximoPagoTarjetas(d, h), apartado: apartadoMetas(d.metas, d.aportesMeta).total }).libre;
 }
 
 /** Aviso de un cobro con «Deshacer», y aparte la oferta de repartir. */
@@ -34,6 +48,7 @@ export async function abrirRepartir({ origen = null } = {}) {
   origen = origen || ingresoPorRepartir(d, hoyF)?.origen;
   const r = origen && store.obtener(origen.col, origen.id);
   if (!r) { toast('No hay nada por repartir', { tipo: 'info' }); return null; }
+  document.querySelectorAll('.toast').forEach((t) => t.remove()); // que no tapen la hoja
   const total = r.valor;
   const equipo = !!r.partes?.length || usaEquipo(d);
   const pagos = pagosQueVienen(d, hoyF);
@@ -59,6 +74,7 @@ export async function abrirRepartir({ origen = null } = {}) {
           ${metas.map((m) => campoDinero({ nombre: `meta_${m.id}`, etiqueta: `${m.emoji} ${m.nombre} (faltan ${formatoPesos(m.falta)})`, valor: m.propuesto || null }))}</section>` : ''}
         <div class="rp-pie">
           <div class="rp-queda" role="status" data-queda></div>
+          <p class="texto-2" data-puedes hidden></p>
           ${boton('Listo', { tipo: 'submit', bloque: true })}
         </div>
       </form>`,
@@ -71,11 +87,17 @@ export async function abrirRepartir({ origen = null } = {}) {
       const marcados = new Set($$('[data-apartar]', form).filter((c) => c.checked).map((c) => pagos[c.dataset.apartar]));
       const q = teQuedan(total, deOtros, [...marcados].map((it) => it.monto), paraMetas);
       // Lo que se apartó antes también sale de las cuentas, aunque aquí venga sin marcar.
-      const { texto, falta } = textoQueda(q, teQuedan(enMano, deOtros, pagos.filter((it) => marcados.has(it) || yaApartados.has(it.clave)).map((it) => it.monto), paraMetas));
+      const { texto, falta } = textoQueda(q, teQuedan(enMano, deOtros, pagos.filter((it) => marcados.has(it) || yaApartados.has(it.clave)).map((it) => it.monto), paraMetas), total);
       const caja = $('[data-queda]', form);
       caja.textContent = texto;
       caja.classList.toggle('rp-queda--falta', falta);
       caja.classList.toggle('rp-queda--larga', q < 0);
+      const libre = q >= 0 ? puedesDeInicio() : null;
+      // Así quedará Inicio al tocar «Listo»: sin lo que va a las metas ni lo que se paga ya al equipo.
+      const puedes = libre === null ? 0 : libre + teQuedan(0, paraMetas, (partes?.leer().filas || []).filter((f) => f.ya).map((f) => f.valor));
+      const linea = $('[data-puedes]', form);
+      linea.hidden = !(puedes > 0 && puedes !== q);
+      linea.textContent = linea.hidden ? '' : `Con lo que ya tenías puedes gastar ${formatoPesos(puedes)}`;
       return q;
     };
     form.addEventListener('input', pintarQueda);
@@ -91,6 +113,7 @@ export async function abrirRepartir({ origen = null } = {}) {
         try { await ejecutar(it, it.acciones[0].clave); } catch { toast('No se pudo completar. Intenta de nuevo', { tipo: 'error' }); }
         if (JSON.stringify(pagosQueVienen(store.datos(), hoyF).map((x) => x.clave)) === antes) b.disabled = false;
         else b.textContent = 'Pagado ✓';
+        pintarQueda();
       });
     }
 
@@ -128,7 +151,7 @@ export async function abrirRepartir({ origen = null } = {}) {
       const apartadosAntes = store.ajustes().apartados || [];
       const apartados = [...new Set([...apartadosAntes, ...$$('[data-apartar]', form).filter((c) => c.checked).map((c) => pagos[c.dataset.apartar].clave)])].slice(-60);
       await store.guardarAjustes({ apartados, repartidos: [...(store.ajustes().repartidos || []).filter((x) => x !== origen.id), origen.id].slice(-60) });
-      toast(q >= 0 ? `Repartido. Te quedan ${formatoPesos(q)}` : 'Repartido', { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
+      toast(q >= 0 ? `Repartido. Te sobran ${formatoPesos(q)}` : 'Repartido', { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
         try {
           for (const [col, id] of hechos) await store.borrar(col, id);
           for (const [id, antes] of metasAntes) await store.actualizar('metas', id, antes);

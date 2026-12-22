@@ -66,6 +66,11 @@ function renderServicios(cont) {
   const delMes = d.serviciosPrestados.filter((s) => s.fecha.slice(0, 7) === mes).sort((a, b) => b.fecha.localeCompare(a.fecha) || String(b.createdAt).localeCompare(String(a.createdAt)));
   const totalMes = delMes.reduce((s, x) => s + x.valor, 0);
 
+  const conContacto = new Set(); // Llamar y WhatsApp solo en la primera cuota de cada cliente (la lista va por fecha)
+  const primera = new Set(pc.lista.filter((s) => s.clienteId && !conContacto.has(s.clienteId) && conContacto.add(s.clienteId)).map((s) => s.id));
+  const equipo = new Map((d.equipo || []).map((p) => [p.id, p.nombre]));
+  const quien = (s) => (s.partes?.length ? `${s.partes.map((p) => equipo.get(p.equipoId) || 'Persona borrada').join(' y ')} · ${tuParte(s).replace('Tu', 'tu')}` : '');
+
   pintar(cont, html`
     <div class="pila pila--grande">
       <div class="tarjeta tarjeta--luka">
@@ -85,12 +90,12 @@ function renderServicios(cont) {
         <div class="seccion-titulo">Por cobrar</div>
         ${pc.lista.length ? html`<div class="pila pila--chica">${pc.lista.map((s) => {
           const venc = s.fechaVence && s.fechaVence < hoyF;
-          return html`<div class="ng-item${venc ? ' ng-item--vencido' : ''}">
+          return html`<div class="ng-item ng-item--cobro${venc ? ' ng-item--vencido' : ''}">
             <div class="ng-item__cuerpo" role="button" tabindex="0" data-accion="editar" data-id="${s.id}">
-              <div class="ng-item__titulo">${clientes.get(s.clienteId) || s.descripcion || 'Servicio'}</div>
+              <div class="ng-item__cab"><span class="ng-item__titulo">${clientes.get(s.clienteId) || s.descripcion || 'Servicio'}</span>${cifra(s.valor, { tam: 's' })}</div>
               <div class="ng-item__sub">${s.clienteId ? `${s.descripcion} · ` : ''}${s.valorOriginal > s.valor ? `Abonó ${formatoPesos(s.valorOriginal - s.valor)} de ${formatoPesos(s.valorOriginal)} · ` : ''}<span class="${venc ? 'ng-item__sub--rojo' : ''}">${textoVence(s, hoyF)}</span>${tuParte(s) ? ` · ${tuParte(s)}` : ''}</div>
             </div>
-            <div class="ng-item__der">${cifra(s.valor, { tam: 's' })}${boton('Cobrar', { chico: true, attrs: { 'data-accion': 'cobrado', 'data-id': s.id } })}${contactos(telefonos.get(s.clienteId), clientes.get(s.clienteId), s, hoyF)}</div>
+            <div class="ng-item__acciones">${primera.has(s.id) ? contactos(telefonos.get(s.clienteId), clientes.get(s.clienteId), s, hoyF) : ''}${boton('Cobrar', { chico: true, attrs: { 'data-accion': 'cobrado', 'data-id': s.id } })}</div>
           </div>`;
         })}</div>` : listaVacia({ icono: '🎉', titulo: 'No tienes cobros pendientes', texto: 'Cuando prestes un servicio que te paguen después, queda aquí hasta que lo cobres.' })}
       </div>
@@ -116,7 +121,7 @@ function renderServicios(cont) {
         <div class="seccion-titulo">Este mes</div>
         ${delMes.length ? html`<div class="lista">${delMes.map((s) => fila({
           titulo: s.abonoDe ? `Abono · ${s.descripcion || 'Servicio'}` : (s.descripcion || 'Servicio'),
-          subtitulo: [clientes.get(s.clienteId), formatoFecha(s.fecha), tuParte(s)].filter(Boolean).join(' · '),
+          subtitulo: [clientes.get(s.clienteId), formatoCorto(s.fecha), quien(s)].filter(Boolean).join(' · '),
           derecha: html`<div class="derecha">${cifra(s.valor, { tam: 's' })}<div>${s.estado === 'cobrado' ? etiqueta('Cobrado', 'ok') : etiqueta('Por cobrar', 'alerta')}</div></div>`,
           avatar: s.estado === 'cobrado' ? '✅' : '⏳', attrs: { 'data-accion': 'editar', 'data-id': s.id },
         }))}</div>` : html`<p class="ng-historial-vacio">Todavía no has registrado servicios este mes.</p>`}

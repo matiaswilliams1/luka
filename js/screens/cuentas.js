@@ -5,7 +5,8 @@ import {
   boton, cifra, fila, listaVacia, campoTexto, campoDinero, selector, etiqueta,
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
-import { saldosCuentas, movimientosDeCuenta } from '../core/capital.js';
+import { saldosCuentas, saldoCuenta, movimientosDeCuenta } from '../core/capital.js';
+import { saldoInicialPara } from '../core/anotar.js';
 import { formatoPesos } from '../core/dinero.js';
 import { formatoCorto, hoy } from '../core/fechas.js';
 import { partesCapital, textoCapital } from '../core/inicio.js';
@@ -120,11 +121,16 @@ function textoTipo(c) {
   return sinTildes(t) === sinTildes(c.nombre) ? '' : t;
 }
 
+// Negativo de cuentas sin saldo puesto: no es un faltante de verdad, así que no se pinta en rojo.
+export const faltaPorPoner = (filas) => filas.filter((x) => x.cuenta.saldoPorPoner && x.saldo < 0).reduce((s, x) => s - x.saldo, 0);
+const FALTA = 'Falta poner cuánto tienes ›';
+
 function filaCuenta({ cuenta, saldo }) {
+  const sinPoner = !!cuenta.saldoPorPoner && saldo < 0;
   return fila({
     titulo: cuenta.nombre,
-    subtitulo: textoTipo(cuenta),
-    derecha: saldo < 0 ? html`${cifra(saldo, { tam: 's', signo: true })} ${etiqueta('En negativo', 'alerta')}` : cifra(saldo, { tam: 's' }),
+    subtitulo: [textoTipo(cuenta), sinPoner ? FALTA : ''].filter(Boolean).join(' · '),
+    derecha: saldo < 0 && !sinPoner ? html`${cifra(saldo, { tam: 's', signo: true })} ${etiqueta('En negativo', 'alerta')}` : cifra(saldo, { tam: 's' }),
     ruta: `cuenta?id=${cuenta.id}`,
     avatar: iconoBanco(cuenta.nombre) || emojiCuenta(cuenta.tipo),
   });
@@ -140,7 +146,8 @@ function renderCuentas(cont) {
     <div class="pila pila--grande">
       <div class="tarjeta">
         <div class="texto-2">Total en cuentas</div>
-        ${cifra(total, { tam: 'xl', signo: total < 0 })}
+        ${cifra(total, { tam: 'xl', signo: total + faltaPorPoner(filas) < 0 })}
+        ${faltaPorPoner(filas) ? html`<div class="texto-2">Incluye cuentas donde falta poner cuánto tienes.</div>` : ''}
         ${cap.enLaCalle > 0 ? html`<div class="texto-2">Mi plata en total ${formatoPesos(cap.total)}. ${textoCapital(cap)}</div>` : ''}
       </div>
       ${activas.length
@@ -169,14 +176,18 @@ function renderCuenta(cont, { id } = {}) {
   const sinMovimientos = !movs.some((m) => m.ref.col !== 'cuentas');
   pintar(cont, html`
     <div class="pila pila--grande">
+      ${c.saldoPorPoner ? html`<form class="tarjeta pila pila--chica" data-reg="poner-saldo" novalidate>
+        ${campoDinero({ nombre: 'tieneHoy', etiqueta: `¿Cuánto tienes hoy en ${c.nombre}?` })}
+        ${boton('Guardar', { tipo: 'submit', bloque: true })}
+      </form>` : ''}
       <div class="tarjeta">
         <div class="hilera hilera--entre">
           <span class="texto-2">${textoTipo(c)}</span>
           ${c.archivada ? etiqueta('Archivada', 'neutro') : ''}
         </div>
         <h2>${c.nombre}</h2>
-        ${cifra(saldo, { tam: 'xl', signo: saldo < 0 })}
-        ${saldo < 0 ? etiqueta('En negativo', 'alerta') : ''}
+        ${cifra(saldo, { tam: 'xl', signo: saldo < 0 && !c.saldoPorPoner })}
+        ${saldo >= 0 ? '' : c.saldoPorPoner ? boton(FALTA, { variante: 'texto', attrs: { 'data-accion': 'poner' } }) : etiqueta('En negativo', 'alerta')}
       </div>
       <div class="hilera hilera--envolver">
         ${boton('Transferir', { variante: 'primario', attrs: { 'data-accion': 'transferir' } })}
@@ -196,6 +207,7 @@ function renderCuenta(cont, { id } = {}) {
           : listaVacia({ icono: '🧾', titulo: 'Sin movimientos todavía' })}
       </div>
     </div>`, {
+    poner: () => $('[name="tieneHoy"]', cont).focus(),
     transferir: () => abrirMovimiento({ tipo: 'transferencia', cuentaId: id }),
     editar: () => abrirFormCuenta({ id }),
     archivar: async () => {
@@ -211,6 +223,13 @@ function renderCuenta(cont, { id } = {}) {
       }
     },
     mov: (el) => abrirOrigen(el.dataset.col, el.dataset.ref),
+  });
+  const formSaldo = $('[data-reg="poner-saldo"]', cont);
+  if (formSaldo) alEnviar(formSaldo, async (v) => {
+    if (!Number.isInteger(v.tieneHoy)) { mostrarErrores(formSaldo, { tieneHoy: 'Escribe cuánto tienes (puede ser 0)' }); return; }
+    const saldoInicial = saldoInicialPara(v.tieneHoy, saldoCuenta(store.datos(), id), c.saldoInicial);
+    await store.actualizar('cuentas', id, { saldoInicial, saldoPorPoner: false });
+    toast('Saldo guardado', { tipo: 'ok' });
   });
 }
 
@@ -238,7 +257,7 @@ export function abrirFormCuenta({ id = null } = {}) {
       <form class="pila" novalidate>
         ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: c?.nombre || '', requerido: true, placeholder: 'Ej. Nequi, Bancolombia', attrs: { list: 'bancos-co', autocomplete: 'off' } })}${listaBancos()}
         ${selector({ nombre: 'tipo', etiqueta: 'Tipo', valor: c?.tipo || 'efectivo', opciones: TIPOS_CUENTA.map((t) => ({ valor: t.valor, texto: `${t.emoji} ${t.texto}` })) })}
-        ${campoDinero({ nombre: 'saldoInicial', etiqueta: 'Saldo inicial', valor: c ? c.saldoInicial : null, ayuda: c ? 'Lo que tenías el día que creaste la cuenta.' : 'Lo que tienes hoy en esta cuenta.' })}
+        ${campoDinero({ nombre: 'saldoInicial', etiqueta: 'Saldo inicial', valor: c && !c.saldoPorPoner ? c.saldoInicial : null, ayuda: c ? 'Lo que tenías el día que creaste la cuenta.' : 'Lo que tienes hoy en esta cuenta.' })}
         ${boton('Guardar', { tipo: 'submit', bloque: true })}
       </form>`,
   }, (el, cerrar) => {
@@ -246,7 +265,10 @@ export function abrirFormCuenta({ id = null } = {}) {
     alEnviar(form, async (v) => {
       const nombre = String(v.nombre || '').trim();
       if (!nombre) { mostrarErrores(form, { nombre: 'Escribe un nombre' }); return; }
-      const campos = { nombre, tipo: v.tipo || 'efectivo', saldoInicial: Number.isInteger(v.saldoInicial) ? v.saldoInicial : 0 };
+      // Saldo en blanco no es $0: queda por poner. Al escribirlo (aunque sea 0) se quita la marca.
+      const sinSaldo = v.saldoInicial === null && (!c || !!c.saldoPorPoner);
+      const campos = { nombre, tipo: v.tipo || 'efectivo', saldoInicial: Number.isInteger(v.saldoInicial) ? v.saldoInicial : 0,
+        ...(sinSaldo || c?.saldoPorPoner ? { saldoPorPoner: sinSaldo } : {}) };
       const r = c
         ? await store.actualizar('cuentas', c.id, campos)
         : await store.crear('cuentas', { ...campos, archivada: false });

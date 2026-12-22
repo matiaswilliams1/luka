@@ -7,6 +7,7 @@ import { modulosEfectivos } from '../data/esquema.js';
 import { usaNegocios } from '../core/perfil.js';
 import { ventasDeHoy, resumenCobros } from '../core/inicio.js';
 import { itemsFecha } from '../modulos/registro.js';
+import { debesAlEquipo } from '../core/equipo.js';
 import { cuentasDeCierre, movidoHoy, diaDeCuenta, negocioQueVende, planCierre, juntarCierre, cierreDe, anotadoAlCerrar, sinLoAnotado } from '../core/cierre.js';
 
 export async function abrirCierre() {
@@ -18,6 +19,8 @@ export async function abrirCierre() {
   const casa = usaNegocios(d);
   const dia = movidoHoy(d, h);
   const vendido = vende ? ventasDeHoy(d, h).vendido : 0;
+  const servicios = (d.serviciosPrestados || []).filter((s) => !s.deleted && s.fecha === h).reduce((s, x) => s + x.valor, 0);
+  const alEquipo = debesAlEquipo(d).ya;
   let cobros = null;
   if (modulosEfectivos(d.ajustes, d).has('prestamos')) {
     try { cobros = resumenCobros(itemsFecha(d, { desde: null, hasta: h, hoy: h })); } catch (e) { console.error('Cierre · cobros:', e?.message); }
@@ -48,7 +51,8 @@ export async function abrirCierre() {
     titulo: 'Cerrar el día',
     contenido: html`<form class="pila ci-form" novalidate>
       ${cierreDe(d, h) ? html`<p class="texto-2">Ya cerraste hoy. Si cuentas otra vez, lo nuevo reemplaza lo que anotaste al cerrar.</p>` : ''}
-      <p class="ci-resumen">Hoy entró <strong>${$p(dia.entro)}</strong> · salió <strong>${$p(dia.salio)}</strong>${vendido ? html` · Vendiste <strong>${$p(vendido)}</strong>` : ''}</p>
+      <p class="ci-resumen">Hoy entró <strong>${$p(dia.entro)}</strong> · salió <strong>${$p(dia.salio)}</strong>${vendido ? html` · Vendiste${(d.productos || []).some((p) => !p.deleted) ? ' en productos' : ''} <strong>${$p(vendido)}</strong>` : ''}${servicios ? html` · Servicios <strong>${$p(servicios)}</strong>` : ''}</p>
+      ${alEquipo > 0 ? html`<p class="texto-2">A tu equipo le debes ${$p(alEquipo)} · <a class="ci-ver" href="#/equipo">Ver</a></p>` : ''}
       ${cobros && cobros.total > 0 ? html`<p class="texto-2">Debías cobrar ${$p(cobros.total)} · cobraste ${$p(cobros.cobrado)}${cobros.pendientes.length ? ` · quedaron debiendo: ${cobros.pendientes.map((p) => p.nombre).join(', ')}` : ''}</p>` : ''}
       ${bloqueCuenta(principal, 0)}
       ${otras.length ? html`<details class="ci-otras"><summary>También revisar ${otras.length === 1 ? otras[0].nombre : `${otras[0].nombre}…`}</summary><div class="pila">${otras.map((c) => bloqueCuenta(c, 1))}</div></details>` : ''}
@@ -117,7 +121,7 @@ async function guardar(conteos) {
   await store.registrarActividad(h);
   const hoyMov = movidoHoy(store.datos(), h);
   const quedo = hoyMov.entro - hoyMov.salio;
-  toast(`Día cerrado. ${quedo < 0 ? 'Hoy salió más de lo que entró' : quedo === 0 ? 'Todo en orden' : `Terminas con ${$p(quedo)} más que al empezar`}`, { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
+  toast(`Día cerrado${quedo < 0 ? '' : quedo === 0 ? '. Todo en orden' : `. Terminas con ${$p(quedo)} más que al empezar`}`, { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
     try {
       for (const id of creados) await store.borrar('movimientos', id);
       for (const id of quitados) await store.actualizar('movimientos', id, { deleted: false });

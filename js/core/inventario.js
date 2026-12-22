@@ -263,7 +263,7 @@ export function validarCarrito({ lineas, movs, modo, cuentaId, clienteId, fecha 
  * Venta con varios productos. modo 'contado' (cuentaId), 'fiado' (una cuota a 30 días, sin recargo) o 'cuotas' (plan de la persona).
  * Todos los movs llevan grupoVenta = movIds[0]; fiado y cuotas crean UN préstamo.
  */
-export function crearVentaCarrito({ lineas, ids, modo = 'contado', cuentaId = null, clienteId = null, fecha, plan, ajustes }) {
+export function crearVentaCarrito({ lineas, ids, modo = 'contado', cuentaId = null, clienteId = null, fecha, plan, ajustes, fechaCobro = null }) {
   const juntas = juntarLineas(lineas);
   const movIds = ids?.movIds || [];
   const grupoVenta = movIds[0];
@@ -284,7 +284,7 @@ export function crearVentaCarrito({ lineas, ids, modo = 'contado', cuentaId = nu
     id: prestamoId,
     ...normalizarPrestamo({
       ...planFinal, clienteId, entregado, cuentaId: null, fechaInicio: fecha, origen: 'venta', ventaId: grupoVenta,
-      negocioId: juntas[0]?.producto.negocioId, nota: notaVenta(juntas), ...(modo === 'fiado' ? { fiado: true } : {}),
+      negocioId: juntas[0]?.producto.negocioId, nota: notaVenta(juntas), ...(modo === 'fiado' ? { fiado: true, fechaCobro: fechaCobro && esFechaValida(fechaCobro) ? fechaCobro : null } : {}),
     }, ajustes || {}),
   };
   return { movs, prestamo };

@@ -195,7 +195,7 @@ export function gananciaNegocios({ datos, transacciones = [], desde, hasta, hoy,
   };
   for (const v of ventasInventario(datos, desde, hasta)) {
     const f = fila(v.negocioId);
-    f.vendiste += v.vendido; f.costo += v.costo;
+    f.vendiste += v.vendido; if (!v.perdida) f.productos = (f.productos || 0) + v.vendido; f.costo += v.costo;
     if (v.perdida) f.perdido += v.costo; else f.conVentas = true;
   }
   // Donde hay mercancía, una venta suelta no trae costo: se vende, pero no se cuenta como ganancia (igual que en Inicio).
@@ -212,6 +212,7 @@ export function gananciaNegocios({ datos, transacciones = [], desde, hasta, hoy,
     else if (t.tipo === 'ingreso' && !(id === 'neg-personal' && t.origen === 'movimientos' && t.categoriaId !== 'cat-ventas')) {
       const f = fila(id);
       f.vendiste += t.valor;
+      if (t.origen === 'serviciosPrestados') f.servicios = (f.servicios || 0) + t.valor;
       if (t.origen === 'movimientos' && (t.categoriaId === 'cat-ventas' || id !== 'neg-personal') && vendeMercancia(id)) f.sueltoSinCosto = (f.sueltoSinCosto || 0) + t.valor;
     }
     else if (t.tipo === 'gasto' && id !== 'neg-personal') fila(id).gastos += t.valor;

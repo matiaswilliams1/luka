@@ -169,10 +169,11 @@ const FRASES_MOD = {
 const NOMBRE_MOD = { prestamos: 'Presto plata', compraventa: 'Compro y vendo', servicios: 'Presto servicios', comisiones: 'Gano comisiones' };
 
 // Frases cortas (máx. 5) de qué cambia en la app con lo elegido. `mods`: Set o lista de módulos.
-export function queCambia(perfiles, mods) {
+export function queCambia(perfiles, mods, haySueldo = true) {
   const ps = perfilesDeGuia(perfiles);
   const m = new Set(mods || []);
-  const out = ps.map((p) => FRASES_PERFIL[p]);
+  const out = ps.map((p) => (p === 'empleado' && !haySueldo
+    ? 'Pon tu sueldo en Gastos e ingresos fijos y te decimos cuánto puedes gastar hasta que llegue' : FRASES_PERFIL[p]));
   for (const k of Object.keys(FRASES_MOD)) {
     if (!m.has(k)) continue;
     out.push(k === 'prestamos' && ps.includes('pensionado') ? 'Ves quién te debe y anotas sus abonos en 2 toques' : FRASES_MOD[k]);

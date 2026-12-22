@@ -101,8 +101,8 @@ export const aLaMano = (datos, hoy) => {
 };
 
 /** Frase del pie. `queda` = teQuedan(...); `sobra` = lo que queda a la mano después de todo eso. Solo falta plata si las cuentas tampoco alcanzan. */
-export function textoQueda(queda, sobra) {
-  if (queda >= 0) return { texto: `Te quedan ${formatoPesos(queda)}`, falta: false };
+export function textoQueda(queda, sobra, total) {
+  if (queda >= 0) return { texto: `De estos ${formatoPesos(total)} te sobran ${formatoPesos(queda)}`, falta: false };
   if (sobra >= 0) return { texto: `Esto no cubre todo: ${formatoPesos(-queda)} salen de lo que ya tienes en tus cuentas`, falta: false };
   return { texto: `No alcanza: faltan ${formatoPesos(-sobra)}, contando lo que tienes en tus cuentas`, falta: true };
 }

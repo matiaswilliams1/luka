@@ -3,6 +3,7 @@ import * as store from '../data/store.js';
 import {
   html, $, delegar, montar, toast, confirmar, celebrar, leerFormulario, boton, cifra, etiqueta,
   fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado, abrirHoja,
+ crudo,
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { ayuda } from '../ui/ayuda.js';
@@ -689,29 +690,36 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
   const ini = elegidos.map((e) => ({ p: productos.find((p) => p.id === e.productoId), unidades: e.unidades })).filter((e) => e.p);
   let lineas = (ini.length ? ini : [{ p: prodIni, unidades: 1 }]).map((e, k) => ({ k, productoId: e.p.id, unidades: e.unidades, valor: (e.p.precio || 0) * e.unidades || null, manual: false }));
   let sig = lineas.length;
+  // Fiar con prendas ya escogidas: primero a quién, cuánto y cuándo; cada prenda queda en un renglón.
+  const corto = ini.length > 0 && cobro === 'fiado';
 
-  const pintarLinea = (l, quitar) => html`
-    <div class="ng-linea" data-linea="${l.k}">
+  const campos = (l, quitar) => html`
       ${selector({ nombre: `prod-${l.k}`, etiqueta: 'Producto (unidades que tienes)', valor: l.productoId, opciones: productos.map((p) => ({ valor: p.id, texto: textoProd(p) })), requerido: true })}
       <div class="rejilla-2">
         ${campoTexto({ nombre: `uni-${l.k}`, etiqueta: 'Unidades', tipo: 'number', valor: l.unidades || 1, requerido: true, attrs: { min: '1', step: '1', inputmode: 'numeric' } })}
         ${campoDinero({ nombre: `val-${l.k}`, etiqueta: 'Valor', valor: l.valor, requerido: true })}
       </div>
       <div class="pila pila--chica" data-oferta="${l.k}"></div>
-      ${quitar ? boton('Quitar', { variante: 'texto', attrs: { 'data-quitar': l.k, 'aria-label': 'Quitar este producto' } }) : ''}
-    </div>`;
+      ${quitar ? boton('Quitar', { variante: 'texto', attrs: { 'data-quitar': l.k, 'aria-label': 'Quitar este producto' } }) : ''}`;
+  const pintarLinea = (l, quitar) => (corto
+    ? html`<details class="ng-linea ng-linea--corta" data-linea="${l.k}"${l.abierta ? crudo(' open') : ''}><summary><span data-nombre></span><b data-valor></b></summary>${campos(l, quitar)}</details>`
+    : html`<div class="ng-linea" data-linea="${l.k}">${campos(l, quitar)}</div>`);
+  const selCliente = () => selector({ nombre: 'clienteId', etiqueta: corto ? '¿A quién le fías?' : 'Cliente (opcional)', valor: clienteId || '', opciones: opcionesClientes(d, corto ? 'Elige a quién le fías' : 'Sin cliente') });
+  const cuando = () => html`<div data-solo="fiado" hidden>${campoFecha({ nombre: 'fechaCobro', etiqueta: '¿Cuándo te paga? (opcional)', valor: '' })}</div>`;
+  const totalHueco = html`<div class="ng-total" data-total aria-live="polite"></div>`;
 
   return hojaForm({
     titulo: 'Registrar venta',
     ancho: 'ancho',
     contenido: html`
       <form class="pila ng-carrito" novalidate>
+        ${corto ? html`${selCliente()}${totalHueco}${cuando()}` : ''}
         <div class="pila" data-lineas></div>
         ${boton('+ Agregar otro producto', { variante: 'secundario', bloque: true, attrs: { 'data-agregar': '1' } })}
-        <div class="ng-total" data-total aria-live="polite"></div>
+        ${corto ? '' : totalHueco}
         ${segmentado({ nombre: 'cobro', etiqueta: '¿Cómo te pagan?', valor: ['contado', 'fiado', 'cuotas'].includes(cobro) ? cobro : 'contado', opciones: [{ valor: 'contado', texto: '💵 De contado' }, { valor: 'fiado', texto: tienda ? '📒 Le fié' : '🧾 Me paga después' }, { valor: 'cuotas', texto: '🗓️ Me paga en cuotas' }] })}
         <div data-solo="contado">${selector({ nombre: 'cuentaId', etiqueta: 'Entra a la cuenta', valor: cuentaPorDefecto(d) || '', opciones: cuentas })}</div>
-        ${selector({ nombre: 'clienteId', etiqueta: 'Cliente (opcional)', valor: clienteId || '', opciones: opcionesClientes(d, 'Sin cliente') })}
+        ${corto ? '' : html`${selCliente()}${cuando()}`}
         <p class="texto-3" data-solo="fiado" hidden>${tienda ? 'Queda en su cuenta de fiados: abona cuando pueda, sin cuotas ni recargo.' : 'Abona cuando pueda, sin cuotas ni recargo.'}</p>
         <div class="ng-plan" data-solo="cuotas" hidden>
           <div class="ng-plan__titulo">Plan de cuotas ${ayuda('venta-credito')}</div>
@@ -768,7 +776,7 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
     const sincronizar = (origen) => {
       const m = modo();
       form.querySelectorAll('[data-solo]').forEach((x) => { x.hidden = !x.dataset.solo.split(' ').includes(m); });
-      F('clienteId').closest('.campo').querySelector('.campo__etiqueta').textContent = m === 'contado' ? 'Cliente (opcional)' : 'Cliente *';
+      F('clienteId').closest('.campo').querySelector('.campo__etiqueta').textContent = m === 'contado' ? 'Cliente (opcional)' : corto && m === 'fiado' ? '¿A quién le fías?' : 'Cliente *';
       // Precio sugerido de cada línea (solo si la persona no escribió un valor a mano).
       const mt = /^(prod|uni|val)-(\d+)$/.exec(origen || '');
       if (mt) {
@@ -812,6 +820,12 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
         const p = conPropio(prodDe(l.productoId));
         if (!hueco || !p) continue;
         const sinNada = estadoProducto(p, store.datos().movInventario).unidades <= 0;
+        const det = hueco.closest('details');
+        if (det) {
+          $('[data-nombre]', det).textContent = `${p.nombre} × ${entero(F(`uni-${l.k}`).value) || 0}`;
+          $('[data-valor]', det).textContent = formatoPesos(leerPesos(F(`val-${l.k}`).value) || 0);
+          if (sinNada && !p.propio) det.open = true; // ahí está «Lo hago yo: vender igual»
+        }
         montar(hueco, !sinNada ? html`` : p.propio ? html`<span class="texto-3">Lo haces tú: se vende sin contar existencias.</span>`
           : boton('Lo hago yo: vender igual', { variante: 'secundario', bloque: true, attrs: { 'data-propio': p.id } }));
       }
@@ -862,7 +876,7 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
       if (t?.closest('[data-agregar]')) {
         leerLineas();
         const p = prodIni;
-        lineas.push({ k: sig++, productoId: p.id, unidades: 1, valor: p.precio || null, manual: false });
+        lineas.push({ k: sig++, productoId: p.id, unidades: 1, valor: p.precio || null, manual: false, abierta: true });
         pintarLineas(); sincronizar('init');
       }
       const q = t?.closest('[data-quitar]');
@@ -898,6 +912,7 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
           for (const k of ['totalDevolver', 'numCuotas', 'valorCuota', 'fechaPrimeraCuota', 'frecuencia']) if (pv.errores[k]) errores[k === 'valorCuota' ? 'numCuotas' : k] = pv.errores[k];
         }
       }
+      for (const k of Object.keys(errores)) F(k)?.closest('details')?.setAttribute('open', '');
       mostrarErroresSeguro(form, errores);
       if (Object.keys(errores).length) return;
       const conCosto = ls.map((l) => ({ ...l, costo: costoDe(l.producto, l.unidades) }));
@@ -912,7 +927,7 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
       } else {
         venta = candidato
           ? { movs: candidato.movs.map((x, i) => ({ ...x, costo: conCosto[i].costo })), prestamo: candidato.prestamo }
-          : crearVentaCarrito({ lineas: conCosto, ids: { movIds: conCosto.map(() => nuevoId()), prestamoId: nuevoId() }, modo: m, cuentaId: null, clienteId, fecha: v.fecha, plan: null, ajustes: aj });
+          : crearVentaCarrito({ lineas: conCosto, ids: { movIds: conCosto.map(() => nuevoId()), prestamoId: nuevoId() }, modo: m, cuentaId: null, clienteId, fecha: v.fecha, plan: null, ajustes: aj, fechaCobro: v.fechaCobro || null });
         hecho = await escribirVenta(venta, nota).then((r) => ({ ok: true, ...r }), () => falloVenta(NO_GUARDO));
       }
       if (!hecho.ok) { await marcar(false); toast(hecho.error, { tipo: 'error', duracion: 5000 }); return; }
@@ -1158,6 +1173,7 @@ function verVentaCredito(m) {
           ${filaVivo('Precio de contado', formatoPesos(m.valor))}
           ${prestamo ? filaVivo(prestamo.fiado ? 'Total de la cuenta' : 'Total en cuotas', formatoPesos(prestamo.totalDevolver)) : ''}
           ${filaVivo('Fecha', formatoFecha(m.fecha))}
+          ${prestamo?.fiado && prestamo.fechaCobro ? filaVivo('Quedó de pagar', formatoFecha(prestamo.fechaCobro)) : ''}
         </div>
         ${cuotasVenta.length ? html`<div class="pila pila--chica">${cuotasVenta.map((q) => html`<div class="fila__linea"><span>Cuota ${q.n} · ${formatoCorto(q.fecha)} · ${formatoPesos(q.monto)}</span> ${q.estado === 'pagada' ? etiqueta('Pagada', 'ok') : q.estado === 'vencida' ? etiqueta('Atrasada', 'peligro') : etiqueta('Falta pagar', 'neutro')}</div>`)}</div>` : ''}
         <p class="texto-2">Los pagos y la mora se manejan en la venta.</p>

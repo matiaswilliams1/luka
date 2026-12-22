@@ -25,3 +25,12 @@
 .cb-historial { display: grid; grid-template-columns: auto 1fr auto; gap: var(--e-2) var(--e-3); align-items: baseline; }
 .cb-historial__fecha { color: var(--texto-2); font-size: var(--t-s); white-space: nowrap; }
 .lista > .cb-debe-fila + .cb-debe-fila, .lista > .cb-servicio + .cb-servicio { border-top: 1px solid var(--borde); }
+
+/* «Me deben»: filas bajas, para ver 4 o más personas */
+.cb-debe-fila { gap: 0; padding-block: var(--e-2); }
+.cb-llamar { min-width: 44px; padding-inline: var(--e-2); }
+/* Préstamos: las frecuencias en un renglón que se desliza */
+.chips.pr-frec { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.pr-frec .chip { flex: none; min-height: 44px; }
+.cb-debe-fila__cab { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; }
+.cb-debe-fila__cab .cb-debe-fila__l1 { display: flex; justify-content: space-between; align-items: baseline; gap: var(--e-3); }

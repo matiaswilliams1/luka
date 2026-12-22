@@ -7,7 +7,7 @@ import {
   html, $, delegar, montar, toast, abrirHoja, confirmar, mostrarErrores,
   boton, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado, marcarChips,
 } from '../ui/ui.js';
-import { formatoPesos, formatoMiles, revisarPesos } from '../core/dinero.js';
+import { formatoPesos, formatoMiles, revisarPesos, leerPesos } from '../core/dinero.js';
 import { ultimosUsados, atajosFrecuentes, cambiosDeSaldo, ultimoMovimiento, ordenarCategorias, textoEco, negocioDeCategoria, categoriaPorDefecto, categoriasDeFijos, categoriaEscrita, cuentasDeDiario, negocioPorTexto, personaEnTexto } from '../core/anotar.js';
 import { resumenEquipo } from '../core/equipo.js';
 import { cajaCuotas, conectarCuotas, guardarCompraTarjeta } from './tarjetas.js';
@@ -28,7 +28,7 @@ import { entradasRegistrar, usaClientes, activos } from '../modulos/registro.js'
 // X37: ¿la fecha es anterior al día en que se creó la cuenta? Ahí el saldo escrito pudo incluir ya esa plata.
 const antesDeLaCuenta = (cuentaId, fecha) => {
   const c = store.obtener('cuentas', cuentaId);
-  return !!c?.createdAt && fecha < hoy(new Date(c.createdAt));
+  return !!c?.createdAt && !c.saldoPorPoner && fecha < hoy(new Date(c.createdAt));
 };
 
 // true = ya estaba contada, false = no, null = cerró la pregunta (no se guarda nada).
@@ -46,7 +46,6 @@ async function preguntarYaEnSaldo(cuentaId, fecha) {
   return r;
 }
 
-const leerValor = (t) => Number(String(t || '').replace(/\D/g, '')) || 0;
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // La hoja se arma con lo que declaran los módulos activos (más «Clientes» si algún módulo cobra a clientes).
@@ -320,8 +319,11 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         if (ev.target?.name === 'neg') negTocado = true;
         else if (ev.target?.name === 'categoriaId') catTocada = true;
       });
-      form.addEventListener('input', (ev) => { if (ev.target?.name === 'valor' && eco) eco.textContent = textoEco(leerValor(ev.target.value)); });
-      linea.addEventListener('click', () => { panel.hidden = !panel.hidden; linea.setAttribute('aria-expanded', String(!panel.hidden)); });
+      form.addEventListener('input', (ev) => { if (ev.target?.name === 'valor' && eco) eco.textContent = textoEco(leerPesos(ev.target.value)); });
+      linea.addEventListener('click', () => {
+        panel.hidden = !panel.hidden; linea.setAttribute('aria-expanded', String(!panel.hidden));
+        if (!panel.hidden) linea.scrollIntoView({ block: 'start', behavior: 'smooth' }); // en celular pequeño quedaban bajo «Guardar»
+      });
       $('[data-vender]', form)?.addEventListener('click', () => {
         cerrar();
         h.cerrada.then(() => pausa(60)).then(() => inventario.abrirVenta({})).catch((e) => console.error('Anotar:', e?.message));
@@ -535,7 +537,7 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {})
         const lineas = [];
         for (const [cid, delta] of Object.entries(cambiosDeSaldo(editado, campos))) {
           const nuevo = saldoCuenta(hoy2, cid) + delta;
-          if (delta < 0 && nuevo < 0) lineas.push(`${hoy2.cuentas.find((c) => c.id === cid)?.nombre || 'La cuenta'} quedará en ${formatoPesos(nuevo)} con este cambio.`);
+          if (delta < 0 && nuevo < 0 && !hoy2.cuentas.find((c) => c.id === cid)?.saldoPorPoner) lineas.push(`${hoy2.cuentas.find((c) => c.id === cid)?.nombre || 'La cuenta'} quedará en ${formatoPesos(nuevo)} con este cambio.`);
         }
         if (lineas.length && !(await confirmar({ titulo: 'No te alcanza', mensaje: lineas.join(' '), aceptar: 'Seguir igual', cancelar: 'Revisar' }))) {
           mostrarErrores(form, { cuentaId: 'Elige otra cuenta' });

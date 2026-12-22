@@ -52,7 +52,7 @@ a.in-dato--enlace:hover .in-dato__rotulo, a.in-dato--enlace:focus-visible .in-da
 .in-botones-rapidos .btn { min-height: 52px; font-size: var(--t-m); }
 .in-pregunta { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: 0; background: none; cursor: pointer; font-weight: 700; color: var(--luka); font-size: inherit; }
 .in-nada { margin: 0; padding: var(--e-3) var(--e-1); color: var(--texto-2); font-weight: 600; }
-.in-item--vencido { border-left: 4px solid var(--peligro); }
+.in-item--vencido { border-left: 4px solid var(--peligro); padding-left: var(--e-2); }
 .in-cuenta { display: block; padding: 0 var(--e-2) var(--e-2); color: var(--texto-2); font-size: var(--t-s); }
 .in-roja { justify-content: space-between; gap: var(--e-3); }
 .in-roja a { display: inline-flex; align-items: center; min-height: 44px; color: #A12B2B; font-weight: 700; white-space: nowrap; }
@@ -113,3 +113,19 @@ div.in-ruta__nombre { cursor: default; }
 .in-dia > .btn { min-height: 44px; }
 /* Resumen semanal: nada gris sobre el verde */
 .di-oscuro .texto-3 { color: rgba(255,255,255,.95); }
+
+/* r13: pagos como en Pendientes, próximo pago, atraso y ruta */
+.in-pago { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--e-1); }
+.in-pago .btn { min-height: 44px; white-space: normal; padding-inline: var(--e-2); }
+.in-pago .btn--texto { color: var(--texto-2); font-weight: 600; padding-inline: 2px; }
+.in-mov { width: 100%; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.in-primero { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--e-2); margin-top: var(--e-3); }
+.in-primero span { flex: 1 1 12rem; font-weight: 600; }
+.in-primero .btn { min-height: 44px; }
+.in-frase--atraso { background: var(--alerta-50); border: 1px solid var(--alerta); color: #6B4710; }
+.in-porponer { display: flex; align-items: center; min-height: 44px; padding: var(--e-2) var(--e-3); border: 1px solid var(--borde); border-radius: var(--r-m); color: var(--texto); font-weight: 600; font-size: var(--t-s); text-decoration: none; }
+.in-compacta { font-size: var(--t-s); }
+.in-compacta .in-barra { margin-top: var(--e-1); }
+.in-ruta--marcada { flex-wrap: wrap; }
+.in-ruta__cobrado { flex-shrink: 0; min-width: 72px; text-align: center; color: var(--luka-700); font-weight: 700; font-size: var(--t-s); white-space: nowrap; }
+.in-ruta__deshacer { flex: 0 0 100%; }

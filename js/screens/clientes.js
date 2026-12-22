@@ -188,6 +188,7 @@ function renderCliente(cont, { id } = {}) {
           ${c.telefono ? html`<a class="btn btn--secundario btn--chico" href="tel:${c.telefono}">Llamar</a>` : ''}
           ${boton('Estado de cuenta', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'copiar-cuenta' } })}
           ${hayFiado ? boton('Abonar a la cuenta', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'abonar-fiado' } }) : ''}
+          ${conSaldo.length ? boton('Quedó de pagar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'quedo' } }) : ''}
           ${boton('Editar', { variante: 'secundario', chico: true, icono: 'editar', attrs: { 'data-accion': 'editar' } })}
         </div>
       </div>
@@ -265,6 +266,11 @@ function renderCliente(cont, { id } = {}) {
         await abrirAbonoFiado(id);
         renderCliente(cont, { id });
       } catch (e) { toast('No se pudo abrir el abono a la cuenta', { tipo: 'error' }); }
+    },
+    quedo: async () => {
+      const { abrirPromesa } = await import('./prestamo-acciones.js');
+      await abrirPromesa(conSaldo.map((x) => x.p.id));
+      renderCliente(cont, { id });
     },
     'ver-historial': () => abrirHoja({ titulo: 'Historial', ancho: 'ancho', contenido: html`<div class="cb-historial">${historial.map(filaHistorial)}</div>` }),
     prestamo: () => abrirFormPrestamo({ clienteId: id }),

@@ -73,3 +73,18 @@
 @media (prefers-reduced-motion: reduce) {
   .ng-item, .ng-foto { transition: none; animation: none; }
 }
+
+/* Fiar con prendas: cada una en un renglón que se abre al tocarlo */
+.ng-linea--corta { display: block; padding-block: 0; }
+.ng-linea--corta > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+.ng-linea--corta > summary b { white-space: nowrap; margin-left: auto; }
+.ng-linea--corta > summary::after { content: "▾"; color: var(--texto-2); }
+.ng-linea--corta[open] > summary::after { content: "▴"; }
+.ng-linea--corta[open] { padding-bottom: var(--e-3); }
+.ng-linea--corta[open] > :not(summary) { margin-top: var(--e-3); }
+
+/* Cobros de servicios: el texto a todo el ancho y los botones debajo */
+.ng-item--cobro { flex-direction: column; align-items: stretch; gap: var(--e-2); }
+.ng-item__cab { display: flex; justify-content: space-between; align-items: baseline; gap: var(--e-3); }
+.ng-item__acciones { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--e-2); }
+.ng-item__acciones .btn { min-height: 44px; }

@@ -198,9 +198,12 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
   if (!(await asegurarCuenta())) return null;
   const otros = () => store.datos().pagos.filter((x) => x.prestamoId === prestamoId && x.id !== pagoId);
   const est = estadoPrestamo(p, otros(), hoyF);
-  const valorIni = editado ? editado.valor : (valor ?? pagoSugerido(p, est));
+  // Sin cuotas no se sabe cuánto abonó: el campo arranca vacío.
+  const vacio = p.abierto === true && !editado && valor == null;
+  const valorIni = editado ? editado.valor : vacio ? null : (valor ?? pagoSugerido(p, est));
   const cliente = store.obtener('clientes', p.clienteId);
   const chips = editado ? [] : chipsPago(valorIni || 0, { cuota: p.abierto ? 0 : p.valorCuota, saldo: est.saldo });
+  if (vacio) chips.reverse(); // «Todo» primero
   const tel = ruta && cliente?.telefono ? String(cliente.telefono) : '';
   const wa = tel ? enlaceWhatsApp(tel, textoRecordatorio({ nombre: cliente.nombre, trato: cliente.trato, cuota: pagoSugerido(p, est), saldo: est.saldo, fecha: fechaDeCobro(est, hoyF), hoy: hoyF })) : null;
   const sinMarcaHoy = !est.marcaHoy;
@@ -215,7 +218,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
           ${boton('Quedó de pagar…', { variante: 'secundario', attrs: { 'data-quedo': '1', 'aria-expanded': 'false' } })}
         </div><div data-quedo-caja hidden>${bloquePromesa(hoyF)}</div>` : ''}
         <p class="texto-2">${cliente?.nombre || 'Cliente'} · ${editado ? html`Saldo antes de este pago: ${formatoPesos(est.saldo)} · Hoy debe: ${formatoPesos(estadoPrestamo(p, store.datos().pagos.filter((x) => x.prestamoId === prestamoId), hoyF).saldo)}` : html`Saldo ${formatoPesos(est.saldo)}`}</p>
-        ${est.cuotasVencidas > 0 ? (() => { const n = cuotasQueDebe(est); return html`<p class="hilera">${etiqueta(`Debe ${n} cuota${n === 1 ? '' : 's'}`, 'peligro')}<span class="texto-2">${est.diasAtraso > 0 ? `Atrasado ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}` : 'No pagó hoy'}</span></p>`; })() : ''}
+        ${est.cuotasVencidas > 0 ? (() => { const n = cuotasQueDebe(est); const dias = `${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}`; return p.abierto || p.fiado ? html`<p class="hilera">${etiqueta(`Vencido hace ${dias}`, 'peligro')}</p>` : html`<p class="hilera">${etiqueta(`Debe ${n} cuota${n === 1 ? '' : 's'}`, 'peligro')}<span class="texto-2">${est.diasAtraso > 0 ? `Atrasado ${dias}` : 'No pagó hoy'}</span></p>`; })() : ''}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor recibido', valor: valorIni || null, requerido: true })}
         ${chips.length ? html`<div class="rc2-chips" role="group" aria-label="Valores rápidos">${chips.map((v) => html`<button type="button" class="chip rc2-chip" data-chip="${v}">${v === est.saldo ? 'Todo · ' : v === Math.ceil((p.valorCuota || 0) / 1000) * 1000 && !p.abierto ? 'La cuota · ' : 'La mitad · '}${formatoPesos(v)}</button>`)}</div>` : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado ? editado.fecha : (fecha || hoyF), requerido: true, min: p.fechaInicio, max: hoyF })}

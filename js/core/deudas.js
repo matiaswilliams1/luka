@@ -563,13 +563,24 @@ const DIAS_PERIODO = { diaria: 1, semanal: 7, quincenal: 15, mensual: 30 };
 const primerDiaMes = (f) => `${f.slice(0, 7)}-01`;
 
 // Lo que toca pagar este mes (cuotas de deudas y mínimos de tarjetas), incluido lo vencido de meses anteriores.
+// total = delMes + atrasado. En cada renglón, `anterior` es la parte de meses anteriores y `fechaMes` el primer vencimiento de este mes.
 export function pagosDelMes(datos, hoy) {
-  const hasta = sumarDias(sumarMeses(primerDiaMes(hoy), 1), -1);
+  const ini = primerDiaMes(hoy);
+  const hasta = sumarDias(sumarMeses(ini, 1), -1);
   const vistos = new Set();
   const tomar = (items) => items.filter((i) => i.tipo === 'pago' && !i.marca && !vistos.has(i.clave) && vistos.add(i.clave));
-  const deudas = tomar(fechasDeudas(datos, { desde: null, hasta, hoy })).map((i) => ({ id: i.extra.deudaId, nombre: vivos(datos.deudas).find((d) => d.id === i.extra.deudaId)?.acreedor || i.titulo, valor: i.monto, fecha: i.fecha }));
-  const tarjetas = tomar(fechasTarjetas(datos, { desde: null, hasta, hoy })).map((i) => ({ id: i.extra.tarjetaId, nombre: vivos(datos.tarjetas).find((t) => t.id === i.extra.tarjetaId)?.nombre || i.titulo, valor: i.monto, fecha: i.fecha }));
-  return { total: [...deudas, ...tarjetas].reduce((s, x) => s + x.valor, 0), deudas, tarjetas };
+  const deudas = tomar(fechasDeudas(datos, { desde: null, hasta, hoy })).map((i) => {
+    const d = vivos(datos.deudas).find((x) => x.id === i.extra.deudaId);
+    const cuotas = d ? estadoDeuda(d, datos.pagosDeuda || [], hoy).cuotas.filter((c) => c.faltante > 0 && c.fecha <= hasta) : [];
+    const viejas = cuotas.filter((c) => c.fecha < ini);
+    return { id: i.extra.deudaId, nombre: d?.acreedor || i.titulo, valor: i.monto, fecha: i.fecha,
+      anterior: viejas.reduce((s, c) => s + c.faltante, 0), cuotasAnteriores: viejas.length, fechaMes: cuotas[viejas.length]?.fecha || i.fecha };
+  });
+  const tarjetas = tomar(fechasTarjetas(datos, { desde: null, hasta, hoy })).map((i) => ({ id: i.extra.tarjetaId, nombre: vivos(datos.tarjetas).find((t) => t.id === i.extra.tarjetaId)?.nombre || i.titulo,
+    valor: i.monto, fecha: i.fecha, anterior: i.fecha < ini ? i.monto : Math.min(i.monto, i.extra.anteriores || 0), cuotasAnteriores: 0, fechaMes: i.fecha }));
+  const todos = [...deudas, ...tarjetas];
+  const total = todos.reduce((s, x) => s + x.valor, 0), atrasado = todos.reduce((s, x) => s + x.anterior, 0);
+  return { total, delMes: total - atrasado, atrasado, deudas, tarjetas };
 }
 
 // Deudas y tarjetas con saldo, listas para planDePago. tasaMensual es fracción (0.02 = 2 %).
@@ -727,7 +738,7 @@ function simular(items, presupuesto, estrategia, hoy, { extra = true, alcanza = 
       const v = pagarMes(x, aparte + (alcanza ? toca - aparte : Math.min(toca - aparte, sobra)), mes);
       sobra = Math.max(0, sobra - Math.max(0, v - aparte));
       anotar(x, v);
-      if (Math.min(v, aparte) > 0) apartes.push({ nombre: x.nombre, mes: nombre, valor: Math.round(Math.min(v, aparte)) });
+      if (Math.min(v, aparte) > 0) apartes.push({ id: x.id, nombre: x.nombre, mes: nombre, valor: Math.round(Math.min(v, aparte)) });
     }
     // Este mes ya va corriendo: lo extra empieza el que viene. Si no, tener una cuota este mes adelantaba la salida.
     if (extra && (!primera || salto + k > 1)) for (const x of vivas) {
@@ -913,7 +924,7 @@ export const presupuestoAutomatico = (datos, hoy, items = itemsPlan(datos, hoy))
 
 export function resumenDeudasInicio(datos, hoy, { presupuesto } = {}) {
   const items = itemsPlan(datos, hoy);
-  const vacio = { hay: false, mesLibre: null, bajado: 0, debes: 0, pct: 0, bajasteMes: 0, siguiente: null, totalMes: 0, tarjetasMes: 0, consejo: null };
+  const vacio = { hay: false, mesLibre: null, bajado: 0, debes: 0, pct: 0, bajasteMes: 0, siguiente: null, totalMes: 0, atrasado: 0, tarjetasMes: 0, consejo: null };
   if (!items.length) return vacio;
   const guardado = datos.ajustes?.presupuestoDeudas;
   const escrito = [presupuesto, guardado].find((v) => Number.isInteger(v) && v > 0);
@@ -946,7 +957,7 @@ export function resumenDeudasInicio(datos, hoy, { presupuesto } = {}) {
   const mes = pagosDelMes(datos, hoy);
   const mejor = planDePago(items, pres + 100000, 'cara', hoy).mesLibre;
   const consejo = !datos.sinExtra && mejor && (!mesLibre || mejor < mesLibre) ? { extra: 100000, mesLibre: mejor } : null;
-  return { hay: true, mesLibre, bajado: pt.bajado, debes: pt.debes, pct: pt.pct, bajasteMes, siguiente, totalMes: mes.total, tarjetasMes: mes.tarjetas.reduce((s, x) => s + x.valor, 0), consejo };
+  return { hay: true, mesLibre, bajado: pt.bajado, debes: pt.debes, pct: pt.pct, bajasteMes, siguiente, totalMes: mes.delMes, atrasado: mes.atrasado, tarjetasMes: mes.tarjetas.reduce((s, x) => s + x.valor - x.anterior, 0), consejo };
 }
 
 export function alertasDeudas(datos, hoy) {
