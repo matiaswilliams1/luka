@@ -284,6 +284,7 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
         <details class="detalles" ${existente?.partes?.length || d.equipo.some((p) => !p.archivado) ? 'open' : ''}>
           <summary>¿Alguien más tiene parte?</summary>
           ${seccionPartes(d, existente?.partes, (existente?.valor || cat0?.precio || 0) + abonado)}
+        </details>
         <details class="detalles">
           <summary>Más opciones</summary>
           <div class="pila">
