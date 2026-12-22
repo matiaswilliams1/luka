@@ -70,7 +70,9 @@ function idsDelPerfil(ajustes) {
 const categoriasOficio = (d) => perfilMod.categoriasDelOficio?.(d.ajustes, modulosEfectivos(d.ajustes, d)) ?? idsDelPerfil(d.ajustes);
 
 // C14: gasto grande en un negocio con inventario → ¿es mercancía? true = anotar como compra.
-async function esMercancia(d, { tipo, valor, negocioId }) {
+const NO_ES_MERCANCIA = ['cat-equipo', 'cat-arriendo', 'cat-servicios', 'cat-celular', 'cat-gasolina', 'cat-transporte', 'cat-peajes', 'cat-casa'];
+async function esMercancia(d, { tipo, valor, negocioId, categoriaId }) {
+  if (NO_ES_MERCANCIA.includes(categoriaId)) return false;
   if (tipo !== 'gasto' || valor < UMBRAL_MERCANCIA || !negocioId || negocioId === 'neg-personal') return false;
   if (!activos(d).has('compraventa') || !d.productos.some((p) => !p.deleted && p.negocioId === negocioId)) return false;
   return confirmar({
@@ -313,6 +315,11 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         else if (n === 'pago' || n === 'pagoOtro') alCambiarPago();
         else if (n === 'neg' || n === 'negOtro') { negTocado = true; ponerNegocio(negocioElegido()); actualizarLinea(); }
       });
+      // Tocar el que ya venía marcado no dispara «change», pero también es escogerlo.
+      form.addEventListener('click', (ev) => {
+        if (ev.target?.name === 'neg') negTocado = true;
+        else if (ev.target?.name === 'categoriaId') catTocada = true;
+      });
       form.addEventListener('input', (ev) => { if (ev.target?.name === 'valor' && eco) eco.textContent = textoEco(leerValor(ev.target.value)); });
       linea.addEventListener('click', () => { panel.hidden = !panel.hidden; linea.setAttribute('aria-expanded', String(!panel.hidden)); });
       $('[data-vender]', form)?.addEventListener('click', () => {
@@ -329,7 +336,7 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         b.disabled = true;
         try {
           const neg = a.negocioId || 'neg-personal';
-          if (await esMercancia(d, { tipo: a.tipo, valor: a.valor, negocioId: neg })) { irACompra(); return; }
+          if (await esMercancia(d, { tipo: a.tipo, valor: a.valor, negocioId: neg, categoriaId: a.categoriaId })) { irACompra(); return; }
           let cid = a.cuentaId;
           if (a.tipo === 'gasto') { cid = await elegirCuenta({ cuentaId: a.cuentaId, valor: a.valor }); if (!cid) return; }
           const m = await store.crear('movimientos', {
@@ -356,7 +363,7 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         mostrarErroresSeguro(form, errores);
         if (Object.keys(errores).length) return;
         const neg = negocioAlGuardar(negocioElegido(), null);
-        if (await esMercancia(d, { tipo: t, valor: v.valor, negocioId: neg })) { irACompra(); return; }
+        if (await esMercancia(d, { tipo: t, valor: v.valor, negocioId: neg, categoriaId: v.categoriaId })) { irACompra(); return; }
         if (tarjetaId) {
           // Los mismos campos que el formulario de compra con tarjeta.
           const compra = {

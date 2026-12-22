@@ -221,9 +221,9 @@ export function textoCapital(cap) {
 }
 
 // Gasto hormiga del mes contra su tope (opcional).
-export function hormigaMes(movimientos, hoy, tope = 0) {
+export function hormigaMes(movimientos, hoy, tope = 0, comprasTarjeta = []) {
   const mes = String(hoy).slice(0, 7);
-  const gastado = vivos(movimientos).filter((m) => m.tipo === 'gasto' && m.categoriaId === 'cat-hormiga' && String(m.fecha).slice(0, 7) === mes && m.fecha <= hoy)
+  const gastado = [...vivos(movimientos).filter((m) => m.tipo === 'gasto'), ...vivos(comprasTarjeta).filter((c) => !c.saldoInicial)].filter((m) => m.categoriaId === 'cat-hormiga' && String(m.fecha).slice(0, 7) === mes && m.fecha <= hoy)
     .reduce((s, m) => s + (m.valor || 0), 0);
   const t = tope > 0 ? tope : 0;
   return { gastado, tope: t, pct: t ? Math.round(100 * gastado / t) : 0, pasado: t > 0 && gastado > t };

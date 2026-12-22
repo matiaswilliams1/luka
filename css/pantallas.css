@@ -48,4 +48,4 @@
 
 /* Hoja «Anotar» */
 /* X46: mientras hay un aviso, la hoja se encoge para que no le tape el título ni la X. */
-.hoja-abierta:has(.toast) .hoja { max-height: calc(100dvh - 72px - var(--seg-arriba)); }
+.hoja-abierta:has(.toast) .hoja { max-height: calc(100dvh - 88px - var(--seg-arriba)); }

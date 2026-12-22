@@ -102,7 +102,7 @@ export function toast(mensaje, { tipo = 'info', duracion = 3000, accion } = {}) 
     t.append(b);
   }
   const c = capaToasts();
-  while (c.children.length >= 3) c.firstChild.remove();
+  while (c.children.length >= 2) c.firstChild.remove(); // más de dos tapan la lista
   c.append(t);
   setTimeout(quitar, accion ? Math.max(duracion, 8000) : duracion);
 }

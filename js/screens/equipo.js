@@ -99,7 +99,7 @@ export async function abrirFormPersona({ id = null } = {}) {
 
 // ---------- Pagar ----------
 
-export async function abrirPagarEquipo({ equipoId = null } = {}) {
+export async function abrirPagarEquipo({ equipoId = null, valor = null } = {}) {
   const filas = resumenEquipo(store.datos()).filter((p) => topeDe(p) > 0);
   const elegida = equipoId ? filas.find((p) => p.id === equipoId) : filas[0];
   if (!elegida) { toast('No le debes nada a nadie', { tipo: 'info' }); return null; }
@@ -111,8 +111,8 @@ export async function abrirPagarEquipo({ equipoId = null } = {}) {
     contenido: html`<form class="pila" novalidate>
       ${equipoId ? '' : selector({ nombre: 'equipoId', etiqueta: '¿A quién?', valor: elegida.id, opciones: filas.map((p) => ({ valor: p.id, texto: `${p.nombre} · ${formatoPesos(p.debes || topeDe(p))}` })) })}
       <p class="texto-2" data-ayuda>${ayudaDe(elegida)}</p>
-      ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: elegida.debes || null, requerido: true })}
-      ${selector({ nombre: 'cuentaId', etiqueta: 'Sale de', valor: cuentaDePago(d, elegida.debes).id, opciones: opcionesCuentas(d) })}
+      ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: valor || elegida.debes || null, requerido: true })}
+      ${selector({ nombre: 'cuentaId', etiqueta: 'Sale de', valor: cuentaDePago(d, valor || elegida.debes).id, opciones: opcionesCuentas(d) })}
       ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoy(), max: hoy(), requerido: true })}
       ${boton('Pagar', { tipo: 'submit', bloque: true })}
     </form>`,

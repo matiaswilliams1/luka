@@ -1,4 +1,5 @@
 // Luka$ — ajustes (pieza 4): modo, recordatorio, mora y cobros por defecto, categorías, negocios y copias.
+import { recargoEscogido } from '../core/prestamos.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import {
   html, montar, delegar, boton, fila, selector, campoTexto, abrirHoja, confirmar, toast,
@@ -158,7 +159,7 @@ registrarPantalla('ajustes', {
           ${conPrestamos ? html`<section class="pila pila--chica">
             <h2 class="seccion-titulo">Mora por defecto</h2>
             <div class="tarjeta pila">
-              ${campoTexto({ nombre: 'mora-porcentaje', etiqueta: 'Porcentaje de mora', tipo: 'number', valor: mora.porcentaje, ayuda: 'Escribe 0 si no quieres cobrar mora. Cada préstamo puede cambiarla.', attrs: { min: '0', max: '100', step: '0.5', inputmode: 'decimal', 'data-ajuste': 'mora' } })}
+              ${campoTexto({ nombre: 'mora-porcentaje', etiqueta: 'Porcentaje de mora', tipo: 'number', valor: recargoEscogido(aj) ? mora.porcentaje : 0, ayuda: 'Escribe 0 si no quieres cobrar mora. Cada préstamo puede cambiarla.', attrs: { min: '0', max: '100', step: '0.5', inputmode: 'decimal', 'data-ajuste': 'mora' } })}
               ${selector({ nombre: 'mora-base', etiqueta: 'Se calcula sobre', valor: mora.base, opciones: [{ valor: 'saldo', texto: 'El saldo pendiente' }, { valor: 'total', texto: 'El total del préstamo' }] })}
               ${selector({ nombre: 'mora-periodicidad', etiqueta: 'Se cobra', valor: mora.periodicidad, opciones: [{ valor: 'unica', texto: 'Una sola vez' }, { valor: 'semanal', texto: 'Cada semana' }, { valor: 'mensual', texto: 'Cada mes' }] })}
             </div>

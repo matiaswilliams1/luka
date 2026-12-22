@@ -5,7 +5,9 @@ import { fechasRecurrentes } from './recurrentes.js';
 import { fechasDeudas } from './deudas.js';
 import { fechasTarjetas } from './tarjetas.js';
 import { horizonteLibre, agruparDiarias } from './inicio.js';
-import { progresoMeta } from './metas.js';
+import { progresoMeta, apartadoMetas } from './metas.js';
+import { capitalTotal } from './capital.js';
+import { formatoPesos } from './dinero.js';
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
 export const MINIMO_REPARTIR = 200000;
@@ -91,3 +93,16 @@ export function enPagos(servicio, n) {
 
 /** Lo que queda después de las partes de otros, lo apartado para pagos y los aportes a metas (puede ser negativo). */
 export const teQuedan = (total, ...listas) => total - listas.flat().reduce((s, v) => s + (v || 0), 0);
+
+/** La plata a la mano al abrir Repartir (el ingreso ya está adentro): cuentas sin inversiones ni lo apartado en metas. */
+export const aLaMano = (datos, hoy) => {
+  const { cuentas, inversiones } = capitalTotal(datos, hoy);
+  return cuentas.total - inversiones - apartadoMetas(datos.metas, datos.aportesMeta).total;
+};
+
+/** Frase del pie. `queda` = teQuedan(...); `sobra` = lo que queda a la mano después de todo eso. Solo falta plata si las cuentas tampoco alcanzan. */
+export function textoQueda(queda, sobra) {
+  if (queda >= 0) return { texto: `Te quedan ${formatoPesos(queda)}`, falta: false };
+  if (sobra >= 0) return { texto: `Esto no cubre todo: ${formatoPesos(-queda)} salen de lo que ya tienes en tus cuentas`, falta: false };
+  return { texto: `No alcanza: faltan ${formatoPesos(-sobra)}, contando lo que tienes en tus cuentas`, falta: true };
+}

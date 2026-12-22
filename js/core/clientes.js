@@ -5,8 +5,8 @@ import { formatoCorto, diasEntre } from './fechas.js';
 import { normalizarNombre } from './nota.js';
 import { promesaVigente } from './promesa.js';
 
-const TITULOS = ['don', 'doña', 'dona', 'dr', 'dra', 'sr', 'sra', 'señor', 'señora', 'senor', 'senora'];
-/** Palabra para saludar: «Doña Rosa» si empieza por un tratamiento, si no la primera palabra. */
+const TITULOS = ['don', 'dona', 'dr', 'dra', 'sr', 'sra', 'senor', 'senora', 'doctor', 'doctora', 'profe', 'vecino', 'vecina', 'tio', 'tia'];
+/** Palabra para saludar: «Doña Rosa» si empieza por un tratamiento, «La vecina Rosa» entera, si no la primera palabra. */
 const PALABRAS_EMPRESA = ['estudio', 'cafe', 'tienda', 'taller', 'ferreteria', 'drogueria', 'restaurante', 'panaderia', 'almacen', 'distribuidora', 'inversiones', 'grupo', 'constructora', 'consultorio', 'despacho', 'clinica', 'laboratorio', 'fundacion', 'corporacion', 'hotel', 'colegio', 'hospital', 'comercializadora', 'empresa', 'agencia', 'compania', 'supermercado'];
 const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 /** V21: ¿el nombre es de una empresa? (por su primera palabra o por terminar en S.A.S./Ltda). */
@@ -15,10 +15,10 @@ const pareceEmpresa = (nombre) => {
   return PALABRAS_EMPRESA.includes(sinTildes(t.split(/\s+/)[0])) || /\b(s\.?a\.?s?\.?|ltda\.?|e\.?u\.?|cia\.?|cía\.?)$/i.test(t) || t.split(/\s+/).length > 4; // 4 palabras es lo normal en Colombia: dos nombres y dos apellidos
 };
 export function nombreSaludo(nombre, trato = '') {
-  if (trato === 'empresa' || (!trato && pareceEmpresa(nombre))) return String(nombre || '').trim();
+  if (trato === 'empresa' || (!trato && pareceEmpresa(nombre)) || /^(la|el|los|las|mi)\s/i.test(String(nombre || '').trim())) return String(nombre || '').trim();
   const [a = '', b] = String(nombre || '').trim().split(/\s+/);
   if (trato === 'don' || trato === 'dona') return `${trato === 'don' ? 'Don' : 'Doña'} ${a}`.trim();
-  return b && TITULOS.includes(a.replace(/\.$/, '').toLowerCase()) ? `${a} ${b}` : a;
+  return b && TITULOS.includes(sinTildes(a.replace(/\.$/, ''))) ? `${a} ${b}` : a;
 }
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);

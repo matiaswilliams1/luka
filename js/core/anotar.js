@@ -195,7 +195,9 @@ export function categoriaPorTexto(texto, categorias, tipo = 'gasto') {
   // La palabra al inicio de una palabra del texto: «galletas» cuenta por «galleta», «hot dog» por «hotdog».
   // Palabras cortas (pan, ara, d1) y frases («sueldo de») solo enteras: «pan» no debe atrapar «pantalón».
   const esta = (p) => (p.length <= 4 || p.includes(' ') ? t.includes(` ${p} `) || t.includes(` ${p}s `) || t.includes(` ${p}l `) : t.includes(` ${p}`) || (p.length >= 6 && t.replace(/ /g, '').includes(p)));
+  const deMercado = tipo === 'gasto' && vivas.has('cat-mercado') && ['mercado', 'supermercado', 'verdura', 'huevos'].some(esta); // «chocolate y huevos» no es un antojo
   for (const [id, palabras] of tipo === 'gasto' ? PALABRAS_CATEGORIA : PALABRAS_INGRESO) {
+    if (id === 'cat-hormiga' && deMercado) continue;
     if (vivas.has(id) && palabras.some(esta)) return id;
   }
   // Las categorías propias también cuentan: «moto» elige la categoría «Moto».

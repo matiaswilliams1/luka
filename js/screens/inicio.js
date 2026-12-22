@@ -111,7 +111,7 @@ const botonesConductor = (rasgos) => botonesRapidos([RAP.carrera, RAP.gasolina, 
 // Estudiante: la hormiga del mes contra su tope (opcional).
 function lineaHormiga(d, h) {
   const tope = Number(d.ajustes?.topeHormiga) || 0;
-  const r = hormigaMes(d.movimientos, h, tope);
+  const r = hormigaMes(d.movimientos, h, tope, d.comprasTarjeta);
   if (!tope) return html`<div class="in-hormiga"><span>Hormiga este mes: ${$p(r.gastado)}</span> <button type="button" class="btn btn--texto btn--chico" data-accion="tope-hormiga">Poner un tope</button></div>`;
   return html`<div class="in-hormiga"><span>Hormiga este mes: ${$p(r.gastado)} de ${$p(tope)}</span> <button type="button" class="btn btn--texto btn--chico" data-accion="tope-hormiga">Cambiar tope</button>
     ${r.pasado ? html`<div class="in-hormiga__aviso">Te pasaste ${$p(r.gastado - tope)} del tope</div>` : ''}
@@ -221,7 +221,7 @@ function franja(perfil, { d, h, p, hoyItems, proximos, vienen, estado }) {
   // V8: quien además marcó deudas o tarjetas ve «Puedes gastar» como dato aparte, sin quitar sus dos cifras.
   if (!principal && conDeudas) extra = html`${extra}${puedes()}`;
   // El tope de gastos pequeños también sirve sin ser estudiante, si ya lo puso o ya lleva gastos este mes.
-  const conHormiga = Number(d.ajustes?.topeHormiga) > 0 || hormigaMes(d.movimientos, h).gastado > 0;
+  const conHormiga = Number(d.ajustes?.topeHormiga) > 0 || hormigaMes(d.movimientos, h, 0, d.comprasTarjeta).gastado > 0;
   if (conHormiga && !(perfil === 'hogar' && perfilMod.rasgosPerfil?.(d.ajustes)?.estudiante)) extra = html`${extra}${lineaHormiga(d, h)}`;
   const frase = perfil === 'prestamista' || perfil === 'conductor' ? '' : seguro('frase', () => fraseDelDia({
     hoy: h, items: [...hoyItems, ...vienen], movimientos: d.movimientos, recurrentes: d.recurrentes, falta: !!estado.falta, consejoDeuda: conDeudas && !estado.falta ? consejoDeuda(d, h) : null }));
@@ -353,7 +353,8 @@ function ordenarRuta(base) {
   if (ordenRuta === 'atraso') {
     // «No pagó» cuenta como vencido para el orden (sin cambiar la fila).
     const porClave = new Map(base.map((i) => [i.clave, i]));
-    const r = ordenarHoy(base.map((i) => (i.extra?.noPago ? { ...i, vencido: true } : i)), ordenVisita);
+    // Quien paga a diario trae la fecha de hoy aunque deba días: el orden usa sus días de atraso.
+    const r = ordenarHoy(base.map((i) => ({ ...i, vencido: i.vencido || !!i.extra?.noPago, fecha: i.extra?.diasAtraso > 0 ? sumarDias(hoy(), -i.extra.diasAtraso) : i.fecha })), ordenVisita);
     ordenVisita = r.orden;
     return r.lista.map((i) => porClave.get(i.clave));
   }

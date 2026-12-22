@@ -45,7 +45,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
   const sencillo = !existente && !viejo && !!perfilMod.rasgosPerfil?.(aj)?.pensionado;
   const v = existente || {
     abierto: sencillo, entregado: null, totalDevolver: null, numCuotas: null, valorCuota: null, frecuencia: 'diaria',
-    fechaInicio: hoyF, fechaPrimeraCuota: '', saltar: aj.saltarDefecto, mora: viejo && !recargoEscogido(aj) ? { ...aj.moraDefecto, porcentaje: 0 } : { ...aj.moraDefecto },
+    fechaInicio: hoyF, fechaPrimeraCuota: '', saltar: aj.saltarDefecto, mora: recargoEscogido(aj) ? { ...aj.moraDefecto } : { ...aj.moraDefecto, porcentaje: 0 },
     parcial: aj.parcialDefecto, exceso: aj.excesoDefecto,
   };
   const pctIni = existente ? calcularPorcentaje({ entregado: existente.entregado, arrastre: existente.arrastre, totalDevolver: existente.totalDevolver }) : null;
@@ -85,7 +85,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         ${existente?.importado || existente?.origen === 'venta' ? '' : selector({ nombre: 'cuentaId', etiqueta: 'Cuenta de donde salió la plata', valor: cuentaIni, opciones: [{ valor: '', texto: 'Elige una cuenta' }, ...cuentas] })}
         <div class="pila pila--chica" data-recargo><label class="hilera"><input type="checkbox" name="cobrarRecargo" ${(v.mora?.porcentaje ?? 0) > 0 ? crudo('checked') : ''}> <span>Cobrar recargo si se atrasa</span></label>
         <div class="texto-2" data-recargo-linea></div>
-        ${viejo && recargoEscogido(aj) && aj.moraDefecto?.porcentaje > 0 ? html`<div class="texto-3">Viene marcado porque es tu recargo de Ajustes.</div>` : ''}</div>
+        ${!existente && recargoEscogido(aj) && aj.moraDefecto?.porcentaje > 0 ? html`<div class="texto-3">Viene marcado porque es tu recargo de Ajustes.</div>` : ''}</div>
         <div class="tarjeta tarjeta--plana p-resumen-vivo" data-resumen aria-live="polite"></div>
         <details class="detalles" data-avanzadas>
           <summary>Opciones avanzadas</summary>
@@ -122,7 +122,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         ${existente?.importado || existente?.origen === 'venta' ? '' : selector({ nombre: 'cuentaId', etiqueta: 'Cuenta de donde salió la plata', valor: cuentaIni, opciones: [{ valor: '', texto: 'Elige una cuenta' }, ...cuentas] })}
         <div class="pila pila--chica" data-recargo><label class="hilera"><input type="checkbox" name="cobrarRecargo" ${(v.mora?.porcentaje ?? 0) > 0 ? crudo('checked') : ''}> <span>Cobrar recargo si se atrasa</span></label>
         <div class="texto-2" data-recargo-linea></div>
-        ${viejo && recargoEscogido(aj) && aj.moraDefecto?.porcentaje > 0 ? html`<div class="texto-3">Viene marcado porque es tu recargo de Ajustes.</div>` : ''}</div>
+        ${!existente && recargoEscogido(aj) && aj.moraDefecto?.porcentaje > 0 ? html`<div class="texto-3">Viene marcado porque es tu recargo de Ajustes.</div>` : ''}</div>
         <div class="tarjeta tarjeta--plana p-resumen-vivo" data-resumen aria-live="polite"></div>
         <details class="detalles" data-avanzadas>
           <summary>Opciones avanzadas</summary>
@@ -242,7 +242,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         ponerDinero('totalDevolver', base > 0 ? base : null);
         F('porcentaje').value = base > 0 ? '0' : '';
       }
-      const total = din('totalDevolver');
+      let total = din('totalDevolver');
       const pct = num(F('porcentaje').value);
       if (ultimo === 'total') {
         if (origen !== 'porcentaje') {
@@ -250,7 +250,11 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         }
       } else if (origen !== 'totalDevolver' && pct != null && base > 0) {
         ponerDinero('totalDevolver', calcularTotal({ entregado: entr, arrastre, porcentaje: pct }));
+        total = din('totalDevolver');
       }
+      // Antes de tocar la frecuencia: su «change» vuelve a pasar por aquí y borraría la marca.
+      if (origen === 'moraPorcentaje' || origen === 'cobrarRecargo') moraTocada = true;
+      if (origen === 'cobrarRecargo') F('moraPorcentaje').value = F('cobrarRecargo').checked ? fmtPct(aj.moraDefecto?.porcentaje || 5) : '0';
       if (origen === 'frecuencia') frecTocada = true;
       // Sin intereses lo normal es pagar una vez al mes: «Mensual» mientras no hayan elegido otra.
       // X54: si el total sube (ya hay intereses), vuelve a la de siempre.
@@ -259,12 +263,10 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         const m = form.querySelector(`input[name="frecuencia"][value="${quiere}"]`);
         if (m && !m.checked) { m.checked = true; m.dispatchEvent(new Event('change', { bubbles: true })); frecTocada = false; }
       }
-      if (origen === 'moraPorcentaje' || origen === 'cobrarRecargo') moraTocada = true;
       if (!moraTocada && total > 0 && base > 0) {
         const sin = total <= base;
-        F('moraPorcentaje').value = sin ? '0' : fmtPct(aj.moraDefecto?.porcentaje ?? 0);
+        F('moraPorcentaje').value = sin ? '0' : fmtPct(v.mora?.porcentaje ?? 0);
       }
-      if (origen === 'cobrarRecargo') F('moraPorcentaje').value = F('cobrarRecargo').checked ? fmtPct(aj.moraDefecto?.porcentaje || 5) : '0';
       F('cobrarRecargo').checked = (num(F('moraPorcentaje').value) || 0) > 0;
       const linea = $('[data-recargo-linea]', form);
       if (linea) {

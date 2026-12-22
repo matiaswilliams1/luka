@@ -30,8 +30,8 @@ function fuentes(datos) {
   return out;
 }
 
-/** Una fila por persona: { id, nombre, pago, ganado, esperando, pagado, debes, adelanto, desde, trabajos }.
- *  debes = lo que ya puedes pagarle; esperando = su parte de lo que aún no te pagan; desde = fecha de la parte más vieja sin pagar. */
+/** Una fila por persona: { id, nombre, pago, ganado, esperando, pagado, debes, adelanto, pendientes, trabajos }.
+ *  debes = lo que ya puedes pagarle; esperando = su parte de lo que aún no te pagan; pendientes = [{ fecha, valor }] sin pagar, de la más vieja a la más nueva. */
 export function resumenEquipo(datos) {
   const filas = new Map(vivos(datos.equipo).map((p) => [p.id, { id: p.id, nombre: p.nombre, pago: p.pago || 'semanal', porcentaje: p.porcentaje ?? null, archivado: !!p.archivado, ganado: 0, esperando: 0, pagado: 0, trabajos: [] }]));
   const fila = (id) => {
@@ -51,10 +51,12 @@ export function resumenEquipo(datos) {
     x.debes = Math.max(0, x.ganado - x.pagado);
     x.adelanto = Math.max(0, x.pagado - x.ganado);
     x.trabajos.sort((a, b) => b.fecha.localeCompare(a.fecha));
-    x.desde = null;
-    if (x.debes > 0) { // los pagos cubren primero lo más viejo
-      let cubre = x.pagado;
-      for (const t of x.trabajos.filter((y) => y.cobrado).reverse()) { cubre -= t.valor; if (cubre < 0) { x.desde = t.fecha; break; } }
+    x.pendientes = [];
+    let cubre = x.pagado; // los pagos cubren primero lo más viejo
+    for (const t of x.trabajos.filter((y) => y.cobrado).reverse()) {
+      const falta = Math.min(t.valor, t.valor - cubre);
+      cubre = Math.max(0, cubre - t.valor);
+      if (falta > 0) x.pendientes.push({ fecha: t.fecha, valor: falta });
     }
     return x;
   }).sort((a, b) => b.debes - a.debes || a.nombre.localeCompare(b.nombre, 'es'));
@@ -78,13 +80,18 @@ export function fechaPagoEquipo(pago, desde) {
 export function fechasEquipo(datos, { desde, hasta, hoy }) {
   const out = [];
   for (const p of resumenEquipo(datos)) {
-    if (!(p.debes > 0)) continue;
-    const dia = fechaPagoEquipo(p.pago, p.desde);
-    const fecha = p.pago === 'inmediato' && dia < hoy ? hoy : dia; // sin día fijo no hay atraso: espera en Hoy
-    if (fecha > hasta || (desde && fecha < desde)) continue;
-    out.push({
-      clave: `equipo:${p.id}`, modulo: 'equipo', tipo: 'pago', fecha, titulo: `Pagarle a ${p.nombre}`, detalle: 'Su parte de lo que ya te pagaron', monto: p.debes,
-      vencido: fecha < hoy, ruta: 'equipo', enCalendario: p.pago !== 'inmediato', acciones: [{ clave: 'pagar', texto: 'Pagar' }], marca: null, extra: { equipoId: p.id },
+    const porDia = new Map(); // cada parte vence en su día de pago: lo de esta semana no está atrasado por lo de la pasada
+    for (const { fecha, valor } of p.pendientes) {
+      const dia = fechaPagoEquipo(p.pago, fecha);
+      const f = p.pago === 'inmediato' && dia < hoy ? hoy : dia; // sin día fijo no hay atraso: espera en Hoy
+      porDia.set(f, (porDia.get(f) || 0) + valor);
+    }
+    [...porDia].forEach(([fecha, monto], i) => {
+      if (fecha > hasta || (desde && fecha < desde)) return;
+      out.push({
+        clave: i ? `equipo:${p.id}:${fecha}` : `equipo:${p.id}`, modulo: 'equipo', tipo: 'pago', fecha, titulo: `Pagarle a ${p.nombre}`, detalle: 'Su parte de lo que ya te pagaron', monto,
+        vencido: fecha < hoy, ruta: 'equipo', enCalendario: p.pago !== 'inmediato', acciones: [{ clave: 'pagar', texto: 'Pagar' }], marca: null, extra: { equipoId: p.id },
+      });
     });
   }
   return out;

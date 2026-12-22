@@ -164,7 +164,7 @@ async function renderTarjeta(cont, { id }) {
         <div class="dt-cupo" role="img" aria-label="Has usado el ${pct} % del cupo"><span class="dt-cupo__uso${pct >= 90 ? ' dt-cupo__uso--alto' : ''}" style="width:${pct}%"></span></div>
         <div class="hilera hilera--entre"><span class="texto-2">Debes en total</span><strong>${formatoPesos(e.saldo)}</strong></div>
         ${e.aFavor > 0 ? html`<p class="dt-ok"><strong>Tienes ${formatoPesos(e.aFavor)} a favor</strong>: cubre lo próximo que compres.</p>` : ''}
-        <div class="texto-2 dt-pequeno">Próximo corte: ${formatoFecha(e.proximoCorte)}. Tasa: ${t.tasaMensual == null ? 'no la registraste' : `${formatoPorcentaje(t.tasaMensual / 100)} mensual`}${t.cuotaManejo > 0 ? ` · Manejo ${formatoPesos(t.cuotaManejo)}` : ''}.</div>
+        <div class="texto-2 dt-pequeno">Próximo corte ${ayuda('fecha-corte')}: ${formatoFecha(e.proximoCorte)}. Tasa: ${t.tasaMensual == null ? 'no la registraste' : `${formatoPorcentaje(t.tasaMensual / 100)} mensual`}${t.cuotaManejo > 0 ? ` · Manejo ${formatoPesos(t.cuotaManejo)}` : ''}.</div>
       </div>
 
       ${bloqueExtracto(t, e, h, proximoPagoMinimo(e), { proximo: pagosPedidos(e, pagaTodo(d, t))[0], avisoMinimo: compras.some((c) => c.formaPago === 'minimo'), inicial: compras.find((c) => c.saldoInicial) })}

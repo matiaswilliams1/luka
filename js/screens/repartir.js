@@ -6,7 +6,7 @@ import { hoy, formatoRelativo } from '../core/fechas.js';
 import { usaEquipo } from '../core/perfil.js';
 import { resumenEquipo } from '../core/equipo.js';
 import { cambioEstadoMeta, progresoMeta } from '../core/metas.js';
-import { ingresoPorRepartir, hayQueRepartir, pagosQueVienen, metasPorAportar, teQuedan } from '../core/repartir.js';
+import { ingresoPorRepartir, hayQueRepartir, pagosQueVienen, metasPorAportar, teQuedan, aLaMano, textoQueda } from '../core/repartir.js';
 import { elegirCuenta } from '../ui/saldo.js';
 import { ejecutar } from '../modulos/registro.js';
 import { hojaForm, alEnviar } from './cuentas.js';
@@ -39,6 +39,7 @@ export async function abrirRepartir({ origen = null } = {}) {
   const pagos = pagosQueVienen(d, hoyF);
   const metas = metasPorAportar(d, hoyF);
   const yaApartados = new Set(d.ajustes?.apartados || []); // en un reparto anterior: no se restan otra vez
+  const enMano = aLaMano(d, hoyF); // al abrir: lo que se pague desde esta hoja sigue marcado y se resta abajo
 
   return hojaForm({
     titulo: 'Repartir',
@@ -66,10 +67,15 @@ export async function abrirRepartir({ origen = null } = {}) {
     const partes = equipo ? conectarPartes(form, () => total) : null;
     const aportes = () => metas.map((m) => ({ m, valor: Math.max(0, Number(String(form.elements[`meta_${m.id}`].value).replace(/\D/g, '')) || 0) }));
     const pintarQueda = () => {
-      const q = teQuedan(total, partes?.leer().valores || [], $$('[data-apartar]', form).filter((c) => c.checked).map((c) => pagos[c.dataset.apartar].monto), aportes().map((a) => a.valor));
+      const deOtros = partes?.leer().valores || [], paraMetas = aportes().map((a) => a.valor);
+      const marcados = new Set($$('[data-apartar]', form).filter((c) => c.checked).map((c) => pagos[c.dataset.apartar]));
+      const q = teQuedan(total, deOtros, [...marcados].map((it) => it.monto), paraMetas);
+      // Lo que se apartó antes también sale de las cuentas, aunque aquí venga sin marcar.
+      const { texto, falta } = textoQueda(q, teQuedan(enMano, deOtros, pagos.filter((it) => marcados.has(it) || yaApartados.has(it.clave)).map((it) => it.monto), paraMetas));
       const caja = $('[data-queda]', form);
-      caja.textContent = q >= 0 ? `Te quedan ${formatoPesos(q)}` : `No alcanza: faltan ${formatoPesos(-q)}`;
-      caja.classList.toggle('rp-queda--falta', q < 0);
+      caja.textContent = texto;
+      caja.classList.toggle('rp-queda--falta', falta);
+      caja.classList.toggle('rp-queda--larga', q < 0);
       return q;
     };
     form.addEventListener('input', pintarQueda);
