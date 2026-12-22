@@ -159,6 +159,7 @@ export function quienMeDebe(datos, hoy) {
       tipo, id: p.id, texto: tipo === 'prestamo' ? 'Préstamo' : textoVenta(p, movs, productos), saldo: est.saldo,
       fecha: abierto ? fcobro : fechaDeCobro(est, hoy), diasAtraso: abierto ? atrasoAbierto : est.diasAtraso || 0,
       vencido: abierto ? (atrasoAbierto > 0 ? est.saldo : 0) : est.vencido || 0, cuota, ruta: `prestamo?id=${p.id}`,
+      noPagoHoy: !abierto && est.marcaHoy?.tipo === 'nopago' && est.vencido > 0,
     });
   }
   // Cobros fijos de ingreso (honorarios, arriendos) que ya tocaba recibir y no se han marcado.
@@ -210,6 +211,7 @@ export function quienMeDebe(datos, hoy) {
 
 /** Línea de «al día» de una persona sin atraso. Nunca «próximo cobro» con la fecha en que se fió. */
 export function lineaAlDia(persona, hoyF) {
+  if (persona.items.some((i) => i.noPagoHoy)) return 'No pagó hoy';
   const prox = persona.items.map((i) => i.fecha).filter((f) => f && f >= hoyF).sort()[0] || null;
   if (prox === hoyF) return 'Al día · vence hoy';
   if (prox) return `Al día · próximo cobro ${formatoCorto(prox)}`;
@@ -223,7 +225,9 @@ export function textoCobroPersona(persona, hoyF) {
   if (!it) return `Hola ${saludo}`;
   if (persona.items.length > 1) {
     const total = persona.total ?? suma(persona.items, 'saldo');
-    const masAtrasado = it.texto ? ` (lo más atrasado: ${it.texto} por ${formatoPesos(it.saldo)})` : '';
+    const prox = persona.items.map((i) => i.fecha).filter((f) => f && f >= hoyF).sort()[0];
+    const masAtrasado = it.diasAtraso > 0 && it.texto ? ` (lo más atrasado: ${it.texto} por ${formatoPesos(it.saldo)})`
+      : prox && !persona.items.some((i) => i.diasAtraso > 0) ? ` (próximo pago ${prox === hoyF ? 'hoy' : `el ${formatoCorto(prox)}`})` : '';
     return `Hola ${saludo}, ${u ? 'le recuerdo que su' : 'te recuerdo que tu'} saldo total es ${formatoPesos(total)}${masAtrasado}. ¡Gracias!`;
   }
   if (it.tipo === 'servicio' || it.tipo === 'comision' || it.tipo === 'fijo') {

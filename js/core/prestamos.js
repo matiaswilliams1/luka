@@ -5,7 +5,9 @@ import { formatoPesos } from './dinero.js';
 import * as anotar from './anotar.js';
 
 export const FRECUENCIAS = ['diaria', 'semanal', 'quincenal', 'mensual'];
-export const DIAS_PERIODO = { diaria: 1, semanal: 7, quincenal: 15, mensual: 365 / 12 };
+export const DIAS_PERIODO = { diaria: 1, semanal: 7, quincenal: 15, mensual: 365 / 12, semestral: 365 / 2, anual: 365 };
+// Semestral y anual solo se ofrecen en deudas (core/deudas.js); aquí solo se cuentan sus fechas.
+export const MESES_PERIODO = { mensual: 1, semestral: 6, anual: 12 };
 
 const MORA_FABRICA = { porcentaje: 5, base: 'saldo', periodicidad: 'mensual' };
 const esEntero = (n) => Number.isInteger(n);
@@ -100,7 +102,7 @@ export function cronograma(p) {
     if (p.frecuencia === 'diaria') fecha = ajustar(k === 1 ? primera : sumarDias(fecha, 1), saltar);
     else if (p.frecuencia === 'semanal') fecha = sumarDias(primera, 7 * (k - 1));
     else if (p.frecuencia === 'quincenal') fecha = sumarDias(primera, 15 * (k - 1));
-    else fecha = sumarMeses(primera, k - 1);
+    else fecha = sumarMeses(primera, (MESES_PERIODO[p.frecuencia] || 1) * (k - 1));
     salida.push({ n: k, fecha, monto: k < n ? p.valorCuota : total - p.valorCuota * (n - 1) });
   }
   return salida;
@@ -137,7 +139,7 @@ export function estadoPrestamo(p, pagos, hoy) {
   const cierre = cuotas.length ? cuotas[cuotas.length - 1].fecha : null;
   const cargos = fechasMora(p, cierre, hoyEf);
 
-  let moraCausada = 0, moraPendiente = 0, pagado = 0, descontado = 0;
+  let moraCausada = 0, moraPendiente = 0, pagado = 0, descontado = 0, descontadoCuotas = 0; // perdonar mora no baja la ganancia
   const cubrirMora = (v) => { const x = Math.min(v, moraPendiente); moraPendiente -= x; return v - x; };
   const cubrirAtras = (v) => {
     for (let i = cuotas.length - 1; i >= 0 && v > 0; i--) {
@@ -153,7 +155,7 @@ export function estadoPrestamo(p, pagos, hoy) {
   };
   const aplicarEvento = (ev) => {
     let resto = cubrirMora(ev.valor);
-    if (ev.tipo === 'descuento') { descontado += ev.valor; cubrirAtras(resto); return; }
+    if (ev.tipo === 'descuento') { descontado += ev.valor; descontadoCuotas += resto; cubrirAtras(resto); return; }
     pagado += ev.valor;
     if (p.exceso === 'saldo') { resto = cubrirAdelante(resto, ev.fecha); cubrirAtras(resto); }
     else cubrirAdelante(resto);
@@ -209,7 +211,7 @@ export function estadoPrestamo(p, pagos, hoy) {
     estado,
     cerrado: estado === 'pagado' || estado === 'renovado' || estado === 'perdida',
     totalDevolver: p.totalDevolver,
-    pagado, descontado, moraCausada, moraPendiente, saldo, saldoSinMora,
+    pagado, descontado, descontadoCuotas, moraCausada, moraPendiente, saldo, saldoSinMora,
     cuotas,
     cuotasPagadas: cuotas.filter((c) => c.estado === 'pagada').length,
     cuotasPendientes: cuotas.filter((c) => c.estado !== 'pagada').length,
@@ -217,9 +219,9 @@ export function estadoPrestamo(p, pagos, hoy) {
     vencido, cuotaHoy, proximaCuota,
     aCobrarHoy: vencido + (cuotaHoy ? cuotaHoy.faltante : 0) + moraPendiente,
     fechaCierre: cierre,
-    diasAtraso: vencidas.length ? Math.max(1, diasEntre(vencidas[0].fecha, hoyEf)) : 0,
+    diasAtraso: vencidas.length ? Math.max(0, diasEntre(vencidas[0].fecha, hoyEf)) : 0, // 0 con vencido > 0 = «No pagó hoy»
     marcaHoy: ultima ? { tipo: ultima.tipo, pagoId: ultima.id } : null,
-    ganancia: p.porCompletar && !p.entregado ? null : p.totalDevolver - (p.entregado || 0) - (p.arrastre || 0),
+    ganancia: p.porCompletar && !p.entregado ? null : p.totalDevolver - (p.entregado || 0) - (p.arrastre || 0) - descontadoCuotas,
   };
 }
 
@@ -230,9 +232,11 @@ export function cobrosDeHoy(datos, hoy) {
   const clientes = datos.clientes || [];
   const items = [];
   for (const prestamo of activos(datos.prestamos)) {
-    if (prestamo.estado !== 'activo') continue;
+    // X2: renovado o perdido solo sale si hoy entró plata suya (para «Cobrado hoy»).
+    const cerrado = prestamo.estado !== 'activo';
+    if (cerrado && !activos(datos.pagos).some((x) => x.prestamoId === prestamo.id && x.tipo === 'pago' && x.fecha === hoy)) continue;
     const est = estadoPrestamo(prestamo, datos.pagos, hoy);
-    const porCobrar = est.saldo > 0 && (est.vencido > 0 || est.estado === 'en-mora' || (est.cuotaHoy && est.cuotaHoy.faltante > 0));
+    const porCobrar = !cerrado && est.saldo > 0 && (est.vencido > 0 || est.estado === 'en-mora' || (est.cuotaHoy && est.cuotaHoy.faltante > 0));
     if (!porCobrar && !est.marcaHoy) continue;
     items.push({
       prestamo, cliente: clientes.find((c) => c.id === prestamo.clienteId) || null, est,
@@ -430,10 +434,10 @@ export function lineaCuentaAbierta(p) {
 /** Plan 8: qué abre «Me abonó» para una persona de quienMeDebe. */
 export function accionAbono(persona) {
   const items = (persona && persona.items) || [];
-  const it = items.find((i) => i.tipo === 'prestamo' || i.tipo === 'venta');
-  if (it) return { tipo: 'pago', prestamoId: it.prestamoId || it.id };
-  const f = items.find((i) => i.tipo === 'fiado');
-  return f ? { tipo: 'fiado', clienteId: persona.clienteId || persona.id } : null;
+  // X21: fiados y ventas a cuotas se abonan juntos; el préstamo de plata, aparte.
+  if (items.some((i) => i.tipo === 'fiado' || i.tipo === 'venta')) return { tipo: 'fiado', clienteId: persona.clienteId || persona.id };
+  const it = items.find((i) => i.tipo === 'prestamo');
+  return it ? { tipo: 'pago', prestamoId: it.prestamoId || it.id } : null;
 }
 
 /** C16: cuenta para un cobro: la del último pago vivo del mismo cliente, luego la recordada, luego la del préstamo, si no efectivo. */

@@ -74,7 +74,7 @@ function hojaRegistro({ col, tipo, registro, alTerminar }) {
   btnBorrar?.addEventListener('click', async () => {
     const ok = await confirmar({
       titulo: esCat ? '¿Borrar categoría?' : '¿Borrar negocio?',
-      mensaje: esCat ? 'Los movimientos que la usan quedarán sin categoría.' : 'Los movimientos que lo usan conservan su registro.',
+      mensaje: esCat ? 'Lo que ya anotaste no se borra: en Reportes y en el Excel saldrá como «Otros».' : 'Lo que ya anotaste no se borra: en Reportes y en el Excel saldrá como «Otro negocio».',
       aceptar: 'Borrar', peligro: true,
     });
     if (!ok) return;
@@ -297,7 +297,7 @@ registrarPantalla('ajustes', {
         } else if (n.startsWith('mora-')) {
           const porcentaje = Number($('[name="mora-porcentaje"]', cont).value);
           if (!Number.isFinite(porcentaje) || porcentaje < 0 || porcentaje > 100) { toast('La mora va de 0 a 100', { tipo: 'error' }); pintar(); return; }
-          await store.guardarAjustes({ moraDefecto: { porcentaje, base: $('[name="mora-base"]', cont).value, periodicidad: $('[name="mora-periodicidad"]', cont).value } });
+          await store.guardarAjustes({ moraElegida: true, moraDefecto: { porcentaje, base: $('[name="mora-base"]', cont).value, periodicidad: $('[name="mora-periodicidad"]', cont).value } });
           toast('Guardado', { tipo: 'ok' });
         } else if (['saltarDefecto', 'parcialDefecto', 'excesoDefecto'].includes(n)) {
           await store.guardarAjustes({ [n]: el.value });
@@ -306,7 +306,7 @@ registrarPantalla('ajustes', {
         }
       } catch (e) {
         console.error('Ajustes:', e?.message);
-        toast(e?.message?.includes('luka') || e?.message?.includes('versión') ? e.message : 'No se pudo guardar. Intenta de nuevo', { tipo: 'error' });
+        toast(/luka|versión/i.test(e?.message) ? e.message : 'No se pudo guardar. Intenta de nuevo', { tipo: 'error' });
       }
     });
 

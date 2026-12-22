@@ -4,8 +4,8 @@ import { html, montar, delegar, boton, cifra, etiqueta, fila, listaVacia, campoT
 import * as store from '../data/store.js';
 import { hoy, formatoFecha, formatoCorto } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
-import { saldoCuenta } from '../core/capital.js';
-import { progresoMeta, validarMeta, validarAporte, cambioEstadoMeta, excesoAporte, sumaAportes } from '../core/metas.js';
+import { saldoCuenta, capitalTotal } from '../core/capital.js';
+import { progresoMeta, validarMeta, validarAporte, cambioEstadoMeta, excesoAporte, sumaAportes, apartadoMetas, excesoApartado } from '../core/metas.js';
 import { ayuda } from '../ui/ayuda.js';
 import { celebrarLogro } from './logros.js';
 
@@ -40,6 +40,30 @@ export async function marcarCumplidas() {
   }
 }
 
+// Antes de apartar más de lo que hay en las cuentas (sin inversiones), se pregunta.
+async function confirmarApartado(metas, antes, despues, h) {
+  const c = capitalTotal(store.datos(), h);
+  const hay = c.cuentas.total - c.inversiones;
+  if (!excesoApartado(metas, despues, hay)) return true;
+  return confirmar({
+    titulo: 'Apartas más de lo que tienes',
+    mensaje: `En tus cuentas hay ${formatoPesos(hay)} (sin inversiones) y ya tienes apartado ${formatoPesos(apartadoMetas(metas, antes).total)}. Con esto quedas apartando ${formatoPesos(apartadoMetas(metas, despues).total)}. ¿Guardar así?`,
+    aceptar: 'Sí, guardar', cancelar: 'Corregir',
+  });
+}
+
+async function reactivar(id) {
+  await store.actualizar('metas', id, { estado: 'activa' });
+  await marcarCumplidas();
+}
+
+async function borrarMeta(id) {
+  if (!(await confirmar({ titulo: '¿Borrar esta meta?', mensaje: 'También se borran sus aportes. La plata de tus cuentas no cambia.', aceptar: 'Borrar', peligro: true }))) return false;
+  for (const x of L(store.datos(), 'aportesMeta').filter((a) => a.metaId === id)) await store.borrar('aportesMeta', x.id);
+  await store.borrar('metas', id);
+  return true;
+}
+
 function tarjetaMeta(m, d, h) {
   const p = progresoDe(m, d, h);
   return html`
@@ -49,7 +73,7 @@ function tarjetaMeta(m, d, h) {
         <div class="mo-meta__titulo">${m.nombre}</div>
         ${m.destacada && m.estado === 'activa' ? etiqueta('En inicio', 'luka') : ''}
         ${m.estado === 'cumplida' ? etiqueta('Cumplida ✓', 'ok') : ''}
-        ${m.apartar ? etiqueta('Apartada', 'luka') : ''}
+        ${m.apartar && m.estado !== 'archivada' ? etiqueta('Apartada', 'luka') : ''}
       </div>
       ${barraMeta(p)}
       <div class="mo-meta__cifras"><span>${formatoPesos(p.ahorrado)}</span><span class="texto-2">de ${formatoPesos(m.objetivo)}</span></div>
@@ -67,6 +91,7 @@ registrarPantalla('metas', {
     const todas = L(d, 'metas');
     const activas = todas.filter((m) => m.estado === 'activa');
     const cumplidas = todas.filter((m) => m.estado === 'cumplida');
+    const archivadas = todas.filter((m) => m.estado === 'archivada');
     montar(cont, html`
       <div class="pila pila--grande">
         <div class="hilera hilera--entre">
@@ -75,12 +100,30 @@ registrarPantalla('metas', {
         </div>
         ${activas.length
           ? html`<div class="pila">${activas.map((m) => tarjetaMeta(m, d, h))}</div>`
-          : html`<div class="tarjeta">${listaVacia({ icono: '🎯', titulo: 'Ahorra para algo concreto', texto: 'Crea una meta (una moto, un viaje, un colchón) y mira cuánto te falta cada semana.', accion: { texto: 'Crear mi primera meta', attrs: { 'data-accion': 'nueva' } } })}</div>`}
+          : html`<div class="tarjeta">${listaVacia({ icono: '🎯', titulo: 'Ahorra para algo concreto', texto: 'Crea una meta (una moto, un viaje, un colchón) y mira cuánto te falta cada semana.', accion: { texto: todas.length ? 'Crear una meta' : 'Crear mi primera meta', attrs: { 'data-accion': 'nueva' } } })}</div>`}
         ${cumplidas.length ? html`
           <section class="pila pila--chica"><h2 class="seccion-titulo">Cumplidas 🏅</h2>
             <div class="pila">${cumplidas.map((m) => tarjetaMeta(m, d, h))}</div></section>` : ''}
+        ${archivadas.length ? html`
+          <section class="pila pila--chica"><h2 class="seccion-titulo">Archivadas</h2>
+            ${archivadas.map((m) => html`<div class="pila pila--chica">${tarjetaMeta(m, d, h)}
+              <div class="hilera hilera--envolver">
+                ${boton('Reactivar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'reactivar', 'data-id': m.id } })}
+                ${boton('Borrar', { variante: 'texto', chico: true, attrs: { 'data-accion': 'borrar', 'data-id': m.id } })}
+              </div></div>`)}
+          </section>` : ''}
       </div>`);
-    return delegar(cont, 'click', '[data-accion="nueva"]', () => abrirFormMeta());
+    return delegar(cont, 'click', '[data-accion]', async (ev, el) => {
+      const a = el.dataset.accion;
+      try {
+        if (a === 'nueva') await abrirFormMeta();
+        else if (a === 'reactivar') await reactivar(el.dataset.id);
+        else if (a === 'borrar') await borrarMeta(el.dataset.id);
+      } catch (e) {
+        console.error('Metas:', e?.message);
+        toast('No se pudo guardar. Intenta de nuevo', { tipo: 'error' });
+      }
+    });
   },
 });
 
@@ -111,7 +154,7 @@ registrarPantalla('meta', {
           <div class="desglose"><span>Cómo ahorras</span><span>${cuenta ? `Con el saldo de ${cuenta.nombre}` : 'Con aportes que tú anotas'}</span></div>
           ${m.cuentaId ? html`<p class="texto-2">${cuenta ? `Esta meta avanza sola con el saldo de ${cuenta.nombre}: no hace falta anotar aportes.` : 'Esta meta avanza con el saldo de una cuenta que ya no está.'}</p>` : ''}
           <div class="desglose"><span>Te falta</span><strong>${formatoPesos(p.falta)}</strong></div>
-          ${m.apartar ? html`<div class="desglose"><span>${etiqueta('Apartada', 'luka')} Apartado: ${formatoPesos(Math.max(0, sumaAportes(m, d.aportesMeta)))}</span><span class="texto-2">(se resta de lo libre)</span></div>` : ''}
+          ${m.apartar && m.estado !== 'archivada' ? html`<div class="desglose"><span>${etiqueta('Apartada', 'luka')} Apartado: ${formatoPesos(Math.max(0, sumaAportes(m, d.aportesMeta)))}</span><span class="texto-2">(se resta de lo libre)</span></div>` : ''}
         </section>
         <div class="hilera hilera--envolver">
           ${m.estado === 'activa' && !m.cuentaId ? boton('Aportar', { icono: 'mas', attrs: { 'data-accion': 'aportar' } }) : ''}
@@ -144,13 +187,8 @@ registrarPantalla('meta', {
         else if (a === 'editar') await abrirFormMeta({ id: m.id });
         else if (a === 'destacar') await destacar(m.id);
         else if (a === 'archivar') { await store.actualizar('metas', m.id, { estado: 'archivada', destacada: false }); toast('Meta archivada'); }
-        else if (a === 'reactivar') { await store.actualizar('metas', m.id, { estado: 'activa' }); await marcarCumplidas(); }
-        else if (a === 'borrar') {
-          if (!(await confirmar({ titulo: '¿Borrar esta meta?', mensaje: 'También se borran sus aportes. La plata de tus cuentas no cambia.', aceptar: 'Borrar', peligro: true }))) return;
-          for (const x of aportes) await store.borrar('aportesMeta', x.id);
-          await store.borrar('metas', m.id);
-          ir('metas');
-        }
+        else if (a === 'reactivar') await reactivar(m.id);
+        else if (a === 'borrar') { if (await borrarMeta(m.id)) ir('metas'); }
       } catch (e) {
         console.error('Meta:', e?.message);
         toast('No se pudo guardar. Intenta de nuevo', { tipo: 'error' });
@@ -200,6 +238,13 @@ export function abrirFormMeta({ id = null } = {}) {
           if (v.apartar || (m && m.apartar !== undefined)) campos.apartar = !!v.apartar;
           const r = validarMeta(campos);
           if (!r.ok) { mostrarErrores(form, r.errores); return; }
+          if (m && campos.apartar && !m.apartar) {
+            const metas = L(store.datos(), 'metas');
+            const con = metas.map((x) => (x.id === m.id ? { ...x, apartar: true } : x));
+            const ap = L(store.datos(), 'aportesMeta');
+            // «antes» sin esta meta apartada; «después» con ella.
+            if (!(await confirmarApartado(con, ap.filter((x) => x.metaId !== m.id), ap, hoy()))) return;
+          }
           try {
             if (m) guardado = await store.actualizar('metas', m.id, campos);
             else guardado = await store.crear('metas', { ...campos, estado: 'activa', fechaCumplida: null });
@@ -269,6 +314,10 @@ export function abrirAporte({ metaId = null, id = null } = {}) {
           if (!r.ok) { mostrarErrores(form, r.errores); return; }
           const x = mt ? excesoAporte(mt.objetivo, ahorrado, valor) : 0;
           if (x > 0 && !(await confirmar({ titulo: '¿Seguro?', mensaje: `Con esto pasas tu meta por ${formatoPesos(x)}. ¿Seguro?`, aceptar: 'Sí, guardar', cancelar: 'Corregir' }))) return;
+          if (mt?.apartar && valor > 0) {
+            const d2 = store.datos();
+            if (!(await confirmarApartado(L(d2, 'metas'), L(d2, 'aportesMeta'), [...sin, campos], h))) return;
+          }
           try {
             guardado = ap ? await store.actualizar('aportesMeta', ap.id, campos) : await store.crear('aportesMeta', campos);
             if (!ap) celebrar(valor > 0 ? '¡Aporte anotado!' : 'Retiro anotado');

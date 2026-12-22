@@ -8,7 +8,7 @@ import { semanaDe, resumenSemanal } from '../core/resumen.js';
 import { hoy, sumarDias, diasEntre, formatoCorto, esFechaValida } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
 import { ayuda } from '../ui/ayuda.js';
-import { gananciaNegocios } from '../core/reportes.js';
+import { gananciaNegocios, prestadoPorCobrar } from '../core/reportes.js';
 import { bloquePlata, bloqueGanancia } from './reportes.js';
 
 // Cuentas del resumen de la semana que empieza en `desde` (lunes).
@@ -21,6 +21,7 @@ export function resumenDeSemana(datos, desde) {
   const actual = de({ desde, hasta });
   const r = resumenSemanal({ ...actual, previo: de(antes) });
   try { r.ganancia = gananciaNegocios({ datos, transacciones: actual.transacciones, desde, hasta, hoy: hoyD }); } catch (e) { console.error('Ganancia por negocio:', e?.message); r.ganancia = []; }
+  try { r.prestadoPorCobrar = prestadoPorCobrar({ datos, desde, hasta, hoy: hoyD }); } catch (e) { console.error('Prestado por cobrar:', e?.message); }
   return r;
 }
 
@@ -43,7 +44,7 @@ export function tarjetaResumen(r, semana, categorias = []) {
       ${(r.ganancia || []).length ? html`<h3 class="tarjeta__titulo mo-resumen__plata">Ganancia por negocio</h3>${bloqueGanancia(r.ganancia)}` : ''}
       ${r.intereses > 0 ? html`<div class="di-linea"><span>📈 Intereses ganados</span><strong>${formatoPesos(r.intereses)}</strong></div>` : ''}
       <div class="mo-resumen__pie">
-        ${r.topCategoria ? html`<div>Donde más gastaste: <strong>${cat ? `${cat.emoji} ${cat.nombre}` : 'Otros'}</strong> · ${formatoPesos(r.topCategoria.valor)}</div>` : ''}
+        ${r.topCategoria ? html`<div>Donde más gastaste: <strong>${cat ? `${cat.emoji} ${cat.nombre}` : 'Otros'}</strong> · ${formatoPesos(r.topCategoria.valor)}${r.comprasTarjeta > 0 ? ' (con las compras de tarjeta)' : ''}</div>` : ''}
         ${r.comprasTarjeta > 0 ? html`<div>Compras con tarjeta (se pagan después): <strong>${formatoPesos(r.comprasTarjeta)}</strong></div>` : ''}
         <div>${lineaComparacion(r)}</div>
       </div>

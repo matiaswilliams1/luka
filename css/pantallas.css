@@ -47,3 +47,5 @@
 .di-linea { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 0; }
 
 /* Hoja «Anotar» */
+/* X46: mientras hay un aviso, la hoja se encoge para que no le tape el título ni la X. */
+.hoja-abierta:has(.toast) .hoja { max-height: calc(100dvh - 72px - var(--seg-arriba)); }

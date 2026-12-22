@@ -1,5 +1,5 @@
 // Estado en memoria + persistencia en IndexedDB. Todo cambio se guarda en el aparato antes de avisar.
-import { COLECCIONES, documentoVacio, migrar, nuevoId } from './esquema.js';
+import { COLECCIONES, documentoVacio, migrar, nuevoId, ajustesPorDefecto, registrosDanados } from './esquema.js';
 import { unirDocumentos } from './union.js';
 import { hoy } from '../core/fechas.js';
 import * as db from './db.js';
@@ -230,10 +230,27 @@ export async function quitarFoto(id) {
 // ---- Copias ----
 export const exportarCopia = () => ({ ...structuredClone(doc), actualizado: ahora() });
 
+// Al cargar una copia, un valor de fábrica (o una sección apagada) no pisa lo que la persona escribió en ella.
+function conservarEscrito(unidos, copia) {
+  const fabrica = ajustesPorDefecto();
+  let cambio = false;
+  for (const k of Object.keys(fabrica)) {
+    if (k === 'updatedAt' || copia[k] === undefined) continue;
+    if (JSON.stringify(unidos[k]) === JSON.stringify(fabrica[k]) && JSON.stringify(copia[k]) !== JSON.stringify(fabrica[k])) { unidos[k] = copia[k]; cambio = true; }
+  }
+  for (const [k, v] of Object.entries(copia.modulos || {})) {
+    if (v === true && unidos.modulos && unidos.modulos[k] !== true) { unidos.modulos = { ...unidos.modulos, [k]: true }; cambio = true; }
+  }
+  if (cambio) unidos.updatedAt = ahora();
+}
+
 export async function importarCopia(copia) {
-  if (!copia || copia.app !== 'luka') throw new Error('Este archivo no es una copia de Luka');
+  if (!copia || copia.app !== 'luka') throw new Error('Ese archivo no es una copia de Luka$');
+  const danados = registrosDanados(copia);
+  if (danados) throw new Error(`Esa copia de Luka$ tiene ${danados} ${danados === 1 ? 'registro dañado' : 'registros dañados'}. No se cargó nada: usa otra copia.`);
   const antes = doc;
   const unido = unirDocumentos(antes, migrar(copia));
+  conservarEscrito(unido.ajustes, copia.ajustes || {});
   let nuevos = 0;
   for (const c of COLECCIONES) {
     const previos = new Map(antes.colecciones[c].map((r) => [r.id, JSON.stringify(r)]));

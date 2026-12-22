@@ -5,7 +5,7 @@ import {
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos, formatoPorcentaje } from '../core/dinero.js';
-import { formatoCorto, formatoFecha, hoy } from '../core/fechas.js';
+import { formatoCorto, formatoFecha, hoy, sumarDias } from '../core/fechas.js';
 import { estadoPrestamo, calcularPorcentaje, pagoSugerido, puedeMarcarNoPago, tituloCreditoTexto, lineaCuentaAbierta } from '../core/prestamos.js';
 import { tasaReal, tasaVisible } from '../core/tasa.js';
 import { palabrasCredito } from '../core/perfil.js';
@@ -29,6 +29,7 @@ const NOMBRE_FRECUENCIA_PLURAL = { diaria: 'Diarios', semanal: 'Semanales', quin
 export function etiquetaEstado(est, p) {
   if (p?.abierto && (est.estado === 'atrasado' || est.estado === 'en-mora')) return etiqueta('Cuenta abierta', 'neutro');
   if (p?.porCompletar && est.estado !== 'perdida' && est.estado !== 'renovado') return etiqueta('Faltan datos', 'alerta');
+  if (est.estado === 'atrasado' && est.diasAtraso === 0) return etiqueta('No pagó hoy', 'alerta');
   const [texto, tono] = ESTADOS[est.estado] || ['—', 'neutro'];
   return etiqueta(est.estado === 'pagado' && (p?.origen === 'venta' || p?.fiado) ? 'Cuenta saldada' : texto, tono);
 }
@@ -106,6 +107,7 @@ function subtituloFila(p, est, hoyF) {
   const partes = [p.fiado || p.origen === 'venta' ? tituloCreditoTexto(p, palabrasCredito(store.datos())) : '', NOMBRE_FRECUENCIA[p.frecuencia] || ''];
   if (est.cerrado) partes.push(est.estado === 'pagado' ? (p.origen === 'venta' || p.fiado ? 'Cuenta saldada' : 'Pagado') : 'Cerrado');
   else if (est.diasAtraso > 0) partes.push(`${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'} de atraso`);
+  else if (est.vencido > 0) partes.push('No pagó hoy');
   else if (est.proximaCuota) partes.push(`Próxima: ${formatoCorto(est.proximaCuota.fecha)} · ${formatoPesos(est.proximaCuota.faltante)}`);
   return partes.filter(Boolean).join(' · ');
 }
@@ -135,7 +137,8 @@ function renderDetalle(cont, { id } = {}) {
   const movsVenta = (d.movInventario || []).filter((m) => !m.deleted && (m.prestamoId === p.id || (p.ventaId && m.id === p.ventaId)));
   const venta = movsVenta.find((m) => m.id === p.ventaId) || movsVenta[0] || null;
   const producto = venta ? (d.productos || []).find((x) => x.id === venta.productoId) : null;
-  const tv = tasaVisible(p, tasa);
+  const conPerdon = { ...p, totalDevolver: p.totalDevolver - est.descontadoCuotas }; // X43: lo perdonado baja la ganancia
+  const tv = tasaVisible(conPerdon, est.descontadoCuotas ? tasaReal(conPerdon) : tasa);
   const palabras = palabrasCredito(d);
   const tituloVenta = p.fiado ? 'Fiado' : palabras.singular;
   const abierta = esAbierta(p);
@@ -143,11 +146,14 @@ function renderDetalle(cont, { id } = {}) {
   const avisoVenta = p.fiado ? `Fiado${p.nota ? html` de ${p.nota}` : ''}.`
     : html`${tituloVenta}${producto ? html` de ${producto.nombre}${lineasVenta > 1 ? ` y ${lineasVenta - 1} más` : ''}` : ''}. ${producto ? html`<a href="#/producto?id=${producto.id}">Ver el producto</a>` : ''}`;
   const nuevo = p.renovadoEn ? store.obtener('prestamos', p.renovadoEn) : null;
+  const CADA = { unica: 'una sola vez', semanal: 'semanal', mensual: 'mensual' };
+  const moraPactada = !abierta && !cerrado && p.mora?.porcentaje > 0 && est.fechaCierre
+    ? `${String(p.mora.porcentaje).replace('.', ',')} % ${CADA[p.mora.periodicidad] || 'mensual'}, desde el ${formatoFecha(sumarDias(est.fechaCierre, 1))}` : '';
   const dato = (rotulo, valor) => html`<div class="p-dato"><div class="texto-3">${rotulo}</div><div class="negrita">${valor}</div></div>`;
   const esVenta = p.origen === 'venta' || !!p.fiado;
   const gananciaTexto = est.ganancia == null
     ? 'Sin dato'
-    : est.ganancia <= 0 ? (esVenta ? 'Sin recargo' : 'Sin intereses') : `${formatoPesos(est.ganancia)}${calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver }) != null ? ' (' + String(calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: p.totalDevolver })).replace('.', ',') + ' %)' : ''}`;
+    : est.ganancia <= 0 ? (esVenta ? 'Sin recargo' : 'Sin intereses') : `${formatoPesos(est.ganancia)}${calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: conPerdon.totalDevolver }) != null ? ' (' + String(calcularPorcentaje({ entregado: p.entregado, arrastre: p.arrastre, totalDevolver: conPerdon.totalDevolver })).replace('.', ',') + ' %)' : ''}`;
 
   pintar(cont, html`
     <div class="pila pila--grande">
@@ -162,6 +168,7 @@ function renderDetalle(cont, { id } = {}) {
         </div>
         <div class="texto-2">
           ${esAbierta(p) ? lineaCuentaAbierta(p) : html`${NOMBRE_FRECUENCIA[p.frecuencia]} · ${est.cuotasPagadas} de ${est.cuotas.length} cuota${est.cuotas.length === 1 ? '' : 's'} pagada${est.cuotas.length === 1 ? '' : 's'}`}
+          ${moraPactada ? html` · Mora: ${moraPactada}` : ''}
           ${est.moraCausada > 0 ? html` · Mora causada ${formatoPesos(est.moraCausada)}` : ''}
           ${est.descontado > 0 ? html` · Perdonado ${formatoPesos(est.descontado)}` : ''}
         </div>
@@ -180,6 +187,8 @@ function renderDetalle(cont, { id } = {}) {
         ${puedeMarcarNoPago(p, hoyF) ? boton('No pagó', { variante: 'secundario', attrs: { 'data-accion': 'nopago' } }) : ''}
         ${wa ? html`<a class="btn btn--secundario" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
       </div>` : ''}
+
+      ${p.estado === 'perdida' ? html`<div>${boton('Volvió a pagar', { attrs: { 'data-accion': 'reactivar' } })}</div>` : ''}
 
       <div class="tarjeta p-resumen">
         ${dato(esVenta ? 'Precio de contado' : 'Entregado', p.porCompletar && !p.entregado ? 'Sin dato' : formatoPesos(p.entregado || 0))}
@@ -208,7 +217,7 @@ function renderDetalle(cont, { id } = {}) {
           subtitulo: [formatoFecha(x.fecha), x.cuentaId ? cuentas.get(x.cuentaId) : '', x.motivo, x.nota].filter(Boolean).join(' · '),
           derecha: x.tipo === 'nopago' ? '' : cifra(x.valor, { tam: 's' }),
           attrs: { 'data-accion': 'hist', 'data-pid': x.id, 'data-tipo': x.tipo },
-        }))}</div><p class="texto-3">Toca un pago para editarlo o borrarlo.</p>` : html`<p class="texto-2">Todavía no hay pagos.</p>`}
+        }))}</div>${p.estado === 'renovado' ? html`<p class="texto-3">Ya se renovó: para cambiar un pago, borra primero el préstamo nuevo.</p>` : html`<p class="texto-3">Toca un pago para editarlo o borrarlo.</p>`}` : html`<p class="texto-2">Todavía no hay pagos.</p>`}
       </div>
 
       ${abierta ? '' : html`<details class="detalles">
@@ -234,10 +243,16 @@ function renderDetalle(cont, { id } = {}) {
     </div>`, {
     pagar: () => abrirPagar(id),
     nopago: () => noPago(id),
-    editar: () => abrirFormPrestamo({ id }),
+    editar: () => (store.obtener('prestamos', id)?.estado === 'renovado' ? toast('Este préstamo ya se renovó: para cambiarlo, borra primero el préstamo nuevo.', { tipo: 'info', duracion: 5000 }) : abrirFormPrestamo({ id })),
     renovar: () => abrirFormPrestamo({ renovarDe: id }),
     descuento: () => abrirDescuento(id),
     perdida: () => abrirPerdida(id),
+    reactivar: async () => {
+      const { saldo } = estadoPrestamo({ ...p, estado: 'activo', fechaEstado: null }, pagos, hoyF);
+      if (!(await confirmar({ titulo: 'Volvió a pagar', mensaje: `Vuelve a lo que tienes por cobrar, con ${formatoPesos(saldo)} pendientes.`, aceptar: 'Reactivar' }))) return;
+      await store.actualizar('prestamos', id, { estado: 'activo', fechaEstado: null, motivoPerdida: '' });
+      toast('Listo, el préstamo está activo otra vez', { tipo: 'ok' });
+    },
     hist: async (el) => {
       const { pid, tipo } = el.dataset;
       if (tipo === 'pago') { abrirPagar(id, { pagoId: pid }); return; }
@@ -251,19 +266,31 @@ function renderDetalle(cont, { id } = {}) {
         const n = pagos.filter((x) => x.tipo === 'pago').length;
         const cobrado = n ? ' El dinero cobrado sale de las cuentas donde entró.' : '';
         const pagosTxt = n ? (n === 1 ? ' y su pago' : ` y sus ${n} pagos`) : '';
-        if (esVenta) { const u = movsVenta.reduce((t, m) => t + (m.unidades || 0), 0); const vuelven = u ? ` Las ${u} unidades vuelven al inventario.` : ''; return n ? `Se borran ${p.fiado ? 'el fiado' : 'la venta a crédito'}${pagosTxt}.${vuelven}${cobrado} ¿Continuar?` : `¿Borrar ${p.fiado ? 'este fiado' : 'esta venta a crédito'}? No se puede deshacer.${vuelven}`; }
+        if (esVenta) { const u = movsVenta.reduce((t, m) => t + (m.unidades || 0), 0); const vuelven = u ? ` Las ${u} unidades vuelven al inventario.` : ''; return n ? `Se borran ${p.fiado ? 'el fiado' : 'la venta a crédito'}${pagosTxt}.${vuelven}${cobrado} ¿Continuar?` : `¿Borrar ${p.fiado ? 'este fiado' : 'esta venta a crédito'}?${vuelven}`; }
         const devuelve = p.cuentaId && p.entregado > 0 && !p.importado ? ` Los ${formatoPesos(p.entregado)} prestados vuelven a ${cuentas.get(p.cuentaId) || 'la cuenta'}.` : '';
-        return n ? `Se borran el préstamo${pagosTxt}.${devuelve}${cobrado} ¿Continuar?` : `¿Borrar este préstamo? No se puede deshacer.${devuelve}`;
+        return n ? `Se borran el préstamo${pagosTxt}.${devuelve}${cobrado} ¿Continuar?` : `¿Borrar este préstamo?${devuelve}`;
       };
       if (p.renovadoEn && store.obtener('prestamos', p.renovadoEn)) {
         toast('Este préstamo fue renovado. Borra primero el préstamo nuevo.', { tipo: 'error' });
         return;
       }
       if (!(await confirmar({ titulo: esVenta ? `Borrar ${p.fiado ? 'fiado' : tituloVenta.toLowerCase()}` : 'Borrar préstamo', mensaje: mensajeBorrar(), aceptar: 'Borrar', peligro: true }))) return;
+      const antes = viejo ? { estado: viejo.estado, fechaEstado: viejo.fechaEstado, renovadoEn: viejo.renovadoEn } : null;
       for (const x of pagos) await store.borrar('pagos', x.id);
       if (viejo) await store.actualizar('prestamos', viejo.id, { estado: 'activo', fechaEstado: null, renovadoEn: null });
       for (const m of movsVenta) await store.borrar('movInventario', m.id);
       await store.borrar('prestamos', id);
+      // X57: «Deshacer» devuelve el préstamo, sus pagos, la mercancía y deja el anterior como renovado.
+      const viejoId = viejo?.id;
+      toast(esVenta ? 'Borrado' : 'Préstamo borrado', { tipo: 'info', duracion: 8000, accion: { texto: 'Deshacer', alTocar: async () => {
+        try {
+          await store.actualizar('prestamos', id, { deleted: false });
+          for (const x of pagos) await store.actualizar('pagos', x.id, { deleted: false });
+          for (const m of movsVenta) await store.actualizar('movInventario', m.id, { deleted: false });
+          if (antes) await store.actualizar('prestamos', viejoId, antes);
+          toast('Listo, se deshizo', { tipo: 'ok' });
+        } catch (e) { toast('No se pudo deshacer', { tipo: 'error' }); }
+      } } });
       await pausa();
       if (esVenta) ir('cliente', { id: p.clienteId }); else ir('prestamos');
     },

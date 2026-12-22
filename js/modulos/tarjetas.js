@@ -12,6 +12,7 @@ registrarModulo({
   emoji: '💳',
   descripcion: 'Cupo, fecha de corte, pago mínimo y cuánto te cuestan los intereses',
   orden: 60,
+  activoCon: ['deudas'], // comparten pantalla: sin esto, la tarjeta salía en Deudas y no en la Agenda
   pestana: { id: 'deudas', texto: 'Deudas y tarjetas', icono: 'deudas', ruta: 'deudas' },
   registrar: [
     { clave: 'compra-tarjeta', emoji: '💳', texto: 'Compra con tarjeta', abrir: () => abrirCompraTarjeta({}) },
@@ -21,7 +22,7 @@ registrarModulo({
   bloques: [{ id: 'plan-tarjetas', orden: 20, pintar: (ctx) => (ctx?.activos?.has('deudas') ? '' : pintarBloqueDeudas(ctx, 'plan-tarjetas')), alAccion: alAccionBloqueDeudas }],
   fechas: (datos, { desde, hasta, hoy }) => fechasTarjetas(datos, { desde, hasta, hoy }),
   ejecutar: async (clave, item) => {
-    if (clave === 'pagar' && item.extra?.tarjetaId) await pagarMinimoRapido(item.extra.tarjetaId); // un toque con Deshacer; otro valor: la ficha
+    if (clave === 'pagar' && item.extra?.tarjetaId) await pagarMinimoRapido(item.extra.tarjetaId, item.monto); // un toque con Deshacer; otro valor: la ficha
     else if (clave === 'pagar') await abrirPagarTarjeta(null);
   },
   editar: {

@@ -80,7 +80,7 @@ function gastoPorCategoria(trans, desde, hasta) {
 
 export function consejosBase(datos, hoy, { transacciones = [], activos = new Set() } = {}) {
   const res = [];
-  const trans = transacciones || [];
+  const trans = (transacciones || []).filter((t) => t.origen !== 'pagosDeuda' && t.origen !== 'tarjetas'); // X18: los intereses no son un gasto que se elija
 
   // Gasto que sube vs el mes pasado a esta misma fecha
   const primero = `${hoy.slice(0, 7)}-01`;

@@ -91,9 +91,10 @@ function filasClientes(d, hoyF) {
   return html`<div class="lista">${lista.map((c) => {
     const { total } = loQueDebe(d, c.id, hoyF);
     const cal = usaPrestamos ? CALIFICACIONES[c.calificacion] : null;
+    const perdido = d.prestamos.some((p) => p.clienteId === c.id && p.estado === 'perdida');
     return fila({
       titulo: c.nombre,
-      subtitulo: [cal ? cal.emoji + ' ' + cal.texto : '', total > 0 ? `Debe ${formatoPesos(total)}` : 'Al día'].filter(Boolean).join(' · '),
+      subtitulo: [cal ? cal.emoji + ' ' + cal.texto : '', total > 0 ? `Debe ${formatoPesos(total)}` : perdido ? '' : 'Al día', perdido ? 'Ya no paga' : ''].filter(Boolean).join(' · '),
       derecha: total > 0 ? cifra(total, { tam: 's' }) : '',
       ruta: `cliente?id=${c.id}`,
       avatar: iniciales(c.nombre),
@@ -151,7 +152,7 @@ function renderCliente(cont, { id } = {}) {
   const textoCuenta = textoEstadoCuenta(d, id, hoyF, { palabra: palabras.singular.toLowerCase() });
   const anual = resumenAnualCliente(d, id, hoyF);
   const historial = historialCliente(d, id, { palabra: palabras.singular.toLowerCase() });
-  const hayFiado = conSaldo.some((x) => x.p.fiado);
+  const hayFiado = debe.ventas.length > 0; // fiados y ventas a cuotas
   const lineaDeuda = !persona ? '' : persona.diasAtraso > 0 ? `el más antiguo venció hace ${persona.diasAtraso} día${persona.diasAtraso === 1 ? '' : 's'}` : lineaAlDia(persona, hoyF).replace(/^Al día · /, '');
   // Llamar y WhatsApp de una sola deuda o servicio (null si el cliente no tiene teléfono).
   const contacto = (itemId) => {

@@ -36,7 +36,7 @@ export const emojiCuenta = (tipo) => (TIPOS_CUENTA.find((t) => t.valor === tipo)
 // ---------- Ayudantes compartidos ----------
 
 export function iniciales(nombre) {
-  const p = String(nombre || '?').trim().split(/\s+/).filter(Boolean);
+  const p = String(nombre || '?').replace(/[^\p{L}\p{N}\s]/gu, '').trim().split(/\s+/).filter(Boolean);
   return ((p[0]?.[0] || '?') + (p[1]?.[0] || '')).toUpperCase();
 }
 
@@ -93,8 +93,11 @@ export function mostrarErroresSeguro(form, errores) {
   if (sueltos.length) toast(sueltos[0], { tipo: 'error' });
 }
 
-export function opcionesCuentas(d = store.datos()) {
-  return d.cuentas.filter((c) => !c.archivada).map((c) => ({ valor: c.id, texto: c.nombre }));
+// `incluir`: la cuenta del registro que se edita sale aunque esté archivada; si no, el selector lo pasaría a otra. Las inversiones van al final.
+export function opcionesCuentas(d = store.datos(), { incluir = null } = {}) {
+  return d.cuentas.filter((c) => !c.archivada || [incluir].flat().includes(c.id))
+    .sort((a, b) => (a.tipo === 'inversion') - (b.tipo === 'inversion'))
+    .map((c) => ({ valor: c.id, texto: c.archivada ? `${c.nombre} (archivada)` : c.nombre }));
 }
 
 /** Si no hay cuentas, invita a crear una. Devuelve true si ya hay al menos una. */
@@ -193,8 +196,9 @@ function renderCuenta(cont, { id } = {}) {
     transferir: () => abrirMovimiento({ tipo: 'transferencia', cuentaId: id }),
     editar: () => abrirFormCuenta({ id }),
     archivar: async () => {
-      await store.actualizar('cuentas', id, { archivada: !c.archivada });
-      toast(c.archivada ? 'Cuenta activa de nuevo' : 'Cuenta archivada', { tipo: 'ok' });
+      const archivar = !c.archivada; // X55: actualizar cambia este mismo objeto
+      await store.actualizar('cuentas', id, { archivada: archivar });
+      toast(archivar ? 'Cuenta archivada' : 'Cuenta activa de nuevo', { tipo: 'ok' });
     },
     borrar: async () => {
       if (await confirmar({ titulo: 'Borrar cuenta', mensaje: `¿Borrar la cuenta «${c.nombre}»? No tiene movimientos.`, aceptar: 'Borrar', peligro: true })) {
@@ -203,19 +207,22 @@ function renderCuenta(cont, { id } = {}) {
         ir('cuentas');
       }
     },
-    mov: (el) => {
-      const { col, ref } = el.dataset;
-      if (col === 'movimientos') {
-        const m = store.obtener('movimientos', ref);
-        if (m) abrirMovimiento({ tipo: m.tipo, id: ref });
-      } else if (col === 'pagos') {
-        const p = store.obtener('pagos', ref);
-        if (p) abrirPagar(p.prestamoId, { pagoId: ref });
-      } else if (col === 'prestamos') ir('prestamo', { id: ref });
-      else if (col === 'cuentas') abrirFormCuenta({ id });
-      else abrirRef({ col, id: ref }).catch((e) => console.error('Abrir registro:', e?.message)); // colecciones nuevas: las abre su módulo
-    },
+    mov: (el) => abrirOrigen(el.dataset.col, el.dataset.ref),
   });
+}
+
+/** Abre el registro que originó un movimiento. */
+export function abrirOrigen(col, ref) {
+  if (col === 'movimientos') {
+    const m = store.obtener('movimientos', ref);
+    if (m) abrirMovimiento({ tipo: m.tipo, id: ref });
+  } else if (col === 'pagos') {
+    const p = store.obtener('pagos', ref);
+    if (p) abrirPagar(p.prestamoId, { pagoId: ref });
+  } else if (col === 'prestamos') ir('prestamo', { id: ref });
+  else if (col === 'tarjetas') ir('tarjeta', { id: ref });
+  else if (col === 'cuentas') abrirFormCuenta({ id: ref });
+  else abrirRef({ col, id: ref }).catch((e) => console.error('Abrir registro:', e?.message)); // colecciones nuevas: las abre su módulo
 }
 
 // ---------- Formulario de cuenta ----------
@@ -228,7 +235,7 @@ export function abrirFormCuenta({ id = null } = {}) {
       <form class="pila" novalidate>
         ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: c?.nombre || '', requerido: true, placeholder: 'Ej. Nequi, Bancolombia', attrs: { list: 'bancos-co', autocomplete: 'off' } })}${listaBancos()}
         ${selector({ nombre: 'tipo', etiqueta: 'Tipo', valor: c?.tipo || 'efectivo', opciones: TIPOS_CUENTA.map((t) => ({ valor: t.valor, texto: `${t.emoji} ${t.texto}` })) })}
-        ${campoDinero({ nombre: 'saldoInicial', etiqueta: 'Saldo inicial', valor: c ? c.saldoInicial : null, ayuda: 'Lo que tienes hoy en esta cuenta.' })}
+        ${campoDinero({ nombre: 'saldoInicial', etiqueta: 'Saldo inicial', valor: c ? c.saldoInicial : null, ayuda: c ? 'Lo que tenías el día que creaste la cuenta.' : 'Lo que tienes hoy en esta cuenta.' })}
         ${boton('Guardar', { tipo: 'submit', bloque: true })}
       </form>`,
   }, (el, cerrar) => {

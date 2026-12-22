@@ -210,12 +210,23 @@ function pasoNegocios(est) {
     ${boton(pensionSolo(est) ? '+ Agregar otra parte' : '+ Agregar otro negocio', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'otro-negocio' } })}`;
 }
 
-// C15: negocio de trabajo al que iría un fijo marcado «Es del trabajo» (el primero que no es Personal), o null.
-function negocioTrabajoId(est) {
-  const previos = store.datos().negocios.filter((n) => !n.deleted && n.id !== 'neg-personal').map((n) => n.id);
-  return filasNegocios(est)[0]?.id || previos[0] || est.negociosExtra.find((n) => n.creadoId)?.creadoId || null;
+// C15/X16: negocios de trabajo a los que puede ir un fijo «Es del trabajo». Los nuevos aún sin guardar van como «extra-i».
+function negociosTrabajo(est) {
+  const filas = filasNegocios(est);
+  const creados = new Set(est.negociosExtra.map((n) => n.creadoId).filter(Boolean));
+  const ids = new Set(filas.map((n) => n.id));
+  return [
+    ...filas.map((n) => ({ id: n.id, nombre: n.nombre })),
+    ...store.datos().negocios.filter((n) => !n.deleted && n.id !== 'neg-personal' && !ids.has(n.id) && !creados.has(n.id)).map((n) => ({ id: n.id, nombre: n.nombre })),
+    ...est.negociosExtra.map((n, i) => ({ id: `extra-${i}`, nombre: n.nombre.trim() })).filter((n) => n.nombre),
+  ];
 }
-const hayNegocioTrabajo = (est) => !!(filasNegocios(est).length || store.datos().negocios.some((n) => !n.deleted && n.id !== 'neg-personal'));
+// Con uno solo, ese. Con varios, el que la persona escogió (null si falta).
+function negocioElegido(f, est) {
+  const l = negociosTrabajo(est);
+  return l.length === 1 ? l[0].id : (l.find((n) => n.id === f.negocio)?.id || null);
+}
+const faltaNegocio = (f, est) => f.tipo === 'gasto' && f.activo && !f.ya && !f.recId && f.valor > 0 && esDelTrabajo(f, est) && negociosTrabajo(est).length > 1 && !negocioElegido(f, est);
 const esDelTrabajo = (f, est) => (f.trabajo === undefined ? f.categoriaId === 'cat-seguridad-social' && trabajaPorCuentaPropia(est.mods, est.perfiles) : !!f.trabajo);
 
 // Banco o Nequi con saldo escrito mayor que cero si existe; si no, efectivo; si no, la primera.
@@ -229,13 +240,15 @@ function cuentaPorDefecto(est, opciones) {
     ...est.existentes.filter((c) => c.tipo === 'efectivo').map((c) => c.id),
     ...est.cuentas.filter((c) => c.activa && !c.yaLaTiene && c.tipo === 'efectivo').map((c) => c.key),
   ];
-  return [...conSaldo, ...efectivo].find((v) => opciones.some((o) => o.valor === v)) || opciones[0]?.valor || '';
+  const inversiones = new Set([...est.existentes.map((c) => [c.id, c.tipo]), ...est.cuentas.map((c) => [c.key, c.tipo])].filter(([, t]) => t === 'inversion').map(([v]) => v));
+  return [...conSaldo, ...efectivo].find((v) => opciones.some((o) => o.valor === v)) || (opciones.find((o) => !inversiones.has(o.valor)) || opciones[0])?.valor || '';
 }
 
 function pasoFijos(est) {
   const opciones = cuentasOpciones(est);
   if (!opciones.some((o) => o.valor === est.cuentaFijos)) est.cuentaFijos = cuentaPorDefecto(est, opciones);
-  const trabajo = hayNegocioTrabajo(est);
+  const negocios = negociosTrabajo(est);
+  const trabajo = negocios.length > 0;
   return html`
     ${cabeza('📆', 'Gastos e ingresos fijos', 'Lo que se repite cada mes. Luka$ te lo muestra en «Hoy» el día que toca y con un toque queda registrado.')}
     ${est.fijos.some((f) => f.tipo === 'ingreso' && f.fijo && !f.ya) ? html`<p class="campo__ayuda">¿Cuánto recibes y qué día? Lo usamos para saber cuánto puedes gastar hasta que llegue.</p>` : ''}
@@ -255,7 +268,8 @@ function pasoFijos(est) {
               <div class="campo--dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" data-dinero data-k="fijo-valor" data-i="${i}" value="${f.valor ?? ''}" placeholder="Valor" aria-label="Valor"></div>
               <div class="campo${f.errorDia ? ' campo--error' : ''}"><input class="campo__control" type="number" min="1" max="31" inputmode="numeric" data-k="fijo-dia" data-i="${i}" value="${f.dia ?? ''}" aria-label="Día del mes" placeholder="Día (1 a 31)">${f.errorDia ? html`<div class="campo__error" role="alert">Escribe un día entre 1 y 31</div>` : ''}</div>
             </div><div class="campo__ayuda">Valor y día del mes en que ${f.tipo === 'gasto' ? 'lo pagas' : 'lo recibes'}.</div>
-            ${f.tipo === 'gasto' && trabajo ? html`<label class="rc-pagado"><input type="checkbox" data-k="fijo-trabajo" data-i="${i}"${esDelTrabajo(f, est) ? ' checked' : ''}><span>Es del trabajo</span></label>` : ''}` : ''}
+            ${f.tipo === 'gasto' && trabajo ? html`<label class="rc-pagado"><input type="checkbox" data-k="fijo-trabajo" data-i="${i}"${esDelTrabajo(f, est) ? ' checked' : ''}><span>Es del trabajo</span></label>` : ''}
+            ${f.tipo === 'gasto' && negocios.length > 1 && esDelTrabajo(f, est) ? html`<div class="campo${f.errorNegocio ? ' campo--error' : ''}"><label class="campo__etiqueta" for="gs-neg-${i}">¿De cuál negocio?</label><select class="campo__control" id="gs-neg-${i}" data-k="fijo-negocio" data-i="${i}"><option value="">Elige uno</option>${negocios.map((n) => html`<option value="${n.id}" ${f.negocio === n.id ? 'selected' : ''}>${n.nombre}</option>`)}</select>${f.errorNegocio ? html`<div class="campo__error" role="alert">Elige el negocio</div>` : ''}</div>` : ''}` : ''}
           </div>
         </div>`)}
     </div>
@@ -350,6 +364,10 @@ async function terminar(est) {
     if (n.nombre.trim() && !n.creadoId) n.creadoId = (await store.crear('negocios', { nombre: n.nombre.trim() })).id;
   }
   const cuentaFijos = claves.get(est.cuentaFijos) || null;
+  const negocioDelFijo = (f) => {
+    const id = f.tipo === 'gasto' && esDelTrabajo(f, est) ? negocioElegido(f, est) : null;
+    return (id?.startsWith('extra-') ? est.negociosExtra[Number(id.slice(6))].creadoId : id) || 'neg-personal';
+  };
   let omitidos = 0;
   for (const f of est.fijos) {
     if (!f.activo || f.recId || f.ya) continue;
@@ -359,7 +377,7 @@ async function terminar(est) {
     const fechaInicio = esteMes < h && !pagados.has(f.key) ? esteMes : proximaConDia(dia, h);
     const campos = normalizarRecurrente({
       tipo: f.tipo, nombre: f.nombre.trim(), valor: Number.isInteger(f.valor) ? f.valor : 0, cuentaId: cuentaFijos,
-      categoriaId: f.categoriaId, negocioId: f.tipo === 'gasto' && esDelTrabajo(f, est) && hayNegocioTrabajo(est) ? (negocioTrabajoId(est) || 'neg-personal') : 'neg-personal', frecuencia: 'mensual', fechaInicio, proximaFecha: fechaInicio,
+      categoriaId: f.categoriaId, negocioId: negocioDelFijo(f), frecuencia: 'mensual', fechaInicio, proximaFecha: fechaInicio,
     });
     if (!validarRecurrente(campos).ok) { omitidos++; continue; }
     if (store.datos().recurrentes.some((r) => mismoRec(r, f.tipo, f.nombre))) { yaTenias.push(f.nombre.trim()); continue; }
@@ -436,7 +454,9 @@ registrarPantalla('guia', {
         if (est.paso === 4) {
           const malos = est.fijos.filter((f) => f.activo && f.valor > 0 && !(Number.isInteger(f.dia) && f.dia >= 1 && f.dia <= 31));
           malos.forEach((f) => { f.errorDia = true; });
-          if (malos.length) { pintar(false); return; }
+          const sinNegocio = est.fijos.filter((f) => faltaNegocio(f, est));
+          sinNegocio.forEach((f) => { f.errorNegocio = true; });
+          if (malos.length || sinNegocio.length) { pintar(false); return; }
         }
         est.paso = Math.min(PASOS - 1, est.paso + 1);
         if (est.paso === 3 && saltaNegocios(est)) est.paso = 4;
@@ -475,14 +495,17 @@ registrarPantalla('guia', {
       else if (k === 'fijo-dia') { est.fijos[i].dia = el.value === '' ? null : Number(el.value); est.fijos[i].errorDia = false; }
     });
     // R6 #19: tocar la caja del saldo enfoca el saldo (nunca otro campo).
-    const alTocarSaldo = (ev) => { const w = ev.target?.closest?.('.n-guia__dinero'); const inp = w?.querySelector('input'); if (inp && ev.target !== inp) inp.focus({ preventScroll: true }); };
+    // X15: solo la caja «$ …»; un toque en otro campo (el día) no se roba.
+    const alTocarSaldo = (ev) => { if (ev.target?.matches?.('input,select,textarea')) return; ev.target?.closest?.('.campo--dinero')?.querySelector('input')?.focus({ preventScroll: true }); };
     cont.addEventListener('click', alTocarSaldo);
     const alEnfocar = (ev) => { const t = ev.target; if (t?.matches?.('[data-k="negocio-nombre"]')) t.select?.(); };
     cont.addEventListener('focusin', alEnfocar);
-    const quitarCambios = delegar(cont, 'change', 'select[data-k]', (ev, el) => {
+    const quitarCambios = delegar(cont, 'change', 'select[data-k], input[data-k="fijo-trabajo"]', (ev, el) => {
       const k = el.dataset.k; const i = Number(el.dataset.i);
       if (k === 'cuenta-tipo') est.cuentas[i].tipo = el.value;
       else if (k === 'cuenta-fijos') est.cuentaFijos = el.value;
+      else if (k === 'fijo-negocio') { est.fijos[i].negocio = el.value; est.fijos[i].errorNegocio = false; }
+      else if (k === 'fijo-trabajo') { est.fijos[i].trabajo = !!el.checked; pintar(false); } // muestra u oculta «¿De cuál negocio?»
     });
     return () => { quitarClics(); quitarEntradas(); quitarCambios(); cont.removeEventListener('focusin', alEnfocar); cont.removeEventListener('click', alTocarSaldo); };
   },

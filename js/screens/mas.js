@@ -32,6 +32,7 @@ registrarPantalla('mas', {
   render(cont) {
     const d = store.datos();
     const lista = [
+      { texto: 'Movimientos', emoji: '🧾', ruta: 'movimientos' },
       // En el celular la barra solo deja la primera pestaña (ver itemsNav en app.js): el resto vive aquí.
       ...pestanas(d).slice(1).map((p) => ({ texto: p.texto, emoji: p.emoji || '📁', ruta: p.ruta })),
       { texto: 'Gastos e ingresos fijos', emoji: '🔁', ruta: 'recurrentes' },

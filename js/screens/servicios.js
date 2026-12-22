@@ -67,7 +67,7 @@ function renderServicios(cont) {
         ${pc.vencido > 0 ? html`<div class="ng-hero-aviso">${formatoPesos(pc.vencido)} ya venció. ¡Es hora de cobrar!</div>` : ''}
         <div class="ng-stats">
           <div class="ng-stat"><div class="ng-stat__valor">${pc.lista.length}</div><div class="ng-stat__rotulo">por cobrar</div></div>
-          <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(totalMes)}</div><div class="ng-stat__rotulo">prestado este mes</div></div>
+          <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(totalMes)}</div><div class="ng-stat__rotulo">honorarios de este mes</div></div>
           <div class="ng-stat"><div class="ng-stat__valor">${igualas.filter((r) => r.activo).length}</div><div class="ng-stat__rotulo">servicios mensuales activos</div></div>
         </div>
       </div>
@@ -204,7 +204,7 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
   const hoyF = hoy();
   const catalogo = d.servicios.filter((s) => !s.archivado || s.id === existente?.servicioId);
   const cat0 = catalogo.find((s) => s.id === (existente?.servicioId || servicioId)) || null;
-  const cuentas = opcionesCuentas(d);
+  const cuentas = opcionesCuentas(d, { incluir: existente?.cuentaId });
   // C21: un abono se ve y se edita como abono (solo valor, cuenta y fecha), no como el servicio.
   const original = existente?.abonoDe ? store.obtener('serviciosPrestados', existente.abonoDe) : null;
   const esAbono = !!(original && existente.estado === 'cobrado');

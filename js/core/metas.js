@@ -18,6 +18,11 @@ export function apartadoMetas(metas, aportes) {
   return { total: lista.reduce((s, x) => s + x.valor, 0), lista };
 }
 
+// Cuánto queda apartado por encima de la plata que hay (0 si alcanza).
+export function excesoApartado(metas, aportes, disponible) {
+  return Math.max(0, apartadoMetas(metas, aportes).total - Math.max(0, disponible));
+}
+
 export function progresoMeta(meta, aportes, saldoCuenta, hoy) {
   const ahorrado = meta.cuentaId ? (saldoCuenta || 0) : sumaAportes(meta, aportes);
   const falta = Math.max(0, meta.objetivo - ahorrado);

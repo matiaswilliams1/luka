@@ -1,4 +1,5 @@
 // Esquema de datos de Luka (módulo puro: no toca el navegador).
+import { esFechaValida } from '../core/fechas.js';
 export const VERSION_ESQUEMA = 2;
 export const COLECCIONES = [
   // v1
@@ -100,6 +101,29 @@ export function estadoGuia(ajustes, colecciones) {
   if (ajustes && (ajustes.guia === 'hecha' || ajustes.guia === 'descartada')) return 'hecha';
   const hayDatos = ['cuentas', 'prestamos', 'movimientos'].some((c) => vivos(colecciones?.[c]).length > 0);
   return hayDatos ? 'ofrecer' : 'mostrar';
+}
+
+// Cifras y fechas de las colecciones de plata: si vienen, deben ser números y fechas reales.
+const PLATA = {
+  cuentas: ['saldoInicial'], prestamos: ['entregado', 'totalDevolver', 'arrastre', 'valorCuota', 'fechaInicio'],
+  pagos: ['valor', 'fecha'], movimientos: ['valor', 'fecha'], recurrentes: ['valor', 'proximaFecha'],
+  movInventario: ['valor', 'unidades', 'fecha'], serviciosPrestados: ['valor', 'fecha', 'fechaCobro'],
+  comisiones: ['valor', 'fecha', 'fechaCobro'], deudas: ['totalPagar', 'valorCuota', 'recibido', 'saldoCapital', 'fechaInicio', 'fechaPrimeraCuota'],
+  pagosDeuda: ['valor', 'fecha'], tarjetas: ['cupo', 'cuotaManejo'], comprasTarjeta: ['valor', 'fecha'],
+  pagosTarjeta: ['valor', 'fecha'], ajustesExtracto: ['pagoMinimo', 'pagoTotal', 'fechaCorte'], metas: ['objetivo'], aportesMeta: ['valor', 'fecha'],
+};
+
+// Cuántos registros vivos traen un dato dañado. Un campo que falta no cuenta (copias viejas).
+export function registrosDanados(doc) {
+  let n = 0;
+  for (const [col, campos] of Object.entries(PLATA)) {
+    n += vivos(doc?.colecciones?.[col]).filter((r) => campos.some((k) => {
+      const v = r[k];
+      if (v === undefined || v === null || v === '') return false;
+      return /^fecha|Fecha/.test(k) ? !esFechaValida(v) : !Number.isFinite(v);
+    })).length;
+  }
+  return n;
 }
 
 export function nuevoId() {

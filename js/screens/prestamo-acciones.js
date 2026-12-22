@@ -30,11 +30,16 @@ function contexto(prestamoId) {
 /** C16: cuenta del último pago del cliente, si no la del préstamo, si no efectivo. */
 const cuentaParaCobro = (d, p) => cuentaCobroDe(d, p);
 
+// X1: el saldo de un préstamo renovado ya pasó al nuevo: sus pagos y perdones no se tocan.
+const AVISO_RENOVADO = 'Este préstamo ya se renovó; borra primero el préstamo nuevo';
+
 // Núcleo del pago rápido, sin celebrar ni toast. Devuelve { pago } o { motivo } si no se pudo.
 async function pagarSugerido(prestamoId, { preguntar }) {
   const ctx = contexto(prestamoId);
   if (!ctx) return { motivo: 'No encontramos ese préstamo' };
   const { d, p, pagos, hoyF } = ctx;
+  if (p.estado === 'renovado') return { motivo: AVISO_RENOVADO };
+  if (p.estado === 'perdida') return { motivo: 'Está como «Ya no paga». Toca «Volvió a pagar» primero' };
   const est = estadoPrestamo(p, pagos, hoyF);
   const valor = pagoSugerido(p, est);
   const cuentaId = cuentaParaCobro(d, p);
@@ -90,6 +95,7 @@ export async function noPago(prestamoId) {
   const ctx = contexto(prestamoId);
   if (!ctx) return;
   const { p, pagos, hoyF } = ctx;
+  if (p.estado === 'renovado') { toast(AVISO_RENOVADO, { tipo: 'info' }); return; }
   if (!puedeMarcarNoPago(p, hoyF)) {
     if (p.fechaPrimeraCuota && hoyF < p.fechaPrimeraCuota) toast(`Todavía no le toca: la primera cuota es el ${formatoCorto(p.fechaPrimeraCuota)}`, { tipo: 'info' });
     else toast('Esta cuenta no tiene cuotas: no se marca «No pagó»', { tipo: 'info' });
@@ -114,6 +120,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
   const ctx = contexto(prestamoId);
   if (!ctx) { toast('No encontramos ese préstamo', { tipo: 'error' }); return null; }
   const { d, p, hoyF } = ctx;
+  if (p.estado === 'renovado') { toast(AVISO_RENOVADO, { tipo: 'info', duracion: 5000 }); return null; }
   const editado = pagoId ? store.obtener('pagos', pagoId) : null;
   if (pagoId && !editado) { toast('No encontramos ese pago', { tipo: 'error' }); return null; }
   if (!(await asegurarCuenta())) return null;
@@ -132,11 +139,11 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
     contenido: html`
       <form class="pila" novalidate>
         <p class="texto-2">${cliente?.nombre || 'Cliente'} · ${editado ? html`Saldo antes de este pago: ${formatoPesos(est.saldo)} · Hoy debe: ${formatoPesos(estadoPrestamo(p, store.datos().pagos.filter((x) => x.prestamoId === prestamoId), hoyF).saldo)}` : html`Saldo ${formatoPesos(est.saldo)}`}</p>
-        ${est.cuotasVencidas > 0 ? (() => { const n = cuotasQueDebe(est); return html`<p class="hilera">${etiqueta(`Debe ${n} cuota${n === 1 ? '' : 's'}`, 'peligro')}<span class="texto-2">Atrasado ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}</span></p>`; })() : ''}
+        ${est.cuotasVencidas > 0 ? (() => { const n = cuotasQueDebe(est); return html`<p class="hilera">${etiqueta(`Debe ${n} cuota${n === 1 ? '' : 's'}`, 'peligro')}<span class="texto-2">${est.diasAtraso > 0 ? `Atrasado ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}` : 'No pagó hoy'}</span></p>`; })() : ''}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor recibido', valor: valorIni || null, requerido: true })}
         ${chips.length ? html`<div class="rc2-chips" role="group" aria-label="Valores rápidos">${chips.map((v) => html`<button type="button" class="chip rc2-chip" data-chip="${v}">${v === est.saldo ? 'Todo · ' : v === Math.ceil((p.valorCuota || 0) / 1000) * 1000 && !p.abierto ? 'La cuota · ' : 'La mitad · '}${formatoPesos(v)}</button>`)}</div>` : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado ? editado.fecha : (fecha || hoyF), requerido: true, min: p.fechaInicio, max: hoyF })}
-        ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: editado?.cuentaId || cuentaParaCobro(d, p) || '', opciones: opcionesCuentas(d), requerido: true })}
+        ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: editado?.cuentaId || cuentaParaCobro(d, p) || '', opciones: opcionesCuentas(d, { incluir: editado?.cuentaId }), requerido: true })}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         <div class="p-vista-previa" data-vista aria-live="polite"></div>
         ${boton(editado ? 'Guardar cambios' : 'Registrar pago', { tipo: 'submit', bloque: true })}
@@ -182,7 +189,8 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
       campo.dispatchEvent(new Event('input', { bubbles: true }));
     }));
     $('[data-nopago]', form)?.addEventListener('click', async () => { await noPago(prestamoId); cerrar(null); });
-    $('[data-ver]', form)?.addEventListener('click', () => cerrar(null));
+    // X34: cerrar la hoja hace «atrás» y anulaba el enlace; cambiar la dirección ya la cierra.
+    $('[data-ver]', form)?.addEventListener('click', (ev) => { ev.preventDefault(); location.replace(ev.currentTarget.getAttribute('href')); });
     form.addEventListener('input', pintarVista);
     form.addEventListener('change', pintarVista);
     pintarVista();
@@ -223,6 +231,7 @@ export async function abrirDescuento(prestamoId, { pagoId = null } = {}) {
   const ctx = contexto(prestamoId);
   if (!ctx) { toast('No encontramos ese préstamo', { tipo: 'error' }); return null; }
   const { p, hoyF } = ctx;
+  if (p.estado === 'renovado') { toast(AVISO_RENOVADO, { tipo: 'info', duracion: 5000 }); return null; }
   const editado = pagoId ? store.obtener('pagos', pagoId) : null;
   const otros = () => store.datos().pagos.filter((x) => x.prestamoId === prestamoId && x.id !== pagoId);
   const saldo = estadoPrestamo(p, otros(), hoyF).saldo;
@@ -281,7 +290,7 @@ export async function abrirPerdida(prestamoId) {
     titulo: 'Ya no me va a pagar',
     contenido: html`
       <form class="pila" novalidate>
-        <p class="texto-2">Quedan ${formatoPesos(saldo)} por cobrar. Al marcarlo así sale de tu cartera y de tu patrimonio, y queda guardado en los reportes. La mora deja de correr.</p>
+        <p class="texto-2">Quedan ${formatoPesos(saldo)} por cobrar. Al marcarlo así sale de lo que tienes por cobrar y de tu patrimonio, y queda en «Ya no pagan». La mora deja de correr. Si vuelve a pagar, lo puedes reactivar.</p>
         ${campoArea({ nombre: 'motivo', etiqueta: 'Motivo (opcional)', filas: 2, placeholder: 'Ej. no responde hace meses' })}
         ${boton('Ya no me va a pagar', { tipo: 'submit', variante: 'secundario', bloque: true })}
       </form>`,

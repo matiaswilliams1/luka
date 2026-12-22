@@ -33,7 +33,7 @@ export function atajosFrecuentes(movimientos, { hoy, dias = 60, max = 6 } = {}) 
 export function cambiosDeSaldo(anterior, nuevo) {
   const out = {};
   const sumar = (m, signo) => {
-    if (!m) return;
+    if (!m || m.yaEnSaldo) return; // X37: ya estaba en el saldo, no lo mueve
     const v = Number(m.valor) || 0;
     if (m.tipo === 'ingreso') out[m.cuentaId] = (out[m.cuentaId] || 0) + signo * v;
     else if (m.tipo === 'gasto') out[m.cuentaId] = (out[m.cuentaId] || 0) - signo * v;
@@ -71,16 +71,24 @@ export function textoEco(valor) {
 // Otras cuentas vivas que alcanzan para `valor`, de mayor a menor saldo.
 // `excluir`: más cuentas que no se ofrecen (ej. el destino de una transferencia).
 export function opcionesPago({ cuentas, saldos, valor, cuentaId, excluir = [] }) {
-  return (cuentas || []).filter((c) => c && !c.deleted && !c.archivada && c.id !== cuentaId && !excluir.includes(c.id))
+  // X33: una inversión (CDT) no se saca así no más: nunca se ofrece para pagar.
+  return (cuentas || []).filter((c) => c && !c.deleted && !c.archivada && c.tipo !== 'inversion' && c.id !== cuentaId && !excluir.includes(c.id))
     .map((c) => ({ id: c.id, nombre: c.nombre, saldo: Number(saldos?.[c.id]) || 0 }))
     .filter((c) => c.saldo >= valor)
     .sort((a, b) => b.saldo - a.saldo);
 }
 
+// X33: para elegir por defecto, las inversiones solo si no hay otra cuenta.
+export function cuentasDeDiario(cuentas) {
+  const vivas = (cuentas || []).filter((c) => c && !c.deleted && !c.archivada);
+  const otras = vivas.filter((c) => c.tipo !== 'inversion');
+  return otras.length ? otras : vivas;
+}
+
 // V12: última cuenta usada para pagar ('sale') o para cobrar ('entra'); respaldo efectivo, primera viva, ''.
 export function cuentaReciente(datos, sentido, { sinRespaldo = false } = {}) {
   const d = datos || {};
-  const vivas = (d.cuentas || []).filter((c) => c && !c.deleted && !c.archivada);
+  const vivas = cuentasDeDiario(d.cuentas);
   const candidatos = [];
   const sale = sentido === 'sale';
   const sumar = (lista, ok) => { for (const x of vivos(lista)) if (x.cuentaId && ok(x)) candidatos.push(x); };
@@ -121,6 +129,7 @@ const CATS_DE_TRABAJO = ['cat-gasolina', 'cat-transporte', 'cat-celular', 'cat-p
 // quien tiene UN solo negocio además de Personal lo recibe en gastos de trabajo; si no, Personal. Lo demás: V3.
 export function negocioDeCategoria({ movimientos, negocios, categoriaId, tipo, ultimoNegocioId, explicitos }) {
   if (tipo !== 'gasto' || !categoriaId) return negocioPorDefecto({ ultimoNegocioId, negocios, explicitos });
+  if (categoriaId === 'cat-otros-gasto') return 'neg-personal'; // X31: «Otros» es de todo; no hereda el negocio del anterior
   const lista = (negocios || []).filter((n) => n && !n.deleted);
   const m = vivos(movimientos).filter((x) => x.tipo === 'gasto' && x.categoriaId === categoriaId && !x.recurrenteId && lista.some((n) => n.id === x.negocioId))
     .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0];
@@ -151,9 +160,14 @@ const PALABRAS_CATEGORIA = [
   ['cat-hormiga', ['galleta', 'tinto', 'cafe', 'snack', 'papas', 'gaseosa', 'dulce', 'chicle', 'helado', 'empanada', 'mecato', 'golosina', 'chocolate', 'agua']],
   ['cat-comida', ['almuerzo', 'desayuno', 'cena', 'comida', 'hotdog', 'perro', 'hamburguesa', 'pizza', 'restaurante', 'corrientazo', 'arepa', 'pollo', 'rappi', 'domicilio']],
   ['cat-mercado', ['mercado', 'supermercado', 'tienda', 'd1', 'ara', 'exito', 'olimpica', 'carulla', 'jumbo', 'verdura', 'fruta', 'huevos', 'leche', 'pan']],
-  ['cat-transporte', ['bus', 'taxi', 'uber', 'didi', 'pasaje', 'transmilenio', 'metro', 'sitp', 'parqueadero', 'peaje']],
+  ['cat-peajes', ['peaje']],
+  ['cat-transporte', ['bus', 'taxi', 'uber', 'didi', 'pasaje', 'transmilenio', 'metro', 'sitp', 'parqueadero', 'peaje', 'mototaxi']],
   ['cat-compras', ['ropa', 'zapatos', 'camisa', 'regalo', 'compra', 'tenis', 'pantalon']],
-  ['cat-salud', ['medico', 'cita', 'droga', 'drogueria', 'remedio', 'pastilla', 'medicamento']],
+  ['cat-medicamentos', ['farmacia', 'droga', 'drogueria', 'remedio', 'pastilla', 'medicamento']],
+  ['cat-colegio', ['colegio', 'utiles', 'matricula', 'uniforme']],
+  ['cat-salud', ['medico', 'cita', 'droga', 'drogueria', 'farmacia', 'remedio', 'pastilla', 'medicamento', 'odontologo', 'eps']],
+  ['cat-arriendo', ['arriendo']],
+  ['cat-servicios', ['luz', 'gas', 'energia', 'acueducto', 'internet']],
   ['cat-diversion', ['cine', 'cerveza', 'trago', 'rumba', 'fiesta', 'concierto', 'paseo']],
   ['cat-celular', ['recarga', 'plan celular', 'minutos', 'datos']],
 ];
@@ -172,4 +186,11 @@ export function categoriaPorTexto(texto, categorias) {
   // Las categorías propias también cuentan: «moto» elige la categoría «Moto».
   const propia = (categorias || []).find((c) => c && !c.deleted && c.tipo === 'gasto' && sinTildes(c.nombre).trim().length >= 3 && t.includes(` ${sinTildes(c.nombre).trim()}`));
   return propia ? propia.id : null;
+}
+
+// X31: la categoría que corresponde a lo escrito. Sin texto, la que venía; si no se reconoce, «Otros» (nunca la última usada).
+export function categoriaEscrita(texto, categorias, porDefecto) {
+  if (sinTildes(texto).trim().length < 3) return porDefecto;
+  const otros = (categorias || []).some((c) => c && !c.deleted && c.id === 'cat-otros-gasto') ? 'cat-otros-gasto' : porDefecto;
+  return categoriaPorTexto(texto, categorias) || otros;
 }

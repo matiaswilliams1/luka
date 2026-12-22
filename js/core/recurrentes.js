@@ -139,7 +139,8 @@ const REGLAS_CAT = [
   [/arriendo|alquiler/, ['vivienda', 'arriendo']],
   [/\b(luz|agua|gas|internet|celular|plan)\b/, ['servicios']],
   [/colegio|universidad|pension/, ['educa', 'colegio']],
-  [/gasolina|peaje|soat/, ['transporte', 'gasolina']],
+  [/gasolina/, ['gasolina', 'transporte']],
+  [/peaje|soat/, ['transporte', 'gasolina']],
   [/mercado/, ['mercado', 'comida']],
 ];
 // C26: sugiere una categoría por el nombre del fijo. Devuelve el id o null.

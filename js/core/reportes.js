@@ -1,7 +1,13 @@
 // Luka$ — periodos y agregaciones para Reportes (pieza E). Módulo puro.
 import { sumarDias, sumarMeses } from './fechas.js';
-import { flujosCaja } from './capital.js';
+import { flujosCaja, interesesCobrados, capitalSinVolver } from './capital.js';
+import { NEGOCIOS_GUIA } from '../data/esquema.js';
+
+// El negocio de fábrica puede no existir (quien saltó la guía): igual tiene nombre propio.
+const otroNegocio = (id) => (Object.values(NEGOCIOS_GUIA).find(([x]) => x === id) || [])[1] || 'Otro negocio';
+export { capitalSinVolver };
 import { estadoProducto } from './inventario.js';
+import { movimientoDeCompra } from './tarjetas.js';
 import { estadoPrestamo } from './prestamos.js';
 
 export const PERIODOS = [
@@ -67,10 +73,12 @@ export function porMes(trans, desde, hasta) {
 // Entró = plata que llegó a tus cuentas. Salió = lo gastado con plata de tus cuentas + intereses de deudas
 // + intereses y cuota de manejo de tarjetas. Te quedó = Entró − Salió.
 // Lo que no es gasto ni ingreso (prestar, abonar capital de deudas, pagar la tarjeta, comprar mercancía,
-// que te presten) va en «otros». Las compras con tarjeta van aparte (comprasTarjeta): no cuentan en Salió, ni en las categorías, ni en los negocios.
+// que te presten) va en «otros». Las compras con tarjeta no cuentan en Salió (aún no sale plata), pero sí en las categorías (X18)
+// y en la ganancia del negocio al que se marcaron (X28); pagar la tarjeta después no vuelve a restar.
 // flujos = capital.flujosCaja; transacciones = registro.transacciones del mismo periodo.
-// Misma regla para balance() y gananciaNegocios(): una compra con tarjeta aún no sacó plata ni es gasto del negocio.
 const esCompraTarjeta = (t) => t.origen === 'comprasTarjeta';
+// X18: «¿En qué se va la plata?» son los gastos anotados y las compras con tarjeta; intereses y mercancía van aparte.
+const FUERA_DE_CATEGORIAS = new Set(['pagosDeuda', 'tarjetas', 'movInventario']);
 
 export function balance({ flujos = [], transacciones = [] } = {}) {
   const entroPor = { ingresos: 0, cobros: 0, ventas: 0, servicios: 0, comisiones: 0, otros: 0 };
@@ -102,10 +110,9 @@ export function balance({ flujos = [], transacciones = [] } = {}) {
       else if (t.origen === 'tarjetas') gastosPor.cargosTarjeta += t.valor;
       else if (t.origen === 'comprasTarjeta') comprasTarjeta += t.valor;
     }
-    if (esCompraTarjeta(t)) continue; // aún no salió plata: va aparte, no en categorías ni en negocios
     if (t.tipo !== 'gasto' && t.tipo !== 'ingreso') continue;
     const id = t.categoriaId || (t.tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso');
-    cat[t.tipo].set(id, (cat[t.tipo].get(id) || 0) + t.valor);
+    if (t.tipo === 'ingreso' || !FUERA_DE_CATEGORIAS.has(t.origen)) cat[t.tipo].set(id, (cat[t.tipo].get(id) || 0) + t.valor);
     if (t.tipo === 'ingreso' && t.origen === 'movimientos') ingMov.set(id, (ingMov.get(id) || 0) + t.valor);
     if (t.negocioId !== 'neg-personal') gananciaNegocios += t.tipo === 'ingreso' ? t.valor : -t.valor;
     if (t.tipo === 'ingreso' && t.categoriaId === 'cat-intereses') intereses += t.valor;
@@ -162,22 +169,38 @@ export function gananciaVentas({ datos, desde, hasta } = {}) {
   return { vendido, costo, ganancia: vendido - costo };
 }
 
-// «Vendiste + Intereses − Costo − Gastos del negocio = Te dejó». sinCobrar es parte de vendiste (informativo, no se resta).
+/** De lo que se prestó en el rango (préstamos de plata), cuánto capital deben todavía. Un préstamo perdido ya no cuenta. */
+export function prestadoPorCobrar({ datos, desde, hasta, hoy, negocioId = null } = {}) {
+  const lista = vivos(datos.prestamos);
+  const porFinal = new Map(); // lo renovado se debe en el préstamo nuevo
+  for (const p of lista) {
+    if (!(p.entregado > 0) || p.importado || p.origen === 'venta' || !p.cuentaId || !enRango(p.fechaInicio, desde, hasta)) continue;
+    if (negocioId && (p.negocioId || 'neg-prestamos') !== negocioId) continue;
+    let fin = p;
+    for (let n; (n = lista.find((x) => x.renovadoDe === fin.id));) fin = n;
+    porFinal.set(fin, (porFinal.get(fin) || 0) + p.entregado);
+  }
+  return [...porFinal].reduce((s, [p, dado]) => s + ((p.estado || 'activo') === 'activo' ? Math.min(dado, capitalSinVolver(p, datos, hoy)) : 0), 0);
+}
+
+// «Vendiste + Intereses − Costo − Mercancía perdida − Gastos − Comprado con tarjeta − Prestado que no te pagaron = Te dejó».
+// sinCobrar es parte de vendiste (informativo, no se resta). `costo` incluye lo perdido; `perdido` dice cuánto.
 export function gananciaNegocios({ datos, transacciones = [], desde, hasta, hoy, negocioId = null } = {}) {
   const filas = new Map();
   const fila = (id) => {
     const k = id || 'neg-personal';
-    if (!filas.has(k)) filas.set(k, { negocioId: k, vendiste: 0, intereses: 0, costo: 0, gastos: 0, sinCobrar: 0, fiadoSinCosto: 0, conVentas: false });
+    if (!filas.has(k)) filas.set(k, { negocioId: k, vendiste: 0, intereses: 0, costo: 0, perdido: 0, gastos: 0, conTarjeta: 0, noPagaron: 0, ventaNoPagada: 0, sinCobrar: 0, fiadoSinCosto: 0, conVentas: false });
     return filas.get(k);
   };
   for (const v of ventasInventario(datos, desde, hasta)) {
     const f = fila(v.negocioId);
     f.vendiste += v.vendido; f.costo += v.costo;
-    if (!v.perdida) f.conVentas = true;
+    if (v.perdida) f.perdido += v.costo; else f.conVentas = true;
   }
   for (const t of transacciones) {
-    if (!t || t.origen === 'movInventario' || esCompraTarjeta(t) || !enRango(t.fecha, desde, hasta)) continue;
+    if (!t || t.origen === 'movInventario' || !enRango(t.fecha, desde, hasta)) continue;
     const id = t.negocioId || 'neg-personal';
+    if (esCompraTarjeta(t)) { if (id !== 'neg-personal') fila(id).conTarjeta += t.valor; continue; }
     if (t.sinCosto) { fila(id).fiadoSinCosto += t.valor; continue; } // fiado rápido: sin producto ni costo, no entra en la ganancia
     // shortcut: sueldos e ingresos sueltos de la casa no son «ventas»; solo los de un negocio (o de servicios/intereses) cuentan.
     if (t.tipo === 'ingreso' && t.categoriaId === 'cat-intereses') fila(id).intereses += t.valor; // C15: aparte de lo vendido
@@ -191,17 +214,24 @@ export function gananciaNegocios({ datos, transacciones = [], desde, hasta, hoy,
     if (k.estado === 'por-cobrar' && enRango(k.fecha, desde, hasta)) fila(k.negocioId || 'neg-comisiones').sinCobrar += k.valor;
   }
   for (const p of vivos(datos.prestamos)) {
-    if (p.origen !== 'venta' || !enRango(p.fechaInicio, desde, hasta)) continue;
+    const perdida = p.estado === 'perdida';
+    // El fiado rápido nunca sumó a la ganancia: perderlo tampoco resta.
+    if (perdida && !(p.fiado === true && !p.ventaId)) {
+      const f = fila(p.negocioId || (p.origen === 'venta' ? 'neg-personal' : 'neg-prestamos')), capital = capitalSinVolver(p, datos, hoy);
+      if (enRango(p.fechaEstado || '', desde, hasta)) f.noPagaron += capital;
+      if (p.origen === 'venta' && enRango(p.fechaInicio, desde, hasta)) f.ventaNoPagada += capital;
+    }
+    if (perdida || p.origen !== 'venta' || !enRango(p.fechaInicio, desde, hasta)) continue;
     const saldo = estadoPrestamo(p, datos.pagos, hoy).saldo;
     fila(p.negocioId || 'neg-personal').sinCobrar += Math.max(0, Math.min(p.entregado || 0, saldo));
   }
   const nombres = new Map(vivos(datos.negocios).map((n) => [n.id, n.nombre]));
   return [...filas.values()]
     .filter((f) => !negocioId || f.negocioId === negocioId)
-    .filter((f) => (f.fiadoSinCosto > 0 || (f.negocioId === 'neg-personal' ? f.vendiste + f.intereses > 0 : f.vendiste > 0 || f.intereses > 0 || f.costo > 0 || f.gastos > 0 || f.sinCobrar > 0)))
+    .filter((f) => (f.fiadoSinCosto > 0 || f.noPagaron > 0 || (f.negocioId === 'neg-personal' ? f.vendiste + f.intereses > 0 : f.vendiste > 0 || f.intereses > 0 || f.costo > 0 || f.gastos > 0 || f.conTarjeta > 0 || f.sinCobrar > 0)))
     .map((f) => {
-      const base = f.vendiste + f.intereses, teDejo = base - f.costo - f.gastos;
-      return { ...f, nombre: f.negocioId === 'neg-personal' ? 'Sin negocio asignado' : nombres.get(f.negocioId) || 'Otro negocio',
+      const base = f.vendiste + f.intereses, teDejo = base - f.costo - f.gastos - f.conTarjeta - f.noPagaron;
+      return { ...f, nombre: f.negocioId === 'neg-personal' ? 'Sin negocio asignado' : nombres.get(f.negocioId) || otroNegocio(f.negocioId),
         teDejo, porcentaje: base > 0 ? Math.round((teDejo * 100) / base) : null };
     })
     .sort((a, b) => b.teDejo - a.teDejo);
@@ -211,19 +241,22 @@ const TIPOS_FLUJO = { pagos: 'Cobro de préstamo', prestamos: 'Préstamo entrega
 
 export function filasExportar({ datos, desde, hasta, negocioId = null } = {}) {
   const nom = (lista, id, otro = '') => (vivos(lista).find((x) => x.id === id) || {}).nombre || otro;
+  // X64: si el negocio o la categoría se borró, el mismo nombre que muestra la pantalla.
+  const negocio = (id) => nom(datos.negocios, id, id === 'neg-personal' ? 'Personal' : otroNegocio(id));
+  const categoria = (id, tipo) => (tipo === 'ingreso' ? nom(datos.categorias, id || 'cat-otros-ingreso', 'Otros ingresos') : nom(datos.categorias, id || 'cat-otros-gasto', 'Otros'));
   const out = [];
   for (const f of flujosCaja(datos, desde, hasta)) {
     const col = f.ref && f.ref.col;
     const mov = col === 'movimientos' ? vivos(datos.movimientos).find((m) => m.id === f.ref.id) : null;
     const tipo = col === 'movimientos' ? (f.valor > 0 ? 'Ingreso' : 'Gasto') : col === 'movInventario' ? (f.valor < 0 ? 'Compra de mercancía' : 'Venta') : TIPOS_FLUJO[col] || 'Otro';
-    out.push({ fecha: f.fecha, tipo, concepto: String((mov && mov.nota) || f.titulo || '').replace(/\p{Extended_Pictographic}\uFE0F?/gu, '').trim(), categoria: mov ? nom(datos.categorias, mov.categoriaId) : '',
-      negocio: nom(datos.negocios, f.negocioId), cuenta: nom(datos.cuentas, f.cuentaId), entro: f.valor > 0 ? f.valor : 0, salio: f.valor < 0 ? -f.valor : 0, _neg: f.negocioId });
+    out.push({ fecha: f.fecha, tipo, concepto: String((mov && mov.nota) || f.titulo || '').replace(/\p{Extended_Pictographic}\uFE0F?/gu, '').trim(), categoria: mov ? categoria(mov.categoriaId, mov.tipo) : '',
+      negocio: negocio(f.negocioId), cuenta: nom(datos.cuentas, f.cuentaId), entro: f.valor > 0 ? f.valor : 0, salio: f.valor < 0 ? -f.valor : 0, _neg: f.negocioId });
   }
   for (const c of vivos(datos.comprasTarjeta)) {
     if (c.saldoInicial || !enRango(c.fecha, desde, hasta)) continue;
     const t = vivos(datos.tarjetas).find((x) => x.id === c.tarjetaId);
-    out.push({ fecha: c.fecha, tipo: 'Compra con tarjeta (aún no sale de tus cuentas)', concepto: c.descripcion || `Compra con ${t ? t.nombre : 'tarjeta'}`, categoria: '',
-      negocio: nom(datos.negocios, c.negocioId || 'neg-personal'), cuenta: t ? t.nombre : '', entro: 0, salio: 0, conTarjeta: c.valor, _neg: c.negocioId || 'neg-personal' });
+    out.push({ fecha: c.fecha, tipo: `${movimientoDeCompra(datos, c) ? 'Mercancía' : 'Compra'} con tarjeta (aún no sale de tus cuentas)`, concepto: c.descripcion || `Compra con ${t ? t.nombre : 'tarjeta'}`, categoria: c.movInventarioId ? '' : categoria(c.categoriaId),
+      negocio: negocio(c.negocioId || 'neg-personal'), cuenta: t ? t.nombre : '', entro: 0, salio: 0, conTarjeta: c.valor, _neg: c.negocioId || 'neg-personal' });
   }
   return out.filter((r) => !negocioId || r._neg === negocioId).sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0))
     .map(({ _neg, ...r }) => r);

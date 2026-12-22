@@ -17,8 +17,10 @@ import { esTienda, palabrasCredito, mostrarNegocio, negocioAlGuardar } from '../
 import { validarDeuda } from '../core/deudas.js';
 import {
   estadoProducto, valorInventario, validarCompra, validarVenta, crearVentaCredito,
-  deudaProveedor, juntarLineas, validarCarrito, crearVentaCarrito, planBorrarVenta,
+  deudaProveedor, juntarLineas, validarCarrito, crearVentaCarrito, planBorrarVenta, compraDeTarjeta,
 } from '../core/inventario.js';
+import { validarCompraTarjeta } from '../core/tarjetas.js';
+import { estadoDe } from './tarjetas.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta, pausa } from './cuentas.js';
 import { abrirFormCliente } from './clientes.js';
 import { elegirCuenta } from '../ui/saldo.js';
@@ -108,6 +110,11 @@ function cargarFotos(raiz) {
 const negocioPorDefecto = (d, ids) => (ids.map((i) => d.negocios.find((n) => n.id === i)).find(Boolean) || d.negocios[0] || { id: 'neg-personal' }).id;
 const opcionesNegocios = (d) => d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
 const filaVivo = (rotulo, valor, clase = '') => html`<div class="ng-vivo__fila"><span class="texto-2">${rotulo}</span><b class="${clase}">${valor}</b></div>`;
+/** Aviso de borrado con «Deshacer». */
+const borradoConDeshacer = (texto, deshacer) => toast(texto, { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
+  try { await deshacer(); toast('Listo, se deshizo', { tipo: 'ok' }); }
+  catch (e) { console.error('Deshacer borrado:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
+} } });
 const dato = (rotulo, valor, clave) => html`<div class="ng-dato"><div class="ng-dato__rotulo">${rotulo}${clave ? ayuda(clave) : ''}</div><div class="ng-dato__valor">${valor}</div></div>`;
 
 // ---------- Pantalla: inventario ----------
@@ -169,7 +176,7 @@ function renderInventario(cont) {
         <div class="ng-stats">
           <div class="ng-stat"><div class="ng-stat__valor">${activos.length}</div><div class="ng-stat__rotulo">productos</div></div>
           <div class="ng-stat"><div class="ng-stat__valor">${unidades}</div><div class="ng-stat__rotulo">unidades</div></div>
-          <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(ganancia)}</div><div class="ng-stat__rotulo">Gané en ventas este mes</div></div>
+          <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(ganancia)}</div><div class="ng-stat__rotulo">Ventas menos costo y pérdidas, este mes</div></div>
         </div>
       </div>
       ${bajos.map(({ p, e }) => html`<a class="banner banner--alerta" href="#/producto?id=${p.id}"><span class="banner__texto">${e.unidades <= 0 ? `Se te acabó ${p.nombre}` : `Te quedan ${unidadesTexto(e.unidades)} de ${p.nombre}`}. Toca para reponer.</span></a>`)}
@@ -239,7 +246,7 @@ function renderProducto(cont, { id } = {}) {
           ${dato('Costo promedio', formatoPesos(Math.round(est.costoPromedio)), 'costo-promedio')}
           ${dato('Precio de venta', p.precio > 0 ? formatoPesos(p.precio) : 'Sin precio')}
           ${dato('Valor en inventario', formatoPesos(est.valorInventario), 'valor-inventario')}
-          ${dato('Ganancia total', formatoPesos(est.gananciaTotal), 'ganancia-venta')}
+          ${dato('Ganancia en ventas (sin pérdidas)', formatoPesos(est.gananciaTotal), 'ganancia-venta')}
           ${dato('Vendidas', est.vendidas)}
           ${!p.suelto && p.minimo > 0 ? dato('Avisar si quedan', unidadesTexto(p.minimo)) : ''}
         </div>
@@ -254,7 +261,7 @@ function renderProducto(cont, { id } = {}) {
         <div class="seccion-titulo">Historial</div>
         ${movs.length ? html`<div class="lista">${movs.map((m) => fila({
           titulo: m.tipo === 'compra' ? `Compra · ${unidadesTexto(m.unidades)}` : m.tipo === 'venta' ? `Venta · ${unidadesTexto(m.unidades)}${m.prestamoId ? ` · ${palabrasCredito(d).singular.toLowerCase()}` : ''}` : `Ajuste · ${m.unidades > 0 ? '+' : ''}${m.unidades}`,
-          subtitulo: [formatoFecha(m.fecha), m.clienteId ? clientes.get(m.clienteId) : '', m.deudaId && m.proveedor ? `Lo debes a ${m.proveedor}` : '', m.tipo === 'venta' && gananciaVenta.has(m.id) ? `ganancia ${formatoPesos(gananciaVenta.get(m.id))}` : '', m.nota].filter(Boolean).join(' · '),
+          subtitulo: [formatoFecha(m.fecha), m.clienteId ? clientes.get(m.clienteId) : '', m.deudaId && m.proveedor ? `Lo debes a ${m.proveedor}` : '', m.compraTarjetaId ? 'Con tarjeta' : '', m.tipo === 'venta' && gananciaVenta.has(m.id) ? `ganancia ${formatoPesos(gananciaVenta.get(m.id))}` : '', m.nota].filter(Boolean).join(' · '),
           derecha: m.tipo === 'ajuste' ? '' : cifra(m.valor, { tam: 's' }),
           avatar: m.tipo === 'compra' ? '📥' : m.tipo === 'venta' ? '🛒' : '🔧',
           attrs: { 'data-accion': 'mov', 'data-id': m.id },
@@ -274,14 +281,25 @@ function renderProducto(cont, { id } = {}) {
     editar: () => abrirFormProducto({ id }),
     ajuste: () => abrirAjuste(id),
     archivar: async () => {
-      await store.actualizar('productos', id, { archivado: !p.archivado });
-      toast(p.archivado ? 'Producto activo otra vez' : 'Producto archivado', { tipo: 'ok' });
+      const archivar = !p.archivado; // store.actualizar cambia el mismo objeto p
+      await store.actualizar('productos', id, { archivado: archivar });
+      toast(archivar ? 'Producto archivado' : 'Producto activo otra vez', { tipo: 'ok' });
     },
     borrar: async () => {
       if (movs.length) { toast('Tiene compras o ventas guardadas. Mejor archívalo para no perder el historial.', { tipo: 'info', duracion: 5000 }); return; }
       if (!(await confirmar({ titulo: 'Borrar producto', mensaje: `¿Borrar «${p.nombre}»?`, aceptar: 'Borrar', peligro: true }))) return;
-      for (const f of d.fotos.filter((x) => x.productoId === id)) await store.borrar('fotos', f.id);
+      const fotos = [];
+      for (const f of d.fotos.filter((x) => x.productoId === id)) fotos.push({ id: f.id, blob: await store.blobFoto(f.id) }); // borrar quita el archivo
+      for (const f of fotos) await store.borrar('fotos', f.id);
       await store.borrar('productos', id);
+      borradoConDeshacer('Producto borrado', async () => {
+        await store.actualizar('productos', id, { deleted: false });
+        for (const f of fotos) {
+          if (f.blob) await store.guardarBlobFoto(f.id, f.blob);
+          const r = await store.actualizar('fotos', f.id, { deleted: false });
+          if (r.driveBorrado) await store.actualizar('fotos', f.id, { driveId: null, driveBorrado: false }); // se vuelve a subir
+        }
+      });
       await pausa();
       ir('inventario');
     },
@@ -394,11 +412,14 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
   const pid = editado?.productoId || productoId;
   const productos = d.productos.filter((p) => !p.archivado || p.id === pid).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   if (!productos.length) { toast('Primero crea un producto.', { tipo: 'info' }); return abrirFormProducto(); }
-  const cuentas = opcionesCuentas(d);
-  const cuentaIni = editado ? (editado.cuentaId || '') : (cuentaPorDefecto(d, 'sale') || '');
+  const cuentas = opcionesCuentas(d, { incluir: editado?.cuentaId });
+  const modoIni = editado?.compraTarjetaId ? 'tarjeta' : editado?.deudaId ? 'deuda' : 'cuenta';
+  const cuentaIni = editado && modoIni === 'cuenta' ? (editado.cuentaId || '') : (cuentaPorDefecto(d, 'sale') || '');
+  const compraT = editado?.compraTarjetaId ? (d.comprasTarjeta.find((x) => x.id === editado.compraTarjetaId && !x.deleted) || null) : null;
+  const tarjetas = (d.tarjetas || []).filter((t) => !t.archivada || t.id === compraT?.tarjetaId);
   const prodIni = productos.find((p) => p.id === pid) || productos[0];
   const deudaEd = editado?.deudaId ? (d.deudas.find((x) => x.id === editado.deudaId && !x.deleted) || null) : null;
-  const fiadaEd = !!editado?.deudaId; // una compra fiada se queda fiada al editarla
+  const fiadaEd = !!editado?.deudaId;
   const fechaIni = editado?.fecha || hoy();
   let pagoManual = !!deudaEd; // si la persona ya eligió el día de pago, no se mueve solo
 
@@ -406,15 +427,20 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
     titulo: editado ? 'Editar compra' : 'Compra de mercancía',
     ancho: 'ancho',
     contenido: html`
-      <form class="pila" novalidate>
+      <form class="pila ng-carrito" novalidate>
         ${selector({ nombre: 'productoId', etiqueta: 'Producto', valor: prodIni.id, opciones: productos.map((p) => ({ valor: p.id, texto: p.nombre })), requerido: true })}
         <div class="rejilla-2">
           ${campoTexto({ nombre: 'unidades', etiqueta: 'Unidades', tipo: 'number', valor: editado?.unidades || '', requerido: true, attrs: { min: '1', step: '1', inputmode: 'numeric' } })}
-          ${campoDinero({ nombre: 'valor', etiqueta: fiadaEd ? 'Total que debes' : 'Total pagado', valor: editado?.valor || null, requerido: true })}
+          ${campoDinero({ nombre: 'valor', etiqueta: 'Total de la compra', valor: editado?.valor || null, requerido: true })}
         </div>
-        ${editado ? '' : segmentado({ nombre: 'pago', etiqueta: '¿Cómo la pagaste?', valor: 'cuenta', opciones: [{ valor: 'cuenta', texto: '💵 De una cuenta' }, { valor: 'deuda', texto: '📒 Lo quedo debiendo' }] })}
-        <div data-solo="cuenta"${fiadaEd ? ' hidden' : ''}>${selector({ nombre: 'cuentaId', etiqueta: 'Pagado desde', valor: cuentaIni, opciones: [...cuentas, { valor: '', texto: 'No descontar de ninguna cuenta' }] })}</div>
-        <div class="pila" data-solo="deuda"${fiadaEd ? '' : ' hidden'}>
+        ${segmentado({ nombre: 'pago', etiqueta: '¿Cómo la pagaste?', valor: modoIni, opciones: [{ valor: 'cuenta', texto: '💵 De una cuenta' }, { valor: 'deuda', texto: '📒 Lo quedo debiendo' }, ...(tarjetas.length ? [{ valor: 'tarjeta', texto: '💳 Con tarjeta' }] : [])] })}
+        <div data-solo="cuenta"${modoIni === 'cuenta' ? '' : ' hidden'}>${selector({ nombre: 'cuentaId', etiqueta: 'Pagado desde', valor: cuentaIni, opciones: [...cuentas, { valor: '', texto: 'No descontar de ninguna cuenta' }] })}</div>
+        ${tarjetas.length ? html`<div class="pila" data-solo="tarjeta"${modoIni === 'tarjeta' ? '' : ' hidden'}>
+          ${selector({ nombre: 'tarjetaId', etiqueta: 'Tarjeta', valor: compraT?.tarjetaId || tarjetas[0].id, opciones: tarjetas.map((t) => ({ valor: t.id, texto: t.ultimos4 ? `${t.nombre} ••${t.ultimos4}` : t.nombre })) })}
+          ${campoTexto({ nombre: 'cuotas', etiqueta: 'Cuotas (1 a 36)', tipo: 'number', valor: compraT?.cuotas || 1, attrs: { min: '1', max: '36', step: '1', inputmode: 'numeric' } })}
+          <p class="texto-3">Sube el inventario y la deuda de la tarjeta. No sale plata de tus cuentas.</p>
+        </div>` : ''}
+        <div class="pila" data-solo="deuda"${modoIni === 'deuda' ? '' : ' hidden'}>
           ${campoTexto({ nombre: 'proveedor', etiqueta: 'Proveedor', valor: editado?.proveedor || deudaEd?.acreedor || '', placeholder: '¿A quién le debes?' })}
           ${campoFecha({ nombre: 'fechaPago', etiqueta: '¿Cuándo le pagas?', valor: deudaEd?.fechaPrimeraCuota || sumarDias(fechaIni, 15) })}
           <p class="texto-3">Sube el inventario y queda una deuda sin intereses con tu proveedor. Te avisa en «Hoy» cuando toque pagar.</p>
@@ -429,9 +455,9 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
   }, (el, cerrar) => {
     const form = $('form', el);
     const F = (n) => form.elements.namedItem(n);
-    const modoPago = () => (fiadaEd ? 'deuda' : (leerFormulario(form).pago || 'cuenta'));
+    const modoPago = () => leerFormulario(form).pago || 'cuenta';
     const producto = () => store.obtener('productos', F('productoId').value);
-    const hipotesis = (p, u, valor, fecha) => estadoProducto(p, [...movsSin(store.datos().movInventario, id), { id: '__n', productoId: p.id, tipo: 'compra', unidades: u, valor, fecha, createdAt: '9' }]);
+    const hipotesis = (p, u, valor, fecha) => estadoProducto(p, [...movsSin(store.datos().movInventario, id), { id: '__n', productoId: p.id, tipo: 'compra', unidades: u, valor, fecha, createdAt: editado?.createdAt || '9' }]);
 
     const resumen = () => {
       const p = producto(); const u = entero(F('unidades').value); const valor = leerPesos(F('valor').value);
@@ -463,11 +489,13 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
       const p = store.obtener('productos', editado.productoId);
       if (p && estadoProducto(p, movsSin(store.datos().movInventario, id)).minUnidades < 0) { toast('Ya vendiste esas unidades: no se puede borrar la compra.', { tipo: 'error' }); return; }
       if (fiadaEd && pagosDeLaDeuda(editado.deudaId).length) { toast('Esta compra ya tiene pagos al proveedor. Borra primero los pagos en Deudas.', { tipo: 'error', duracion: 5000 }); return; }
-      const mensaje = fiadaEd ? `¿Borrar esta compra de ${formatoPesos(editado.valor)}? También se borra la deuda con ${editado.proveedor || 'el proveedor'}.` : `¿Borrar esta compra de ${formatoPesos(editado.valor)}? La plata vuelve a la cuenta.`;
+      const despues = fiadaEd ? `También se borra la deuda con ${editado.proveedor || 'el proveedor'}.`
+        : compraT ? 'También se quita de la tarjeta.' : editado.cuentaId ? 'La plata vuelve a la cuenta.' : 'Las unidades salen del inventario.';
+      const mensaje = `¿Borrar esta compra de ${formatoPesos(editado.valor)}? ${despues}`;
       if (await confirmar({ titulo: 'Borrar compra', mensaje, aceptar: 'Borrar', peligro: true })) {
-        await store.borrar('movInventario', id);
-        if (fiadaEd && deudaEd) await store.borrar('deudas', deudaEd.id);
-        toast('Compra borrada', { tipo: 'info' });
+        const todo = [['movInventario', id], ...(deudaEd ? [['deudas', deudaEd.id]] : []), ...(compraT ? [['comprasTarjeta', compraT.id]] : [])];
+        for (const [col, rid] of todo) await store.borrar(col, rid);
+        borradoConDeshacer('Compra borrada', async () => { for (const [col, rid] of todo) await store.actualizar(col, rid, { deleted: false }); });
         cerrar(null);
       }
     });
@@ -477,7 +505,8 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
       const unidades = entero(v.unidades);
       const valor = Number.isInteger(v.valor) ? v.valor : 0;
       const aDeuda = modoPago() === 'deuda';
-      const val = validarCompra({ producto: p, unidades, valor, cuentaId: aDeuda ? null : (v.cuentaId || null), fecha: v.fecha });
+      const aTarjeta = modoPago() === 'tarjeta';
+      const val = validarCompra({ producto: p, unidades, valor, cuentaId: aDeuda || aTarjeta ? null : (v.cuentaId || null), fecha: v.fecha });
       const errores = { ...val.errores };
       if (p && val.ok && hipotesis(p, unidades, valor, v.fecha).minUnidades < 0) errores.unidades = 'Con ese cambio te quedarían unidades negativas: ya vendiste más';
       const proveedor = String(v.proveedor || '').trim();
@@ -494,14 +523,46 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
           if (!vd.ok) { if (vd.errores.acreedor) errores.proveedor = vd.errores.acreedor; if (vd.errores.fechaPrimeraCuota) errores.fechaPago = vd.errores.fechaPrimeraCuota; if (vd.errores.totalPagar) errores.valor = vd.errores.totalPagar; }
         }
       }
+      if (fiadaEd && deudaEd && !aDeuda && pagosDeLaDeuda(deudaEd.id).length) { toast('Esta compra ya tiene pagos al proveedor. Borra primero los pagos en Deudas.', { tipo: 'error', duracion: 5000 }); return; }
+      let tarjeta = null;
+      let enTarjeta = null;
+      const movId = id || nuevoId();
+      if (aTarjeta && p) {
+        tarjeta = store.obtener('tarjetas', v.tarjetaId);
+        if (!tarjeta) errores.tarjetaId = 'Elige una tarjeta';
+        else {
+          enTarjeta = compraDeTarjeta({ movInventarioId: movId, tarjetaId: tarjeta.id, cuotas: v.cuotas === '' || v.cuotas == null ? 1 : Number(v.cuotas), valor, fecha: v.fecha, producto: p.nombre, unidades, negocioId: p.negocioId, nota: v.nota });
+          const vt = validarCompraTarjeta({ tarjeta, estado: estadoDe(store.datos(), tarjeta, hoy(), { sinCompra: compraT?.id }), compra: enTarjeta });
+          Object.assign(errores, vt.errores);
+        }
+      }
       mostrarErroresSeguro(form, errores);
       if (Object.keys(errores).length) return;
+      // Al cambiar la forma de pago, se quita el registro que ya no aplica.
+      const soltarAnterior = async () => {
+        if (deudaEd && !aDeuda) await store.borrar('deudas', deudaEd.id);
+        if (compraT && !aTarjeta) await store.borrar('comprasTarjeta', compraT.id);
+      };
+      const base = { productoId: p.id, tipo: 'compra', unidades, valor, fecha: v.fecha, cuentaId: null, clienteId: null, prestamoId: null, negocioId: p.negocioId, nota: v.nota || '' };
+      const sinEnlaces = editado ? { deudaId: null, proveedor: '', compraTarjetaId: null } : {};
+      if (aTarjeta) {
+        const g = compraT ? await store.actualizar('comprasTarjeta', compraT.id, enTarjeta) : await store.crear('comprasTarjeta', enTarjeta);
+        const campos = { ...base, ...sinEnlaces, compraTarjetaId: g.id };
+        if (editado) { await store.actualizar('movInventario', id, campos); await soltarAnterior(); toast('Cambios guardados', { tipo: 'ok' }); cerrar(id); return; }
+        try { await store.crear('movInventario', { ...campos, id: movId }); }
+        catch (e) { await store.borrar('comprasTarjeta', g.id); throw e; }
+        celebrar('¡Compra registrada!');
+        toast(`Quedó en tu tarjeta ${tarjeta.nombre}: ${formatoPesos(valor)}`, { tipo: 'ok', duracion: 5000 });
+        cerrar(movId);
+        return;
+      }
       if (aDeuda) {
-        const campos = { productoId: p.id, tipo: 'compra', unidades, valor, fecha: v.fecha, cuentaId: null, clienteId: null, prestamoId: null, negocioId: p.negocioId, nota: v.nota || '', deudaId: deuda.id, proveedor };
+        const campos = { ...base, ...sinEnlaces, deudaId: deuda.id, proveedor };
         if (editado) {
           if (deudaEd) { const { id: _i, compraId: _c, ...cambiosDeuda } = deuda; await store.actualizar('deudas', deuda.id, cambiosDeuda); }
           else await store.crear('deudas', deuda); // la deuda original ya no existía: se vuelve a crear
           await store.actualizar('movInventario', id, campos);
+          await soltarAnterior();
           toast('Cambios guardados', { tipo: 'ok' }); cerrar(id);
         } else {
           await store.crear('deudas', deuda);
@@ -520,8 +581,8 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
         if (!elegida) return;
         if (elegida !== v.cuentaId) { v.cuentaId = elegida; const sel = form.querySelector('[name="cuentaId"]'); if (sel) sel.value = elegida; }
       }
-      const campos = { productoId: p.id, tipo: 'compra', unidades, valor, fecha: v.fecha, cuentaId: v.cuentaId || null, clienteId: null, prestamoId: null, negocioId: p.negocioId, nota: v.nota || '' };
-      if (editado) { await store.actualizar('movInventario', id, campos); toast('Cambios guardados', { tipo: 'ok' }); cerrar(id); }
+      const campos = { ...base, ...sinEnlaces, cuentaId: v.cuentaId || null };
+      if (editado) { await store.actualizar('movInventario', id, campos); await soltarAnterior(); toast('Cambios guardados', { tipo: 'ok' }); cerrar(id); }
       else { const m = await store.crear('movInventario', campos); celebrar('¡Compra registrada!'); cerrar(m.id); }
     });
   });
@@ -782,7 +843,7 @@ async function abrirEditarVenta({ productoId = null, id = null } = {}) {
   const productos = d.productos.filter((p) => !p.archivado || p.id === pid).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   if (!productos.length) { toast('Primero crea un producto.', { tipo: 'info' }); return abrirFormProducto(); }
   const aj = store.ajustes();
-  const cuentas = opcionesCuentas(d);
+  const cuentas = opcionesCuentas(d, { incluir: editado?.cuentaId });
   const prodIni = productos.find((p) => p.id === pid) || productos.find((p) => estadoProducto(p, d.movInventario).unidades > 0) || productos[0];
   const textoProd = (p) => { const u = Math.max(0, estadoProducto(p, d.movInventario).unidades); return `${p.nombre} (${u})`; };
   const hoyF = hoy();
@@ -832,14 +893,12 @@ async function abrirEditarVenta({ productoId = null, id = null } = {}) {
 
     // Precio por unidad: el de la venta que se edita (si es el mismo producto) o el precio del producto.
     const precioUnidad = (p) => (editado && p && p.id === editado.productoId && editado.unidades > 0 ? editado.valor / editado.unidades : (p?.precio || 0));
-    // T16: el costo se guarda al vender. Editando: mismas unidades = mismo costo; otras unidades = costo proporcional; venta vieja sin costo = se calcula ahora.
     const costoDeVenta = (p, u) => {
-      if (editado && p.id === editado.productoId && Number.isInteger(editado.costo) && editado.unidades > 0) {
-        return u === editado.unidades ? editado.costo : Math.round((editado.costo / editado.unidades) * u);
-      }
+      // El costo guardado solo sirve de respaldo (venta vieja sin compras).
+      const respaldo = editado && p.id === editado.productoId && Number.isInteger(editado.costo) && editado.unidades > 0 ? Math.round((editado.costo / editado.unidades) * u) : undefined;
       // Costo a la fecha de la venta: se mete la venta como hipótesis en su fecha y se toma el costo que le asigna estadoProducto.
       const fecha = F('fecha').value || hoy();
-      const e = estadoProducto(p, [...movsSin(store.datos().movInventario, id), { id: '__h', productoId: p.id, tipo: 'venta', unidades: u, valor: 0, fecha, createdAt: '9' }]);
+      const e = estadoProducto(p, [...movsSin(store.datos().movInventario, id), { id: '__h', productoId: p.id, tipo: 'venta', unidades: u, valor: 0, costo: respaldo, fecha, createdAt: editado?.createdAt || '9' }]);
       return e.ventas.find((x) => x.movId === '__h')?.costo ?? 0;
     };
     const plan = () => ({ totalDevolver: din('totalDevolver') || 0, numCuotas: entero(F('numCuotas').value) || 0, frecuencia: leerFormulario(form).frecuencia || 'mensual', fechaPrimeraCuota: F('fechaPrimeraCuota').value || undefined });

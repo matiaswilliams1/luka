@@ -18,8 +18,18 @@ export function unirRegistros(a, b) {
   return estable(a) >= estable(b) ? a : b;
 }
 
+const NO_SON_DATOS = new Set(['categorias', 'negocios', 'fotos', 'actividad', 'logros', 'historial']); // los crea la app o la guía
+export const tieneDatos = (doc) => COLECCIONES.some((c) => !NO_SON_DATOS.has(c) && doc.colecciones?.[c]?.length);
+
 // Gana el bloque más reciente, pero las claves que solo trae el otro (módulos, guía, calendario) se conservan.
-function unirAjustes(a, b) {
+// Si un lado no tiene datos propios (celular nuevo, «Saltar» la guía), mandan los ajustes del que sí tiene.
+function unirAjustes(a, b, datosA, datosB) {
+  if (datosA !== datosB && a && b) {
+    const [vacio, lleno] = datosA ? [b, a] : [a, b];
+    const u = { ...vacio, ...lleno, updatedAt: [a.updatedAt || '', b.updatedAt || ''].sort().pop() };
+    if (!lleno.modulos) delete u.modulos; // copia vieja: las secciones se deducen de sus datos
+    return u;
+  }
   const g = unirRegistros(a, b);
   const p = g === a ? b : a;
   return { ...(p || {}), ...(g || {}) };
@@ -41,7 +51,7 @@ export function unirDocumentos(local, remoto) {
     app: 'luka',
     version: Math.max(local.version || 1, remoto.version || 1, VERSION_ESQUEMA),
     actualizado: [local.actualizado, remoto.actualizado, FECHA_FABRICA].filter(Boolean).sort().pop(),
-    ajustes: unirAjustes(local.ajustes, remoto.ajustes),
+    ajustes: unirAjustes(local.ajustes, remoto.ajustes, tieneDatos(local), tieneDatos(remoto)),
     colecciones,
   };
 }

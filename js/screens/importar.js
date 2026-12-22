@@ -4,7 +4,7 @@ import { html, $, montar, toast, celebrar, boton, campoArea, crudo } from '../ui
 import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos, formatoMiles, leerPesos } from '../core/dinero.js';
 import { hoy, esFechaValida } from '../core/fechas.js';
-import { analizarNota, prestamoDesdeFila, cuentaDesdeFila, normalizarNombre } from '../core/nota.js';
+import { analizarNota, prestamoDesdeFila, cuentaDesdeFila, normalizarNombre, moraImportar } from '../core/nota.js';
 import { pintar, TIPOS_CUENTA } from './cuentas.js';
 import * as anotar from '../core/anotar.js';
 
@@ -60,6 +60,8 @@ function leerFila(tr) {
 
 function paso2(cont, res, texto) {
   const d = store.datos();
+  const mora = moraImportar(store.ajustes());
+  const CADA = { unica: 'una sola vez', semanal: 'cada semana', mensual: 'cada mes' };
   const existentes = new Set(d.cuentas.map((c) => normalizarNombre(c.nombre)));
   const ver = res.verificacion;
   // Si todas las filas de la nota traen la misma frecuencia, el selector «para todos» arranca con esa.
@@ -84,6 +86,7 @@ function paso2(cont, res, texto) {
         <label class="campo"><span class="campo__etiqueta">¿Cuánto ganas?</span><select class="campo__control" data-todos="modoGana" aria-label="Cómo se cuenta lo que ganas">
           <option value="fila" selected>Lo escribo en cada fila</option><option value="pct">Un % de ganancia para todos</option></select></label>
         <label class="campo im-pct" data-pct hidden><span class="campo__etiqueta">% de ganancia</span><input class="campo__control" data-todos="pct" inputmode="decimal" placeholder="Ej: 20" aria-label="Porcentaje de ganancia para todos"></label>
+        <label class="campo"><span class="campo__etiqueta">Recargo si se atrasan (%)</span><input class="campo__control" data-todos="mora" inputmode="decimal" value="${String(mora.porcentaje).replace('.', ',')}" aria-label="Recargo si se atrasan, en porcentaje, para todos"><span class="texto-3">0 = sin recargo. ${CADA[mora.periodicidad] || 'cada mes'}, sobre ${mora.base === 'total' ? 'el total' : 'el saldo'}.</span></label>
         <label class="campo"><span class="campo__etiqueta">¿A qué cuenta entran los cobros?</span><select class="campo__control" data-todos="cuenta" aria-label="Cuenta donde entran los cobros">${vivas.length ? vivas.map((c) => html`<option value="${c.id}" ${c.id === cuentaIni ? crudo('selected') : ''}>${c.nombre}</option>`) : html`<option value="">Efectivo</option>`}</select></label>
       </div>
 
@@ -178,7 +181,10 @@ async function guardar(raiz, res, btn) {
   if (btn.disabled) return;
   const fd = raiz.querySelector('[data-todos="fecha"]')?.value;
   const pct = raiz.querySelector('[data-todos="modoGana"]')?.value === 'pct' ? num(raiz.querySelector('[data-todos="pct"]')?.value) : null;
+  const recargo = num(raiz.querySelector('[data-todos="mora"]')?.value) ?? 0;
+  if (recargo < 0 || recargo > 100) { toast('El recargo va de 0 a 100.', { tipo: 'error' }); return; }
   const extra = {
+    mora: { ...moraImportar(store.ajustes()), porcentaje: recargo },
     fechaDefecto: esFechaValida(fd) ? fd : undefined, frecuenciaDefecto: raiz.querySelector('[data-todos="frecuencia"]')?.value || undefined,
     porcentajeGanancia: pct > 0 ? pct : undefined, cuentaId: raiz.querySelector('[data-todos="cuenta"]')?.value || undefined,
   };

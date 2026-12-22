@@ -82,3 +82,13 @@ div.in-ruta__nombre { cursor: default; }
 .in-ruta__monto { font-weight: 800; white-space: nowrap; }
 .in-ruta__wa { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: #E7F7EE; text-decoration: none; font-size: 1.2rem; flex-shrink: 0; }
 .in-ruta .btn { min-height: 44px; min-width: 44px; padding: 2px var(--e-3); font-size: var(--t-s); white-space: nowrap; }
+/* X35: en el celular el nombre va completo en su propia línea; debajo, el monto, WhatsApp y «✓ Pagó». */
+@media (max-width: 420px) {
+  .in-ruta { flex-wrap: wrap; padding-block: var(--e-2); }
+  .in-ruta__nombre { flex: 1 0 100%; }
+  .in-casilla + .in-ruta__nombre { flex-basis: calc(100% - 60px); } /* deja sitio a la casilla de «Marcar varios» */
+  .in-ruta__titulo { overflow-wrap: break-word; max-width: 100%; }
+  .in-ruta__linea { white-space: normal; }
+  .in-ruta__monto { flex: 1; padding-left: var(--e-1); }
+  .cobro__marca .btn { min-height: 44px; }
+}

@@ -23,10 +23,10 @@ export function validarFiado({ clienteId, valor, fecha }) {
   return { ok: Object.keys(e).length === 0, errores: e };
 }
 
-/** Fiados vivos con saldo, del más viejo al más nuevo. clienteId null = de todos los clientes. */
+/** Cuentas vivas de mercancía (fiados y ventas a cuotas; no préstamos de plata) con saldo, de la más vieja a la más nueva. clienteId null = todos. */
 export function fiadosAbiertos(datos, clienteId, hoy) {
   return (datos.prestamos || [])
-    .filter((p) => p && !p.deleted && p.estado === 'activo' && p.fiado === true && (!clienteId || p.clienteId === clienteId))
+    .filter((p) => p && !p.deleted && (p.estado || 'activo') === 'activo' && (p.fiado === true || p.origen === 'venta') && (!clienteId || p.clienteId === clienteId))
     .sort((a, b) => String(a.fechaInicio).localeCompare(String(b.fechaInicio)) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')))
     .map((prestamo) => ({ prestamo, saldo: estadoPrestamo(prestamo, datos.pagos || [], hoy).saldo }))
     .filter((x) => x.saldo > 0);

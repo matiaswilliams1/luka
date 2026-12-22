@@ -205,8 +205,15 @@ export function analizarNota(texto, { hoy }) {
   return res;
 }
 
+// El recargo solo se pone si la persona lo configuró en Ajustes (el 5 % de fábrica no cuenta).
+export function moraImportar(ajustes = {}) {
+  const m = ajustes.moraDefecto;
+  const propia = m && (ajustes.moraElegida || m.porcentaje !== 5 || m.base !== 'saldo' || m.periodicidad !== 'mensual');
+  return propia ? { ...m } : { porcentaje: 0, base: 'saldo', periodicidad: 'mensual' };
+}
+
 export function prestamoDesdeFila(fila, { hoy, clienteId, ajustes = {}, ...resto }, extra = {}) {
-  const { fechaDefecto, frecuenciaDefecto, porcentajeGanancia, cuentaId } = { ...resto, ...extra }; // C17: valores para todas las filas que no los traen
+  const { fechaDefecto, frecuenciaDefecto, porcentajeGanancia, cuentaId, mora: moraFila } = { ...resto, ...extra }; // C17: valores para todas las filas que no los traen
   const frecuencia = fila.frecuencia || frecuenciaDefecto || 'mensual';
   const valorCuota = fila.cuota || fila.saldo;
   let primera = fila.fechaProxima;
@@ -225,7 +232,7 @@ export function prestamoDesdeFila(fila, { hoy, clienteId, ajustes = {}, ...resto
   let entregado = 0;
   if (Number.isInteger(fila.entregado) && fila.entregado > 0 && fila.entregado <= fila.saldo) entregado = fila.entregado;
   else if (porcentajeGanancia > 0 && fila.saldo > 0) entregado = Math.round(fila.saldo / (1 + porcentajeGanancia / 100));
-  const mora = ajustes.moraDefecto || { porcentaje: 5, base: 'saldo', periodicidad: 'mensual' };
+  const mora = moraFila || moraImportar(ajustes);
   return {
     clienteId, entregado, arrastre: 0,
     totalDevolver: fila.saldo, numCuotas: fila.saldo > 0 ? Math.ceil(fila.saldo / valorCuota) : 0, valorCuota,

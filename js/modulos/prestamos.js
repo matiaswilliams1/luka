@@ -39,6 +39,11 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
     vencido: (cuota.fecha < hoy || est.cuotasVencidas > 0) && !marcaHoy, diasAtraso: est.diasAtraso, ruta: `prestamo?id=${p.id}`, enCalendario: p.frecuencia !== 'diaria',
     acciones: [], marca: null, extra: { prestamoId: p.id, esVenta: p.origen === 'venta', debia: sugerido, pagadoHoy, nombre, barrio: cli?.direccion || '', mora: recargo, diasAtraso: est.diasAtraso || 0, ultimoNoPago },
   };
+  if (p.estado && p.estado !== 'activo') { // renovado o perdido: solo se ve lo cobrado hoy, sin botones
+    Object.assign(item, { vencido: false, enCalendario: false, detalle: '', monto: pagadoHoy, marca: { texto: `Pagó ✓ ${$(pagadoHoy)} · ${p.estado === 'renovado' ? 'préstamo renovado' : 'ya no paga'}`, tono: 'ok' } });
+    item.extra.debia = pagadoHoy;
+    return item;
+  }
   if (recargo > 0) item.recargo = recargo;
   const nomCta = (datos.cuentas || []).find((c) => c.id === cuentaParaCobro(datos, p))?.nombre;
   if (nomCta) item.cuentaTexto = `Se cobra en ${nomCta}`; // V37: la cuenta no se mezcla con el detalle

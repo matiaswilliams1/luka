@@ -120,7 +120,7 @@ export async function abrirFormComision({ id = null } = {}) {
           ${campoFecha({ nombre: 'fechaVence', etiqueta: 'Cuándo esperas cobrar (opcional)', valor: c ? (c.fechaVence || '') : sumarDias(hoyF, 15) })}
         </div>
         <div class="ng-plan" data-solo-estado="cobrada" hidden>
-          ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: c?.cuentaId || cuentaPorDefecto(d) || '', opciones: opcionesCuentas(d) })}
+          ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: c?.cuentaId || cuentaPorDefecto(d) || '', opciones: opcionesCuentas(d, { incluir: c?.cuentaId }) })}
           ${campoFecha({ nombre: 'fechaCobro', etiqueta: 'Fecha en que te pagaron', valor: c?.fechaCobro || hoyF })}
         </div>
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: c?.nota || '' })}
@@ -149,7 +149,7 @@ export async function abrirFormComision({ id = null } = {}) {
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
       if (await confirmar({ titulo: 'Borrar comisión', mensaje: `¿Borrar esta comisión de ${formatoPesos(c.valor)}?${c.estado === 'cobrada' ? ' La plata sale de la cuenta donde entró.' : ''}`, aceptar: 'Borrar', peligro: true })) {
         await store.borrar('comisiones', id);
-        toast('Comisión borrada', { tipo: 'info' });
+        toast('Comisión borrada', { tipo: 'info', accion: { texto: 'Deshacer', alTocar: () => store.fijar('comisiones', id, {}) } });
         cerrar(null);
       }
     });

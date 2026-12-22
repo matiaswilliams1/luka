@@ -13,21 +13,37 @@ const esInicial = (m) => m.tipo === 'compra' && !m.cuentaId && m.nota === 'Inven
 /** Unidades, costo promedio y ganancia de un producto a partir de sus movimientos. */
 export function estadoProducto(producto, movs) {
   const lista = vivos(movs).filter((m) => m.productoId === producto.id).sort((a, b) => (esInicial(b) - esInicial(a)) || porFecha(a, b));
-  let u = 0, cp = 0, vendidas = 0, gananciaTotal = 0, minUnidades = 0;
+  // v = pesos que vale lo que queda. Así siempre cuadra: comprado + sobrantes = vendido a costo + perdido + queda.
+  let u = 0, v = 0, cp = 0, vendidas = 0, gananciaTotal = 0, minUnidades = 0, sobrantes = 0;
   const ventas = [], perdidas = [];
+  // Saca n unidades y devuelve su costo; sin existencias suficientes usa el respaldo (ventas viejas sin compras).
+  const sacar = (n, respaldo) => {
+    const hay = u > 0 && n <= u;
+    const costo = hay ? (n === u ? v : Math.round((v * n) / u)) : (Number.isInteger(respaldo) && respaldo >= 0 ? respaldo : Math.round(n * cp));
+    u -= n;
+    v = hay ? v - costo : Math.round(u * cp);
+    if (u > 0) cp = v / u;
+    return costo;
+  };
   for (const m of lista) {
     if (m.tipo === 'compra') {
-      cp = u <= 0 ? m.valor / m.unidades : (u * cp + m.valor) / (u + m.unidades);
+      const habia = u > 0;
       u += m.unidades;
+      if (habia) { v += m.valor; cp = v / u; } else { cp = m.valor / m.unidades; v = Math.round(u * cp); }
     } else if (m.tipo === 'venta') {
-      // T16: si la venta guardó su costo, ese manda; las ventas viejas (sin costo) siguen usando el promedio vigente.
-      const costo = Number.isInteger(m.costo) && m.costo >= 0 ? m.costo : Math.round(m.unidades * cp);
+      // X56: el costo sale del historial en orden; el guardado en la venta es solo respaldo.
+      const costo = sacar(m.unidades, m.costo);
       const ganancia = m.valor - costo;
       ventas.push({ movId: m.id, fecha: m.fecha, unidades: m.unidades, valor: m.valor, costo, ganancia });
-      vendidas += m.unidades; gananciaTotal += ganancia; u -= m.unidades;
+      vendidas += m.unidades; gananciaTotal += ganancia;
     } else if (m.tipo === 'ajuste') {
-      if (m.unidades < 0) perdidas.push({ movId: m.id, fecha: m.fecha, unidades: -m.unidades, costo: Math.round(-m.unidades * cp) });
-      u += m.unidades;
+      if (m.unidades < 0) perdidas.push({ movId: m.id, fecha: m.fecha, unidades: -m.unidades, costo: sacar(-m.unidades) });
+      else {
+        const extra = Math.round(m.unidades * cp);
+        const habia = u > 0;
+        u += m.unidades; sobrantes += extra;
+        v = habia ? v + extra : Math.round(u * cp);
+      }
     }
     minUnidades = Math.min(minUnidades, u);
   }
@@ -35,7 +51,8 @@ export function estadoProducto(producto, movs) {
   return {
     unidades: u,
     costoPromedio: cp,
-    valorInventario: Math.max(0, Math.round(u * cp)),
+    valorInventario: u > 0 ? Math.max(0, v) : 0,
+    sobrantes,
     vendidas,
     gananciaTotal,
     bajo: minimo > 0 && u <= minimo,
@@ -114,6 +131,14 @@ export function deudaProveedor({ id, compraId, proveedor, valor, fecha, fechaPag
       negocioId: negocioId || 'neg-personal', estado: 'activa', compraId,
       notas: nombre ? `Mercancía: ${nombre}${unidades ? ` (${unidades} u.)` : ''}` : '',
     }),
+  };
+}
+
+/** X17: el registro de la tarjeta de una compra de mercancía. Es deuda de la tarjeta, no gasto. */
+export function compraDeTarjeta({ movInventarioId, tarjetaId, cuotas, valor, fecha, producto, unidades, negocioId, nota }) {
+  return {
+    movInventarioId, tarjetaId, cuotas, valor, fecha, nota: nota || '',
+    descripcion: `Mercancía: ${producto} (${unidades} u.)`, categoriaId: 'cat-otros-gasto', negocioId: negocioId || 'neg-personal',
   };
 }
 

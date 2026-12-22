@@ -38,7 +38,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
   const arrastre = viejo ? estadoPrestamo(viejo, d.pagos, hoyF).saldo : (existente?.arrastre || 0);
   const cliId = viejo ? viejo.clienteId : (existente?.clienteId || clienteId || '');
   const cliViejo = viejo ? store.obtener('clientes', viejo.clienteId) : null;
-  const cuentas = opcionesCuentas(d);
+  const cuentas = opcionesCuentas(d, { incluir: existente?.cuentaId });
   const cuentaIni = existente?.cuentaId
     || (d.cuentas.find((c) => !c.archivada && c.tipo === 'efectivo') || d.cuentas.find((c) => !c.archivada))?.id || '';
   // Plan 8: quien presta como pensionado ve solo 3 campos; lo demás va en «Más opciones».
@@ -138,6 +138,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
           </div>
         </details>
         `}
+        ${existente?.fiado && perfilMod.mostrarNegocio(d, existente) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: existente.negocioId || 'neg-personal', opciones: d.negocios.map((n) => ({ valor: n.id, texto: n.nombre })) }) : ''}
         ${boton(viejo ? 'Prestarle de nuevo' : existente ? 'Guardar cambios' : 'Crear préstamo', { tipo: 'submit', bloque: true })}
       </form>`,
   }, (el, cerrar) => {
@@ -250,8 +251,10 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
       }
       if (origen === 'frecuencia') frecTocada = true;
       // Sin intereses lo normal es pagar una vez al mes: «Mensual» mientras no hayan elegido otra.
-      if (!existente && !viejo && !frecTocada && total > 0 && base > 0 && total <= base) {
-        const m = form.querySelector('input[name="frecuencia"][value="mensual"]');
+      // X54: si el total sube (ya hay intereses), vuelve a la de siempre.
+      if (!existente && !viejo && !frecTocada) {
+        const quiere = total > 0 && base > 0 && total <= base ? 'mensual' : v.frecuencia;
+        const m = form.querySelector(`input[name="frecuencia"][value="${quiere}"]`);
         if (m && !m.checked) { m.checked = true; m.dispatchEvent(new Event('change', { bubbles: true })); frecTocada = false; }
       }
       if (origen === 'moraPorcentaje' || origen === 'cobrarRecargo') moraTocada = true;
@@ -325,6 +328,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
       } else {
         candidato = normalizarPrestamo(c, aj);
       }
+      if (F('negocioId')) candidato.negocioId = F('negocioId').value;
       const val = validarPrestamo(candidato);
       const errores = { ...val.errores };
       if (viejo && arrastre > 0 && !c.entregado) delete errores.entregado; // renovar sin plata nueva es válido

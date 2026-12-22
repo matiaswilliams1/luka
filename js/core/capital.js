@@ -7,21 +7,21 @@ const vivos = (l) => (l || []).filter((x) => !x.deleted);
 const por = (lista, id) => vivos(lista).find((x) => x.id === id);
 
 // Todo lo que mueve una cuenta (sin el saldo inicial). Cada entrada: { cuentaId, fecha, valor con signo, titulo, detalle, ref, c, transferencia }.
-function entradas(datos) {
+export function entradas(datos) {
   const cuentas = vivos(datos.cuentas), clientes = vivos(datos.clientes), cats = vivos(datos.categorias);
   const nombreCuenta = (id) => (cuentas.find((c) => c.id === id) || {}).nombre || 'otra cuenta';
   const nombreCliente = (id) => (clientes.find((c) => c.id === id) || {}).nombre || 'cliente';
   const nombreProducto = (id) => (por(datos.productos, id) || {}).nombre || 'producto';
   const out = [];
-  const poner = (cuentaId, fecha, valor, titulo, detalle, col, id, c, transferencia = false, negocioId = 'neg-personal') => {
-    if (cuentaId) out.push({ cuentaId, fecha, valor, titulo, detalle: detalle || '', ref: { col, id }, c: c || '', transferencia, negocioId: negocioId || 'neg-personal' });
+  const poner = (cuentaId, fecha, valor, titulo, detalle, col, id, c, transferencia = false, negocioId = 'neg-personal', yaEnSaldo = false) => {
+    if (cuentaId) out.push({ cuentaId, fecha, valor, titulo, detalle: [detalle, yaEnSaldo ? 'ya estaba en tu saldo' : ''].filter(Boolean).join(' · '), ref: { col, id }, c: c || '', transferencia, negocioId: negocioId || 'neg-personal', yaEnSaldo });
   };
 
   for (const m of vivos(datos.movimientos)) {
     const cat = cats.find((c) => c.id === m.categoriaId);
     const etiqueta = cat ? ` · ${cat.emoji} ${cat.nombre}` : '';
-    if (m.tipo === 'gasto') poner(m.cuentaId, m.fecha, -m.valor, `Gasto${etiqueta}`, m.nota, 'movimientos', m.id, m.createdAt, false, m.negocioId);
-    else if (m.tipo === 'ingreso') poner(m.cuentaId, m.fecha, m.valor, `Ingreso${etiqueta}`, m.nota, 'movimientos', m.id, m.createdAt, false, m.negocioId);
+    if (m.tipo === 'gasto') poner(m.cuentaId, m.fecha, -m.valor, `Gasto${etiqueta}`, m.nota, 'movimientos', m.id, m.createdAt, false, m.negocioId, !!m.yaEnSaldo);
+    else if (m.tipo === 'ingreso') poner(m.cuentaId, m.fecha, m.valor, `Ingreso${etiqueta}`, m.nota, 'movimientos', m.id, m.createdAt, false, m.negocioId, !!m.yaEnSaldo);
     else if (m.tipo === 'transferencia') {
       poner(m.cuentaId, m.fecha, -m.valor, `Transferencia a ${nombreCuenta(m.cuentaDestinoId)}`, m.nota, 'movimientos', m.id, m.createdAt, true, m.negocioId);
       poner(m.cuentaDestinoId, m.fecha, m.valor, `Transferencia de ${nombreCuenta(m.cuentaId)}`, m.nota, 'movimientos', m.id, m.createdAt, true, m.negocioId);
@@ -65,9 +65,21 @@ function entradas(datos) {
   return out;
 }
 
+// X37: lo anotado con fecha vieja que ya venía contado en el saldo escrito (yaEnSaldo) se le descuenta a ese saldo,
+// para que el movimiento salga en listas y reportes sin cambiar el saldo de hoy.
+export function saldoInicialReal(datos, cuenta) {
+  let s = cuenta?.saldoInicial || 0;
+  for (const m of vivos(datos.movimientos)) {
+    if (!m.yaEnSaldo || m.cuentaId !== cuenta?.id) continue;
+    if (m.tipo === 'ingreso') s -= m.valor;
+    else if (m.tipo === 'gasto') s += m.valor;
+  }
+  return s;
+}
+
 export function saldoCuenta(datos, cuentaId) {
   const cuenta = por(datos.cuentas, cuentaId);
-  let s = cuenta ? cuenta.saldoInicial || 0 : 0;
+  let s = cuenta ? saldoInicialReal(datos, cuenta) : 0;
   for (const e of entradas(datos)) if (e.cuentaId === cuentaId) s += e.valor;
   return s;
 }
@@ -76,7 +88,7 @@ export function saldosCuentas(datos) {
   const todas = entradas(datos);
   return vivos(datos.cuentas).map((cuenta) => ({
     cuenta,
-    saldo: (cuenta.saldoInicial || 0) + todas.reduce((s, e) => (e.cuentaId === cuenta.id ? s + e.valor : s), 0),
+    saldo: saldoInicialReal(datos, cuenta) + todas.reduce((s, e) => (e.cuentaId === cuenta.id ? s + e.valor : s), 0),
   }));
 }
 
@@ -85,8 +97,11 @@ export function movimientosDeCuenta(datos, cuentaId) {
   out.sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : String(b.c).localeCompare(String(a.c))));
   const res = out.map(({ fecha, valor, titulo, detalle, ref }) => ({ fecha, valor, titulo, detalle, ref }));
   const cuenta = por(datos.cuentas, cuentaId);
-  if (cuenta && cuenta.saldoInicial) {
-    res.push({ fecha: cuenta.createdAt ? hoyBogota(new Date(cuenta.createdAt)) : '', valor: cuenta.saldoInicial, titulo: 'Saldo inicial', detalle: '', ref: { col: 'cuentas', id: cuenta.id } });
+  const inicial = cuenta?.saldoInicial || 0; // el que la persona escribió
+  if (inicial) {
+    const creada = cuenta.createdAt ? hoyBogota(new Date(cuenta.createdAt)) : '';
+    res.push({ fecha: out.reduce((f, e) => (!e.yaEnSaldo && (!f || e.fecha < f) ? e.fecha : f), creada), valor: inicial, // la misma fecha que en Movimientos
+      titulo: 'Saldo inicial', detalle: '', ref: { col: 'cuentas', id: cuenta.id } });
   }
   return res;
 }
@@ -99,6 +114,20 @@ export function flujosCaja(datos, desde, hasta) {
     .map(({ fecha, valor, cuentaId, titulo, detalle, ref, negocioId }) => ({ fecha, valor, cuentaId, titulo, detalle, ref, negocioId }));
 }
 
+const TODO = ['0000-01-01', '9999-12-31'];
+/** X51: plata prestada (o vendida a crédito) que no ha vuelto. Los intereses que faltan no cuentan; los ya cobrados tampoco la bajan,
+ * porque ya se sumaron como ganancia. Si viene de una renovación, sigue la cadena hasta lo que de verdad se entregó. */
+export function capitalSinVolver(p, datos, hoy) {
+  if (p.porCompletar && !(p.entregado > 0)) return 0; // no se sabe cuánto se entregó
+  const pagos = vivos(datos.pagos).filter((g) => g.prestamoId === p.id);
+  const cobrado = pagos.filter((g) => g.tipo === 'pago').reduce((s, g) => s + g.valor, 0);
+  const intereses = interesesCobrados({ prestamos: [p], pagos }, ...TODO).reduce((s, t) => s + t.valor, 0);
+  const viejo = p.renovadoDe ? vivos(datos.prestamos).find((x) => x.id === p.renovadoDe) : null;
+  const deAntes = viejo && !viejo.porCompletar ? capitalSinVolver(viejo, datos, hoy) : p.arrastre || 0;
+  const est = estadoPrestamo(p, pagos, hoy);
+  return Math.max(0, Math.min((p.entregado || 0) + deAntes - cobrado + intereses, est.saldo + est.descontado));
+}
+
 export function carteraPorCobrar(datos, hoy) {
   let total = 0, mora = 0, intereses = 0;
   const prestamos = [];
@@ -107,8 +136,8 @@ export function carteraPorCobrar(datos, hoy) {
     const est = estadoPrestamo(p, datos.pagos, hoy);
     if (est.saldo > 0) {
       total += est.saldo; mora += est.moraPendiente; prestamos.push({ id: p.id, saldo: est.saldo });
-      // Parte del saldo que es ganancia aún no cobrada (proporcional, como interesesCobrados).
-      if (p.entregado > 0 && p.totalDevolver > p.entregado) intereses += est.saldoSinMora * (p.totalDevolver - p.entregado) / p.totalDevolver; // se redondea al final: por préstamo daba $260.001
+      // Parte del saldo que es ganancia aún no cobrada: lo que no es capital. Lo traído de un préstamo renovado no es interés.
+      if ((p.entregado || 0) + (p.arrastre || 0) > 0) intereses += Math.max(0, est.saldoSinMora - capitalSinVolver(p, datos, hoy));
     }
   }
   return { total, mora, intereses: Math.round(intereses), prestamos };

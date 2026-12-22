@@ -1,6 +1,6 @@
 // Luka$ — cifras del Inicio por perfil (puro, sin DOM).
-import { estadoDeuda } from './deudas.js';
-import { sumarDias, diasEntre } from './fechas.js';
+import { estadoDeuda, faltaDelPlanMes } from './deudas.js';
+import { sumarDias, sumarMeses, diasEntre, formatoCorto } from './fechas.js';
 import { capitalTotal, flujosCaja } from './capital.js';
 import { estadoProducto } from './inventario.js';
 import { siguienteFecha } from './recurrentes.js';
@@ -49,12 +49,13 @@ export function resumenCobros(items) {
   return { total, clientes, llevas, faltan, cobrado, faltanMonto, alDia: total - faltanMonto, pendientes };
 }
 
-// V8: el próximo ingreso fijo (sueldo, pensión, servicio mensual) pone el horizonte de «Puedes gastar»; sin ingreso, 30 días; tope 62 (W7: una pensión a 38 días sí cuenta).
+// V8: el próximo ingreso fijo (sueldo, pensión) pone el horizonte de «Puedes gastar»; sin ingreso, 30 días; tope 62 (W7: una pensión a 38 días sí cuenta).
+// X12: lo que paga un cliente cada mes no cuenta, porque puede atrasarse.
 export function horizonteLibre(datos, hoy) {
   const tope = sumarDias(hoy, 62);
   let mejor = null;
   for (const r of vivos(datos?.recurrentes)) {
-    if ((r.tipo !== 'ingreso' && r.tipo !== 'servicio') || r.activo === false || !r.proximaFecha) continue;
+    if (r.tipo !== 'ingreso' || r.activo === false || !r.proximaFecha) continue;
     let fecha = r.proximaFecha;
     if (fecha <= hoy) { try { fecha = siguienteFecha(r, hoy); } catch { continue; } }
     if (fecha > hoy && (!mejor || fecha < mejor.fecha)) mejor = { nombre: r.nombre || 'tu ingreso', fecha };
@@ -69,10 +70,51 @@ export function libreHasta({ enCuentas, items, tarjetas, apartado = 0, hasta }) 
   const base = libreSemana(enCuentas, lista.filter((it) => !it.fecha || it.fecha <= hasta), apartado);
   const ya = new Set(lista.map((it) => it.extra?.tarjetaId).filter(Boolean));
   const tarj = (tarjetas || []).filter((t) => t.fecha <= hasta && !t.cubierto && !ya.has(t.tarjetaId))
-    .map((t) => ({ tarjetaId: t.tarjetaId, nombre: t.nombre, fecha: t.fecha, monto: t.minimo || 0 }));
+    .map((t) => ({ tarjetaId: t.tarjetaId, nombre: t.nombre, fecha: t.fecha, monto: (t.pagaTotal ? t.total : t.minimo) || 0 }));
   const sumaTarj = tarj.reduce((s, t) => s + t.monto, 0);
   const descontado = base.restados.reduce((s, r) => s + r.monto, 0) + sumaTarj;
   return { libre: base.libre - sumaTarj, restados: base.restados, tarjetas: tarj, descontado };
+}
+
+// X5: las cuotas diarias que vienen de una deuda van en una sola fila por cada `dias` días («7 cuotas de $20.000 a Don Fabio»).
+export function agruparDiarias(items, datos, hoy, dias = 7) {
+  const diarias = new Map(vivos(datos?.deudas).filter((d) => d.frecuencia === 'diaria').map((d) => [d.id, d]));
+  const grupos = new Map(), out = [];
+  for (const it of items || []) {
+    const id = it.extra?.deudaId;
+    if (it.tipo !== 'pago' || it.marca || !(it.fecha > hoy) || !diarias.has(id)) { out.push(it); continue; }
+    const k = `${id}:${Math.floor((diasEntre(hoy, it.fecha) - 1) / dias)}`;
+    if (!grupos.has(k)) { grupos.set(k, []); out.push(grupos.get(k)); }
+    grupos.get(k).push(it);
+  }
+  return out.map((g) => {
+    if (!Array.isArray(g)) return g;
+    if (g.length === 1) return g[0];
+    const [a] = g, fin = g[g.length - 1].fecha;
+    const iguales = g.every((x) => x.monto === a.monto);
+    return { ...a, clave: `${a.clave}:diarias`, titulo: `${g.length} cuotas${iguales ? ` de ${formatoPesos(a.monto)}` : ''} a ${diarias.get(a.extra.deudaId).acreedor}`,
+      detalle: `una cada día, hasta el ${formatoCorto(fin)}`, monto: g.reduce((s, x) => s + x.monto, 0), acciones: [], extra: { ...a.extra, fechaFin: fin } };
+  });
+}
+
+// «Puedes gastar»: cuentas − ahorro en inversión (X11) − lo que vence hasta el próximo ingreso − lo apartado en metas.
+// `plan` = lo que además quiere pagar de deudas este mes (X13): se dice, no se resta. `items` = lo de hoy y lo que viene.
+export function puedesGastar({ datos, hoy, items, tarjetas, apartado = 0 }) {
+  const { cuentas, inversiones } = capitalTotal(datos, hoy);
+  const hz = horizonteLibre(datos, hoy);
+  const L = libreHasta({ enCuentas: cuentas.total - inversiones, items: agruparDiarias(items, datos, hoy, Infinity), tarjetas, apartado, hasta: hz.hasta });
+  const finMes = sumarDias(sumarMeses(`${hoy.slice(0, 7)}-01`, 1), -1);
+  const yaContado = libreHasta({ items: (items || []).filter((it) => it.modulo === 'deudas' || it.modulo === 'tarjetas'), tarjetas, hasta: hz.hasta < finMes ? hz.hasta : finMes }).descontado;
+  return { ...L, hz, enCuentas: cuentas.total, inversiones, apartado, plan: faltaDelPlanMes(datos, hoy, Number(datos.ajustes?.presupuestoDeudas) || 0, yaContado) };
+}
+
+// X32: cuando no alcanza, la frase dice la causa de verdad: metas, cuentas en negativo o pagos.
+export function textoFalta({ libre, apartado = 0, descontado = 0, hz }) {
+  if (!(libre < 0)) return '';
+  const falta = -(libre + apartado); // sin contar las metas
+  if (falta <= 0) return `Apartaste en metas ${formatoPesos(-libre)} más de lo que tienes libre`;
+  if (!(descontado > 0)) return `Tus cuentas están ${formatoPesos(falta)} por debajo de cero`;
+  return `Te faltan ${formatoPesos(falta)} para cubrir lo que vence antes ${hz?.ingreso ? 'de tu próximo ingreso' : `del ${formatoCorto(hz.hasta)}`}${apartado > 0 ? ', sin contar lo apartado en metas' : ''}`;
 }
 
 // V24: lo hecho hoy separado: cobros, «No pagó», lo que entró y lo que salió.
@@ -144,7 +186,7 @@ export function libreSemana(enCuentas, items, apartado = 0) {
   for (const it of items || []) {
     if (it.tipo !== 'pago' || it.marca || vistas.has(it.clave)) continue;
     vistas.add(it.clave);
-    restados.push({ clave: it.clave, titulo: it.titulo, fecha: it.fecha, monto: it.monto || 0 });
+    restados.push({ clave: it.clave, titulo: it.titulo, fecha: it.fecha, monto: it.monto || 0, ...(it.extra?.fechaFin ? { fechaFin: it.extra.fechaFin } : {}) });
   }
   return { libre: (enCuentas || 0) - restados.reduce((s, r) => s + r.monto, 0) - (apartado || 0), restados, apartado: apartado || 0 };
 }

@@ -254,16 +254,21 @@ export function mostrarErrores(form, errores = {}) {
   $$('.campo--error', form).forEach((c) => c.classList.remove('campo--error'));
   $$('.campo__error', form).forEach((e) => e.remove());
   let primero = null;
+  let arriba = null; // X39: si ningún campo a la vista tiene el error, se muestra arriba
+  const oculto = [];
   for (const [campo, mensaje] of Object.entries(errores)) {
     const el = form.elements[campo];
     const nodo = el instanceof RadioNodeList ? el[0] : el;
     const caja = nodo?.closest?.('.campo') || null;
     const msg = document.createElement('div');
     msg.className = 'campo__error'; msg.setAttribute('role', 'alert'); msg.textContent = mensaje;
-    if (caja) { caja.classList.add('campo--error'); caja.append(msg); primero = primero || nodo; }
-    else form.prepend(msg);
+    if (caja?.closest('[hidden]')) oculto.push(msg);
+    else if (caja) { caja.classList.add('campo--error'); caja.append(msg); primero = primero || nodo; }
+    else { form.prepend(msg); arriba = msg; }
   }
+  if (!primero && !arriba && oculto.length) { form.prepend(oculto[0]); arriba = oculto[0]; }
   if (primero) { primero.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); primero.focus?.({ preventScroll: true }); }
+  else arriba?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
 }
 
 function quitarError(el) {
@@ -339,13 +344,15 @@ export function activarCamposDinero(raiz) {
   });
 }
 
-// Marca visual de los chips tipo radio (sin depender de :has).
-document.addEventListener('change', (ev) => {
-  const r = ev.target;
-  if (!(r instanceof HTMLInputElement) || r.type !== 'radio') return;
-  const chips = r.closest('.chips');
+// Marca visual de los chips tipo radio (sin depender de :has). Quien marque un radio por código, la llama.
+export function marcarChips(radio) {
+  const chips = radio.closest('.chips');
   if (!chips) return;
   $$('input[type="radio"]', chips).forEach((o) => o.closest('.chip')?.classList.toggle('chip--activo', o.checked));
+}
+document.addEventListener('change', (ev) => {
+  const r = ev.target;
+  if (r instanceof HTMLInputElement && r.type === 'radio') marcarChips(r);
 });
 
 // ---------- Íconos ----------
@@ -407,7 +414,7 @@ export function etiqueta(texto, tono = 'neutro') {
 }
 
 export function avatar(nombre) {
-  const partes = String(nombre ?? '').trim().split(/\s+/).filter(Boolean);
+  const partes = String(nombre ?? '').replace(/[^\p{L}\p{N}\s]/gu, '').trim().split(/\s+/).filter(Boolean);
   const ini = ((partes[0]?.[0] || '') + (partes.length > 1 ? partes[1][0] : '')).toUpperCase() || '?';
   return html`<span class="avatar" aria-hidden="true">${ini}</span>`;
 }

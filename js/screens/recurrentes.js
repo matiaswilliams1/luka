@@ -6,7 +6,7 @@ import { registrarPantalla } from '../ui/router.js';
 import { hoy, formatoCorto, sumarDias } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
 import { normalizarRecurrente, validarRecurrente, totalMensual, siguienteFecha, categoriaPorNombre, fijoDuplicado } from '../core/recurrentes.js';
-import { ultimosUsados, categoriaPorDefecto, ordenarCategorias } from '../core/anotar.js';
+import { ultimosUsados, ordenarCategorias, cuentasDeDiario } from '../core/anotar.js';
 import { pagosDelMes } from '../core/deudas.js';
 import * as perfilMod from '../core/perfil.js';
 import { modulosEfectivos } from '../data/esquema.js';
@@ -28,13 +28,14 @@ export function abrirFormRecurrente({ id = null, tipo = 'gasto' } = {}) {
 async function abrir(editado, tipoIni) {
   if (!(await asegurarCuenta())) return null;
   const d = store.datos();
-  const cuentas = opcionesCuentas(d);
+  const cuentas = opcionesCuentas(d, { incluir: editado?.cuentaId });
   const negocios = d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
-  const efectivo = (d.cuentas.find((c) => !c.archivada && c.tipo === 'efectivo') || d.cuentas.find((c) => !c.archivada)).id;
+  const diario = cuentasDeDiario(d.cuentas);
+  const efectivo = (diario.find((c) => c.tipo === 'efectivo') || diario[0]).id;
   // T12: un fijo nuevo propone la cuenta del último gasto o ingreso de ese tipo.
   const cuentaDe = (tipo) => {
     const u = ultimosUsados(d.movimientos, tipo)?.cuentaId;
-    return u && d.cuentas.some((c) => c.id === u && !c.archivada) ? u : efectivo;
+    return u && diario.some((c) => c.id === u) ? u : efectivo;
   };
   const clientes = (d.clientes || []).filter((c) => !c.deleted).map((c) => ({ valor: c.id, texto: c.nombre }));
   // Categorías del perfil primero (mismo criterio que al anotar).
@@ -68,9 +69,9 @@ async function abrir(editado, tipoIni) {
     const llenar = (tipo) => {
       const previa = sel.value || editado?.categoriaId;
       sel.replaceChildren(...ordenarCategorias(d.categorias.filter((c) => c.tipo === tipo), delOficio()).map((c) => new Option(`${c.emoji} ${c.nombre}`, c.id)));
-      // Sin categoría elegida: «Otros» (no la primera de la lista).
-      if ([...sel.options].some((o) => o.value === previa)) sel.value = previa;
-      else sel.value = categoriaPorDefecto({ ultimaCategoriaId: null, categorias: d.categorias, tipo, delOficio: delOficio() }) || sel.value;
+      // X67: sin categoría elegida, «Otros» (no la primera del oficio: a un conductor le salía «Gasolina»).
+      const otros = tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso';
+      sel.value = [previa, otros].find((v) => [...sel.options].some((o) => o.value === v)) || sel.options[0]?.value || '';
     };
     const verCadaDias = () => { $('[name="cadaDias"]', form).closest('.campo').hidden = form.elements.frecuencia.value !== 'cada-n'; };
     const verCliente = (tipo) => { const w = $('[data-rec-cliente]', form); if (w) w.hidden = tipo !== 'ingreso'; };
@@ -95,8 +96,9 @@ async function abrir(editado, tipoIni) {
       if (ev.target.name === 'frecuencia') verCadaDias();
     });
     $('[data-pausar]', form)?.addEventListener('click', async () => {
-      await store.actualizar('recurrentes', editado.id, { activo: editado.activo === false });
-      toast(editado.activo === false ? 'Reanudado' : 'En pausa: no aparecerá en Hoy', { tipo: 'ok' });
+      const activo = editado.activo === false; // X55: actualizar cambia este mismo objeto
+      await store.actualizar('recurrentes', editado.id, { activo });
+      toast(activo ? 'Reanudado' : 'En pausa: no aparecerá en Hoy', { tipo: 'ok' });
       cerrar(editado.id);
     });
     $('[data-eliminar]', form)?.addEventListener('click', async () => {

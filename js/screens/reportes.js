@@ -3,7 +3,7 @@ import * as store from '../data/store.js';
 import { html, montar, delegar, cifra, toast } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { hoy, MESES_CORTOS, sumarMeses } from '../core/fechas.js';
-import { PERIODOS, periodo, filtrar, balance, balancePorMes, gananciaNegocios, recortarMesesVacios, filasExportar, csvMovimientos } from '../core/reportes.js';
+import { PERIODOS, periodo, filtrar, balance, balancePorMes, gananciaNegocios, prestadoPorCobrar, recortarMesesVacios, filasExportar, csvMovimientos } from '../core/reportes.js';
 import { usaNegocios } from '../core/perfil.js';
 import { descargarArchivo } from '../ui/recordatorios.js';
 import { flujosCaja, patrimonioNeto } from '../core/capital.js';
@@ -27,10 +27,9 @@ const etiquetaMes = (aaaamm) => `${MESES_CORTOS[Number(aaaamm.slice(5, 7)) - 1]}
 
 function filasCategorias(lista, categorias) {
   const nombre = new Map(categorias.map((c) => [c.id, c]));
-  const todas = lista.map((f) => {
-    const c = nombre.get(f.categoriaId);
-    return { etiqueta: c ? c.nombre : 'Otros', emoji: c ? c.emoji : '📦', valor: f.valor };
-  });
+  const juntas = new Map(); // las categorías borradas se suman en «Otros»
+  for (const f of lista) { const id = nombre.has(f.categoriaId) ? f.categoriaId : 'cat-otros-gasto'; juntas.set(id, (juntas.get(id) || 0) + f.valor); }
+  const todas = [...juntas].sort((a, b) => b[1] - a[1]).map(([id, valor]) => ({ etiqueta: nombre.get(id)?.nombre || 'Otros', emoji: nombre.get(id)?.emoji || '📦', valor }));
   if (todas.length <= 8) return todas;
   const resto = todas.slice(7).reduce((s, f) => s + f.valor, 0);
   return [...todas.slice(0, 7), { etiqueta: 'Otros', emoji: '📦', valor: resto }];
@@ -55,13 +54,19 @@ export function tarjetaConsejo(c, { clase = '' } = {}) {
 
 const SALIDAS = [['gastos', 'En gastos'], ['mercancia', 'Compras de mercancía'], ['prestaste', 'Préstamos que entregaste'], ['tarjetas', 'Pagos de tarjeta'], ['deudas', 'Pagos de deudas'], ['otros', 'Otros']];
 
-// Si las cuentas bajaron y parte fue plata prestada (sigue siendo tuya), no se pinta en rojo y se explica de qué se compone.
+// Si las cuentas bajaron y parte fue plata prestada, se explica de qué se compone «Salió» (X3: sin restas, suma lo mismo).
+// `prestadoPorCobrar` = lo que aún deben de eso (X51); si no viene, todo. Mientras lo deban, la baja no se pinta en rojo.
 const prestoMucho = (bal) => bal.cambio < 0 && bal.salioPor.prestaste > 0;
+const aunDeben = (bal) => bal.prestadoPorCobrar ?? bal.salioPor.prestaste;
 export function explicarBaja(bal) {
   if (!prestoMucho(bal)) return '';
-  const presto = bal.salioPor.prestaste, resto = Math.max(0, -bal.cambio - presto);
-  const texto = resto > 0 ? `Prestaste ${formatoPesos(presto)} y gastaste ${formatoPesos(resto)}.` : `Prestaste ${formatoPesos(presto)}.`;
-  return html`<p class="texto-3 di-nota">${texto} Lo prestado sigue siendo tuyo: te lo deben.</p>`;
+  const s = bal.salioPor, deben = aunDeben(bal);
+  const partes = [`Prestaste ${formatoPesos(s.prestaste)}`, `gastaste ${formatoPesos(s.gastos)}`,
+    ...[[s.deudas, 'pagaste', 'de deudas'], [s.tarjetas, 'pagaste', 'de tarjetas'], [s.mercancia, 'compraste', 'de mercancía'], [s.otros, 'salieron', 'por otros motivos']]
+      .filter(([v]) => v > 0).map(([v, verboP, de]) => `${verboP} ${formatoPesos(v)} ${de}`)];
+  const texto = `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}.`;
+  const tuyo = deben >= s.prestaste ? ' Lo prestado sigue siendo tuyo: te lo deben.' : deben > 0 ? ` De lo prestado aún te deben ${formatoPesos(deben)}: eso sigue siendo tuyo.` : '';
+  return html`<p class="texto-3 di-nota">${texto}${tuyo}</p>`;
 }
 
 // «Tu plata este mes»: Entró, Salió con sus líneas y cuánto cambiaron tus cuentas. También la usa el Resumen semanal.
@@ -74,7 +79,7 @@ export function bloquePlata(bal, { desdeEntro = [] } = {}) {
       <div class="di-linea di-linea--grande"><span>Salió ${ayuda('salio')}</span><strong>${formatoPesos(bal.salioTodo)}</strong></div>
       <div class="di-sublineas">${lineas(SALIDAS.map(([k, t]) => [t, sP[k]]))}</div>
       ${explicarBaja(bal)}
-      <div class="di-neto"><span class="texto-2">${bal.cambio > 0 ? 'Tus cuentas subieron' : bal.cambio < 0 ? 'Tus cuentas bajaron' : 'Tus cuentas quedaron igual'} ${ayuda('cuentas-cambio')}</span>${bal.cambio === 0 ? '' : html`<span class="di-cambio ${bal.cambio > 0 ? 'di-cambio--sube' : prestoMucho(bal) ? '' : 'di-cambio--baja'}">${formatoPesos(Math.abs(bal.cambio))}</span>`}</div>
+      <div class="di-neto"><span class="texto-2">${bal.cambio > 0 ? 'Tus cuentas subieron' : bal.cambio < 0 ? 'Tus cuentas bajaron' : 'Tus cuentas quedaron igual'} ${ayuda('cuentas-cambio')}</span>${bal.cambio === 0 ? '' : html`<span class="di-cambio ${bal.cambio > 0 ? 'di-cambio--sube' : prestoMucho(bal) && aunDeben(bal) > 0 ? '' : 'di-cambio--baja'}">${formatoPesos(Math.abs(bal.cambio))}</span>`}</div>
     </div>`;
 }
 
@@ -82,15 +87,16 @@ export function bloquePlata(bal, { desdeEntro = [] } = {}) {
 export function bloqueGanancia(filas) {
   return (filas || []).map((g) => {
     const pierde = g.teDejo < 0;
-    const soloIntereses = g.vendiste === 0 && g.intereses > 0; // prestamista: no hubo ventas, solo intereses; sin «Facturaste $0» ni un 100 % sin sentido
+    const soloIntereses = g.vendiste === 0 && (g.intereses > 0 || g.noPagaron > 0); // prestamista: no hubo ventas, solo intereses; sin «Facturaste $0» ni un 100 % sin sentido
     return html`<section class="tarjeta pila pila--chica di-ganancia" aria-label="Ganancia de ${g.nombre}">
       <h3 class="tarjeta__titulo">${g.nombre}</h3>
       ${soloIntereses ? '' : html`<div class="di-linea"><span>${g.conVentas ? 'Vendiste' : 'Facturaste'}</span><strong>${formatoPesos(g.vendiste)}</strong></div>`}
       ${g.intereses > 0 ? html`<div class="di-linea"><span class="${soloIntereses ? '' : 'texto-2'}">${soloIntereses ? 'Intereses cobrados' : '+ Intereses cobrados'}</span><strong>${formatoPesos(g.intereses)}</strong></div>` : ''}
-      ${g.costo > 0 ? html`<div class="di-linea"><span class="texto-2">− Costo de lo vendido</span><strong>${formatoPesos(g.costo)}</strong></div>` : ''}
+      ${lineas([['− Costo de lo vendido', g.costo - g.perdido], ['− Mercancía perdida', g.perdido]])}
       ${g.negocioId === 'neg-personal' ? '' : html`<div class="di-linea"><span class="texto-2">− Gastos del negocio</span><strong>${formatoPesos(g.gastos)}</strong></div>`}
+      ${lineas([['− Comprado con tarjeta (se paga después)', g.conTarjeta], ['− Prestado que no te pagaron', g.noPagaron]])}
       <div class="di-linea di-linea--total ${pierde ? 'di-cambio--baja' : 'di-cambio--sube'}"><span>${pierde ? '= Perdiste' : g.sinCobrar > 0 ? '= Ganancia facturada' : '= Te dejó'}</span><strong>${formatoPesos(Math.abs(g.teDejo))}${g.porcentaje === null || soloIntereses ? '' : ` (${g.porcentaje} %)`}</strong></div>
-      ${g.sinCobrar > 0 && !pierde ? html`<div class="di-linea"><span class="texto-2">Ya cobrado de lo facturado</span><strong>${formatoPesos(Math.max(0, g.vendiste + g.intereses - g.sinCobrar))}</strong></div>` : ''}
+      ${g.sinCobrar > 0 && !pierde ? html`<div class="di-linea"><span class="texto-2">Ya cobrado de lo facturado</span><strong>${formatoPesos(Math.max(0, g.vendiste + g.intereses - g.sinCobrar - g.ventaNoPagada))}</strong></div>` : ''}
       ${g.fiadoSinCosto > 0 ? html`<p class="texto-2 di-nota di-gris">Fiado sin detalle de producto: ${formatoPesos(g.fiadoSinCosto)} (sin costo anotado, no cuenta en la ganancia)</p>` : ''}
       ${g.sinCobrar > 0 ? html`<p class="texto-2 di-nota di-gris">De esto, facturado sin cobrar: ${formatoPesos(g.sinCobrar)}</p>` : ''}
     </section>`;
@@ -116,7 +122,7 @@ function pintarReportes(cont) {
   const flujosTodos = flujosCaja(d, desdeMes < per.desde ? desdeMes : per.desde, per.hasta)
     .filter((f) => !filtro.negocioId || f.negocioId === filtro.negocioId);
   const flujosPer = flujosTodos.filter((f) => f.fecha >= per.desde);
-  const bal = balance({ flujos: flujosPer, transacciones: enPeriodo });
+  const bal = { ...balance({ flujos: flujosPer, transacciones: enPeriodo }), prestadoPorCobrar: prestadoPorCobrar({ datos: d, desde: per.desde, hasta: per.hasta, hoy: hoyF, negocioId: filtro.negocioId || null }) };
   const eP = bal.entroPor;
 
   const secPlata = () => {
@@ -131,7 +137,7 @@ function pintarReportes(cont) {
       <h3 class="tarjeta__titulo">${filtro.periodo === 'este-mes' ? 'Tu plata este mes' : `Tu plata · ${per.etiqueta}`}</h3>
       ${bloquePlata(bal, { desdeEntro })}
     </section>
-    ${bal.comprasTarjeta > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">Compras con tarjeta (se pagan después) ${ayuda('compras-tarjeta')}</h3>
+    ${bal.comprasTarjeta > 0 ? html`<section class="tarjeta pila pila--chica"><h3 class="tarjeta__titulo">Gastos con tarjeta (se pagan después) ${ayuda('compras-tarjeta')}</h3>
       <div class="di-linea"><span class="texto-2">Total del periodo</span><strong>${formatoPesos(bal.comprasTarjeta)}</strong></div>
       <p class="texto-3 di-nota">Todavía no salen de tus cuentas: salen cuando pagas la tarjeta.</p>
     </section>` : ''}`;
@@ -146,9 +152,12 @@ function pintarReportes(cont) {
   };
   const secCategorias = () => {
     const gastosHormiga = enPeriodo.some((t) => t.tipo === 'gasto' && t.valor <= 15000);
+    const intereses = bal.gastosPor.interesesDeudas + bal.gastosPor.cargosTarjeta;
     return html`<section class="tarjeta">
       <h3 class="tarjeta__titulo">¿En qué se va la plata? ${gastosHormiga ? ayuda('gasto-hormiga') : ''}</h3>
       ${barrasHorizontales(filasCategorias(bal.porCategoria.gasto, d.categorias))}
+      ${bal.comprasTarjeta > 0 ? html`<p class="texto-3 di-nota">Incluye ${formatoPesos(bal.comprasTarjeta)} que compraste con tarjeta, aunque se pague después.</p>` : ''}
+      ${intereses > 0 ? html`<div class="di-linea"><span class="texto-2">Aparte, en intereses y cuota de manejo</span><strong>${formatoPesos(intereses)}</strong></div>` : ''}
     </section>`;
   };
   const secMeses = () => {

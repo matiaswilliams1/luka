@@ -5,21 +5,42 @@ import * as inventario from './inventario.js';
 import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import {
   html, $, delegar, montar, toast, abrirHoja, confirmar, celebrar, mostrarErrores,
-  boton, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado,
+  boton, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado, marcarChips,
 } from '../ui/ui.js';
 import { formatoPesos, formatoMiles, revisarPesos } from '../core/dinero.js';
-import { ultimosUsados, atajosFrecuentes, cambiosDeSaldo, ultimoMovimiento, ordenarCategorias, textoEco, negocioDeCategoria, categoriaPorDefecto, categoriasDeFijos, categoriaPorTexto } from '../core/anotar.js';
+import { ultimosUsados, atajosFrecuentes, cambiosDeSaldo, ultimoMovimiento, ordenarCategorias, textoEco, negocioDeCategoria, categoriaPorDefecto, categoriasDeFijos, categoriaEscrita, cuentasDeDiario } from '../core/anotar.js';
 import { fechaAlBorrarPago } from '../core/recurrentes.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import { saldoCuenta } from '../core/capital.js';
 import { elegirCuenta } from '../ui/saldo.js';
-import { esFechaValida, hoy } from '../core/fechas.js';
+import { esFechaValida, hoy, formatoCorto } from '../core/fechas.js';
 import { estadoPrestamo } from '../core/prestamos.js';
 import { normalizarNombre } from '../core/nota.js';
 import { hojaForm, alEnviar, opcionesCuentas, asegurarCuenta, iniciales } from './cuentas.js';
 import { abrirFormCliente } from './clientes.js';
 import { abrirPagar } from './prestamo-acciones.js';
 import { entradasRegistrar, usaClientes, activos } from '../modulos/registro.js';
+
+// X37: ¿la fecha es anterior al día en que se creó la cuenta? Ahí el saldo escrito pudo incluir ya esa plata.
+const antesDeLaCuenta = (cuentaId, fecha) => {
+  const c = store.obtener('cuentas', cuentaId);
+  return !!c?.createdAt && fecha < hoy(new Date(c.createdAt));
+};
+
+// true = ya estaba contada, false = no, null = cerró la pregunta (no se guarda nada).
+async function preguntarYaEnSaldo(cuentaId, fecha) {
+  const c = store.obtener('cuentas', cuentaId);
+  let r = null;
+  const { cerrada } = abrirHoja({
+    titulo: '¿Esta plata ya estaba contada en el saldo que escribiste?',
+    contenido: html`<p class="texto-2">La fecha es ${formatoCorto(fecha)}, antes de que crearas «${c.nombre}». Si ya estaba contada, el saldo de hoy no cambia.</p>
+      <div class="hoja__pie">${boton('No', { variante: 'secundario', attrs: { 'data-r': 'no' } })}${boton('Sí', { attrs: { 'data-r': 'si' } })}</div>`,
+    alAbrir: (el, cerrar) => delegar(el, 'click', '[data-r]', (ev, b) => { r = b.dataset.r === 'si'; cerrar(); }),
+  });
+  await cerrada;
+  await pausa(60);
+  return r;
+}
 
 const leerValor = (t) => Number(String(t || '').replace(/\D/g, '')) || 0;
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -138,14 +159,16 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
       let negTocado = false; // si la persona eligió el negocio a mano, cambiar la categoría ya no lo mueve
       const negDeCat = (t, catId) => negocioDeCategoria({ movimientos: d.movimientos, negocios: d.negocios, categoriaId: catId, tipo: t, ultimoNegocioId: ultimosUsados(d.movimientos, t)?.negocioId, explicitos: modulosEfectivos(d.ajustes, d) });
       // Vuelve a pintar categoría, cuenta y negocio según el tipo, sin tocar el valor escrito.
+      let catBase = null; // la categoría que venía puesta, para volver a ella si se borra «¿En qué?»
       const pintarTipo = (t, pre = {}) => {
         const def = porDefecto(d, t);
         const cats = ordenarCategorias(d.categorias.filter((c) => c.tipo === t), primeras);
         const catId = cats.some((c) => c.id === pre.categoriaId) ? pre.categoriaId : def.categoriaId;
+        catBase = def.categoriaId;
         montar($('[data-reg="cat"]', form), cats.length ? segmentado({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: catId, opciones: cats.map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` })) }) : '');
         montar($('[data-reg="cuenta"]', form), selector({ nombre: 'cuentaId', etiqueta: t === 'gasto' ? 'Pagado desde' : 'Entra a', valor: vivaCuenta(pre.cuentaId) ? pre.cuentaId : def.cuentaId, opciones: cuentas, requerido: true }));
         const neg = $('[data-reg="neg"]', form);
-        negTocado = false;
+        negTocado = negTocado && !!pre.negocioId;
         if (neg) montar(neg, selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: pre.negocioId || negDeCat(t, catId) || def.negocioId, opciones: d.negocios.map((n) => ({ valor: n.id, texto: n.nombre })) }));
         const b = $('[type="submit"]', form);
         if (b) b.textContent = t === 'gasto' ? 'Guardar gasto' : 'Guardar ingreso';
@@ -168,6 +191,7 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         try {
           const c = d.categorias.find((x) => !x.deleted && x.tipo === t && igual(x.nombre)) || await store.crear('categorias', { nombre, emoji: '🏷️', tipo: t });
           if (!d.categorias.some((x) => x.id === c.id)) d.categorias.push(c);
+          catTocada = true;
           pintarTipo(t, { categoriaId: c.id, cuentaId: form.elements.cuentaId?.value, negocioId: form.elements.negocioId?.value });
           inpNueva.value = ''; filaNueva.hidden = true; abrirNueva.hidden = false;
           toast(`Listo: categoría «${c.nombre}»`);
@@ -184,10 +208,11 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
       let catTocada = !!categoriaId;
       form.elements.nota?.addEventListener('input', (ev) => {
         if (catTocada || tipoActual() !== 'gasto') return;
-        const id = categoriaPorTexto(ev.target.value, d.categorias);
+        const id = categoriaEscrita(ev.target.value, d.categorias, catBase);
         const r = id && form.querySelector(`[name="categoriaId"][value="${id}"]`);
         if (!r || r.checked) return;
         r.checked = true;
+        marcarChips(r);
         if (!negTocado && form.elements.negocioId) form.elements.negocioId.value = negDeCat('gasto', id);
         actualizarLinea();
       });
@@ -237,12 +262,18 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
       alEnviar(form, async (v) => {
         const t = v.tipo === 'ingreso' ? 'ingreso' : 'gasto';
         const errores = validarMovimiento(form, v, false);
+        if (errores.cuentaId) panel.hidden = false;
         mostrarErrores(form, errores);
-        if (Object.keys(errores).length) { if (errores.cuentaId) { panel.hidden = false; } return; }
+        if (Object.keys(errores).length) return;
         const neg = negocioAlGuardar(v.negocioId, null);
         if (await esMercancia(d, { tipo: t, valor: v.valor, negocioId: neg })) { irACompra(); return; }
         let cid = v.cuentaId;
-        if (t === 'gasto') {
+        let yaEnSaldo = false;
+        if (antesDeLaCuenta(cid, v.fecha)) {
+          yaEnSaldo = await preguntarYaEnSaldo(cid, v.fecha);
+          if (yaEnSaldo === null) return;
+        }
+        if (t === 'gasto' && !yaEnSaldo) {
           cid = await elegirCuenta({ cuentaId: v.cuentaId, valor: v.valor });
           if (!cid) return;
           if (form.elements.cuentaId) form.elements.cuentaId.value = cid;
@@ -250,7 +281,7 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         }
         await crearMovimiento({
           tipo: t, valor: v.valor, fecha: v.fecha, cuentaId: cid, cuentaDestinoId: null,
-          categoriaId: v.categoriaId || null, negocioId: neg, nota: v.nota || '',
+          categoriaId: v.categoriaId || null, negocioId: neg, nota: v.nota || '', ...(yaEnSaldo ? { yaEnSaldo } : {}),
         });
         cerrar();
       });
@@ -275,12 +306,12 @@ const TITULO_NUEVO = { gasto: 'Nuevo gasto', ingreso: 'Nuevo ingreso', transfere
 // T12: cuenta, negocio y categoría que la persona usó la última vez para ese tipo (si siguen vivas).
 function porDefecto(d, tipo) {
   const u = ultimosUsados(d.movimientos, tipo) || {};
-  const vivas = d.cuentas.filter((c) => !c.archivada);
+  const vivas = cuentasDeDiario(d.cuentas);
   const viva = (id) => !!id && vivas.some((c) => c.id === id);
   const cuentaId = viva(u.cuentaId) ? u.cuentaId : (vivas.find((c) => c.tipo === 'efectivo') || vivas[0])?.id || '';
   const categoriaId = categoriaPorDefecto({ ultimaCategoriaId: u.categoriaId, categorias: d.categorias, tipo, delOficio: categoriasOficio(d), excluir: categoriasDeFijos(d.recurrentes, tipo) });
   const negocioId = negocioDeCategoria({ movimientos: d.movimientos, negocios: d.negocios, categoriaId, tipo, ultimoNegocioId: u.negocioId, explicitos: modulosEfectivos(d.ajustes, d) });
-  const destinoId = viva(u.cuentaDestinoId) && u.cuentaDestinoId !== cuentaId ? u.cuentaDestinoId : vivas.find((c) => c.id !== cuentaId)?.id || '';
+  const destinoId = d.cuentas.some((c) => !c.archivada && c.id === u.cuentaDestinoId) && u.cuentaDestinoId !== cuentaId ? u.cuentaDestinoId : vivas.find((c) => c.id !== cuentaId)?.id || '';
   return { cuentaId, categoriaId, negocioId, destinoId };
 }
 
@@ -310,8 +341,8 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {})
   if (!TITULOS[tipo]) return null;
   if (!(await asegurarCuenta())) return null;
   const d = store.datos();
-  const cuentas = opcionesCuentas(d);
-  if (tipo === 'transferencia' && cuentas.length < 2) {
+  const cuentas = opcionesCuentas(d, { incluir: [editado?.cuentaId, editado?.cuentaDestinoId] });
+  if (!editado && tipo === 'transferencia' && cuentas.length < 2) {
     toast('Para transferir necesitas al menos dos cuentas.', { tipo: 'info' });
     return null;
   }
@@ -380,6 +411,15 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {})
         negocioId: esTransf ? negocioAlGuardar(null, editado) : negocioAlGuardar(v.negocioId, editado),
         nota: v.nota || '',
       };
+      // X37: se pregunta al anotar, o al cambiar la fecha o la cuenta; si no, queda lo que ya se respondió.
+      if (!esTransf) {
+        let ya = !!editado?.yaEnSaldo;
+        if (!editado || campos.fecha !== editado.fecha || campos.cuentaId !== editado.cuentaId) {
+          ya = antesDeLaCuenta(campos.cuentaId, campos.fecha) ? await preguntarYaEnSaldo(campos.cuentaId, campos.fecha) : false;
+          if (ya === null) return;
+        }
+        if (ya || editado?.yaEnSaldo) campos.yaEnSaldo = ya;
+      }
       if (editado) {
         // T25: avisa si el cambio deja alguna cuenta en negativo (también al pasar un ingreso a otra cuenta).
         const hoy2 = store.datos();
@@ -396,7 +436,7 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {})
         toast('Cambios guardados', { tipo: 'ok' });
         cerrar(id);
       } else {
-        if (tipo !== 'ingreso') {
+        if (tipo !== 'ingreso' && !campos.yaEnSaldo) {
           const cid = await elegirCuenta({ cuentaId: v.cuentaId, valor, excluir: esTransf ? [v.cuentaDestinoId] : [], transferencia: esTransf });
           if (!cid) return;
           if (cid !== v.cuentaId) {
@@ -431,7 +471,7 @@ export async function abrirCobro() {
     return f.length
       ? html`<div class="lista">${f.map(({ p, est, cli }) => fila({
         titulo: cli?.nombre || 'Cliente',
-        subtitulo: est.diasAtraso > 0 ? `${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'} de atraso` : 'Al día',
+        subtitulo: est.diasAtraso > 0 ? `${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'} de atraso` : est.vencido > 0 ? 'No pagó hoy' : 'Al día',
         derecha: formatoPesos(est.saldo),
         avatar: iniciales(cli?.nombre),
         attrs: { 'data-accion': 'elegir', 'data-id': p.id },
