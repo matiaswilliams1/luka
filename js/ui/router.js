@@ -94,6 +94,7 @@ async function pintar(esRepintado = false) {
     cont.hidden = false;
     window.scrollTo(0, y);
   } else {
+    raiz.setAttribute('aria-label', (nombre === 'inicio' ? 'Inicio' : tituloDe(def, params)) || 'Inicio'); // el lector anuncia el cambio al llevar el foco
     raiz.focus({ preventScroll: true });
     requestAnimationFrame(() => { if (mia === ficha) window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); });
   }

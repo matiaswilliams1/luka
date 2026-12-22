@@ -12,7 +12,7 @@ import { armarFactura, deudaProveedor, deudaFactura, compraDeTarjeta } from '../
 import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { elegirCuenta } from '../ui/saldo.js';
 import { estadoDe } from './tarjetas.js';
-import { guardarCompraNueva, cuentaPorDefecto, avisoConDeshacer } from './inventario.js';
+import { guardarCompraNueva, cuentaPorDefecto, avisoConDeshacer, negocioDeProducto } from './inventario.js';
 
 const linea = (i) => html`
   <div class="ng-linea" data-linea>
@@ -31,7 +31,7 @@ export async function abrirFactura() {
   const d = store.datos();
   const productos = d.productos.filter((p) => !p.archivado).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   const tarjetas = (d.tarjetas || []).filter((t) => !t.archivada);
-  const negocioIni = (d.negocios.find((n) => n.id === 'neg-compraventa') || d.negocios.find((n) => n.id !== 'neg-personal') || d.negocios[0] || { id: 'neg-personal' }).id;
+  const negocioIni = negocioDeProducto(d);
 
   return hojaForm({
     titulo: 'Llegó surtido',

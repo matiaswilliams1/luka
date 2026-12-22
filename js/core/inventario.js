@@ -1,6 +1,6 @@
 // Compraventa: inventario con costo promedio ponderado. Módulo puro (sin store ni interfaz).
 import { esFechaValida, sumarDias } from './fechas.js';
-import { normalizarPrestamo } from './prestamos.js';
+import { normalizarPrestamo, calcularCuota, pagadoDeMas } from './prestamos.js';
 import { normalizarDeuda } from './deudas.js';
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
@@ -299,6 +299,78 @@ export function planBorrarVenta(datos, movId) {
   const prestamoId = grupo.map((x) => x.prestamoId).find(Boolean) || null;
   const pagoIds = prestamoId ? vivos(datos.pagos).filter((g) => g.prestamoId === prestamoId).map((g) => g.id) : [];
   return { movIds: grupo.map((x) => x.id), prestamoId, pagoIds };
+}
+
+/** «Devolvió»: saca `unidades` de una línea de venta. Si fue fiada o a cuotas, la deuda baja en la parte del total que era de esa prenda
+ * (la rebaja o el recargo se reparten) y los abonos se quedan. `sobra` = lo abonado por encima de lo que queda debiendo.
+ * Devuelve { mov, prestamo (cambios o null), devuelto, baja, total, sobra } o null si la venta quedaría vacía o no hay tantas. */
+export function planDevolucion(datos, movId, unidades, hoy) {
+  const movs = vivos(datos.movInventario);
+  const m = movs.find((x) => x.id === movId && x.tipo === 'venta');
+  if (!m || !esEntero(unidades) || unidades < 1) return null;
+  const grupo = m.grupoVenta ? movs.filter((x) => x.grupoVenta === m.grupoVenta) : [m];
+  const quedan = m.unidades - unidades;
+  if (quedan < 0 || (!quedan && grupo.length === 1)) return null;
+  const valorMov = Math.round((m.valor * quedan) / m.unidades);
+  const devuelto = m.valor - valorMov;
+  const mov = quedan ? { unidades: quedan, valor: valorMov, ...(Number.isInteger(m.costo) ? { costo: Math.round((m.costo * quedan) / m.unidades) } : {}) } : { deleted: true };
+  const p = m.prestamoId ? vivos(datos.prestamos).find((x) => x.id === m.prestamoId) : null;
+  if (!p) return { mov, prestamo: null, devuelto, baja: devuelto, total: 0, sobra: 0 };
+  const contado = grupo.reduce((s, x) => s + x.valor, 0);
+  const baja = Math.round((p.totalDevolver * devuelto) / contado);
+  const total = p.totalDevolver - baja;
+  const prestamo = { totalDevolver: total, entregado: Math.max(0, p.entregado - devuelto), valorCuota: calcularCuota({ totalDevolver: total, numCuotas: p.numCuotas }) };
+  const lineas = (l) => l.map((x) => ({ producto: vivos(datos.productos).find((y) => y.id === x.productoId), unidades: x.unidades }));
+  if (p.nota === notaVenta(lineas(grupo))) prestamo.nota = notaVenta(lineas(grupo.map((x) => (x === m ? { ...x, unidades: quedan } : x)).filter((x) => x.unidades > 0)));
+  return { mov, prestamo, devuelto, baja, total, sobra: pagadoDeMas(datos, { ...p, ...prestamo }, hoy) };
+}
+
+/** «Te falta devolverle»: se calcula, no se guarda. Solo ventas fiadas o a cuotas. */
+export function porDevolver(datos, prestamoId, hoy) {
+  const p = vivos(datos.prestamos).find((x) => x.id === prestamoId);
+  return p && (p.origen === 'venta' || p.fiado) ? pagadoDeMas(datos, p, hoy) : 0;
+}
+
+/** Editar una venta fiada o a cuotas: sus líneas siguen al préstamo. Solo pasa lo que se cambió (así una venta vieja
+ * descuadrada no se toca sola); el precio de contado se reparte en proporción y suma exacto.
+ * Devuelve { lineas: [{ id, cambios }], error } (error: la fecha nueva deja el inventario en negativo). */
+export function planEditarVenta(datos, p, nuevo) {
+  const movs = vivos(datos.movInventario);
+  const suyas = movs.filter((m) => m.tipo === 'venta' && (m.prestamoId === p.id || (p.ventaId && m.id === p.ventaId)));
+  const antes = suyas.reduce((s, m) => s + m.valor, 0);
+  const reparte = nuevo.entregado !== p.entregado && nuevo.entregado > 0 && antes > 0;
+  let acumulado = 0, repartido = 0;
+  const lineas = suyas.map((m) => {
+    const cambios = {};
+    if (reparte) {
+      acumulado += m.valor;
+      const hasta = Math.round((nuevo.entregado * acumulado) / antes);
+      cambios.valor = hasta - repartido;
+      repartido = hasta;
+    }
+    if (nuevo.clienteId !== p.clienteId) cambios.clienteId = nuevo.clienteId;
+    if (nuevo.fechaInicio !== p.fechaInicio) cambios.fecha = nuevo.fechaInicio;
+    if ((nuevo.negocioId || null) !== (p.negocioId || null)) cambios.negocioId = nuevo.negocioId;
+    return { id: m.id, cambios };
+  }).filter((x) => Object.keys(x.cambios).length);
+  const despues = movs.map((m) => ({ ...m, ...lineas.find((x) => x.id === m.id)?.cambios }));
+  const sinStock = vivos(datos.productos).some((prod) => suyas.some((m) => m.productoId === prod.id)
+    && estadoProducto(prod, despues).minUnidades < 0 && estadoProducto(prod, movs).minUnidades >= 0);
+  return { lineas, error: sinStock ? 'En esa fecha todavía no tenías esas unidades: revisa la fecha' : null };
+}
+
+/** Devolver plata de lo abonado: se descuenta de los abonos más nuevos, así sale de la cuenta donde entró. */
+export function planReembolso(datos, prestamoId, valor) {
+  const abonos = vivos(datos.pagos).filter((g) => g.prestamoId === prestamoId && g.tipo === 'pago')
+    .sort((a, b) => porFecha(b, a));
+  const out = [];
+  let resta = valor;
+  for (const g of abonos) {
+    if (resta <= 0) break;
+    out.push({ id: g.id, cuentaId: g.cuentaId, cambios: g.valor <= resta ? { deleted: true } : { valor: g.valor - resta } });
+    resta -= g.valor;
+  }
+  return out;
 }
 
 export function valorInventario(datos) {

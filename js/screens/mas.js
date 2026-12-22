@@ -37,7 +37,7 @@ registrarPantalla('mas', {
       { texto: 'Guía de inicio', emoji: '🧭', ruta: 'guia' },
       { texto: 'Ajustes', emoji: '⚙️', ruta: 'ajustes' },
     ].filter((e) => !abajo.has(e.ruta)));
-    montar(cont, html`${grupos.map((g) => html`<section class="pila pila--chica" aria-label="${g.titulo}">
+    montar(cont, html`<div class="pila pila--grande">${grupos.map((g) => html`<section class="pila pila--chica" aria-label="${g.titulo}">
         <div class="seccion-titulo">${g.titulo}</div>
         <div class="n-mas">
           ${g.items.map((e) => html`
@@ -46,6 +46,6 @@ registrarPantalla('mas', {
               <span>${e.texto}</span>
             </a>`)}
         </div>
-      </section>`)}`);
+      </section>`)}</div>`);
   },
 });

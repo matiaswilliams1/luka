@@ -12,7 +12,8 @@ import { formatoFecha, diasEntre, hoy, sumarDias, formatoRelativo } from '../cor
 import { calcularComision, validarComision, cobrarComision, porCobrar } from '../core/comisiones.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { cuentaPorDefecto, opcionesClientes, conectarNuevoCliente } from './inventario.js';
-import { valorParte } from '../core/equipo.js';
+import { valorParte, adelantoAlBorrar } from '../core/equipo.js';
+import { efectoBorrarCobro } from '../core/servicios.js';
 import { seccionPartes, conectarPartes } from './equipo.js';
 import { avisarCobro } from './repartir.js';
 
@@ -134,7 +135,7 @@ export async function abrirFormComision({ id = null } = {}) {
         </details>
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: c?.nota || '' })}
         ${boton(c ? 'Guardar cambios' : 'Guardar', { tipo: 'submit', bloque: true })}
-        ${c ? boton('Borrar', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
+        ${c ? boton('Borrar', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-eliminar': '1' } }) : ''}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
@@ -158,9 +159,16 @@ export async function abrirFormComision({ id = null } = {}) {
     const partes = conectarPartes(form, () => leerPesos(F('valor').value) || 0);
 
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
-      if (await confirmar({ titulo: 'Borrar comisión', mensaje: `¿Borrar esta comisión de ${formatoPesos(c.valor)}?${c.estado === 'cobrada' ? ' La plata sale de la cuenta donde entró.' : ''}`, aceptar: 'Borrar', peligro: true })) {
+      const efecto = efectoBorrarCobro(store.datos(), c.estado === 'cobrada' ? [c] : []);
+      let mensaje = `¿Borrar esta comisión de ${formatoPesos(c.valor)}?${efecto.texto}`;
+      for (const a of adelantoAlBorrar(store.datos(), 'comisiones', [id])) mensaje += ` A ${a.nombre} ya le pagaste ${formatoPesos(a.valor)} de su parte: queda como adelanto.`;
+      if (await confirmar({ titulo: 'Borrar comisión', mensaje, aceptar: 'Borrar', peligro: true })) {
+        for (const a of efecto.aportes) await store.borrar('aportesMeta', a.id);
         await store.borrar('comisiones', id);
-        toast('Comisión borrada', { tipo: 'info', accion: { texto: 'Deshacer', alTocar: () => store.fijar('comisiones', id, {}) } });
+        toast('Comisión borrada', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
+          await store.fijar('comisiones', id, {});
+          for (const a of efecto.aportes) await store.fijar('aportesMeta', a.id, {});
+        } } });
         cerrar(null);
       }
     });

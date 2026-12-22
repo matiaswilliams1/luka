@@ -3,9 +3,9 @@
 import * as store from '../data/store.js';
 import { MODULOS_ACTIVABLES, NEGOCIOS_GUIA, modulosEfectivos } from '../data/esquema.js';
 import { registrarPantalla } from '../ui/router.js';
-import { html, montar, delegar, boton, celebrar, toast, abrirHoja, $, $$ } from '../ui/ui.js';
+import { html, montar, delegar, boton, celebrar, toast, abrirHoja, confirmar, $, $$ } from '../ui/ui.js';
 import { saldoCuenta } from '../core/capital.js';
-import { revisarPesos } from '../core/dinero.js';
+import { revisarPesos, formatoPesos } from '../core/dinero.js';
 import { hoy } from '../core/fechas.js';
 import { normalizarNombre } from '../core/nota.js';
 import { PERFILES_GUIA, CATEGORIAS_PERFIL, categoriasACrear, perfilDeGuia, perfilesDeGuia, perfilesDe, resumenPerfil, queCambia, usaNegocios, trabajaPorCuentaPropia, TIPOS_NEGOCIO, alternarTipo, negociosDeTipos } from '../core/perfil.js';
@@ -54,6 +54,78 @@ export function proximaConDia(dia, h) {
     m++; if (m > 12) { m = 1; y++; }
   }
   return h;
+}
+
+// «El 15 y a fin de mes»: el próximo 15 o último día del mes, contando hoy.
+export function proximaQuincena(h) {
+  const [y, m, d] = h.split('-').map(Number);
+  return `${h.slice(0, 7)}-${d <= 15 ? 15 : new Date(Date.UTC(y, m, 0)).getUTCDate()}`;
+}
+
+// Id fijo por nombre: la misma cuenta creada en dos celulares es una sola al unirlos.
+export const idCuentaGuia = (nombre) => `cta-guia-${normalizarNombre(nombre).replace(/\s+/g, '-')}`;
+
+const esSueldo = (f) => f.tipo === 'ingreso' && f.categoriaId === 'cat-sueldo';
+const quincenal = (f) => esSueldo(f) && f.frecuencia === 'dos-al-mes';
+const diaValido = (d) => Number.isInteger(d) && d >= 1 && d <= 31;
+
+// Marca en el estado lo que está mal en ese paso (2 cuentas, 4 fijos). true = no se puede seguir.
+export function revisarPaso(est, paso) {
+  let mal = false;
+  if (paso === 2) {
+    const vistos = new Set();
+    for (const c of est.cuentas) {
+      if (!c.activa || c.yaLaTiene) continue;
+      const nombre = normalizarNombre(c.nombre.trim() || c.porDefecto || '');
+      const yaExiste = !c.creadoId && !!String(c.saldoTexto || '').trim() && est.existentes?.some((x) => normalizarNombre(x.nombre || '') === nombre);
+      c.errorRepetida = !!nombre && (vistos.has(nombre) || !!yaExiste);
+      vistos.add(nombre);
+      c.errorNombre = !!c.extra && !c.nombre.trim() && !!String(c.saldoTexto || '').trim();
+      if (c.errorNombre || c.errorRepetida || revisarPesos(c.saldoTexto).aviso) mal = true;
+    }
+  }
+  if (paso === 4) {
+    for (const f of est.fijos) {
+      // Un «+ Otro» que quedó vacío no cuenta.
+      const vacio = !f.fijo && !f.nombre.trim() && !String(f.valorTexto || '').trim() && f.dia == null;
+      const revisa = f.activo && !f.ya && !f.recId && !vacio;
+      f.errorValor = revisa && !(f.valor > 0);
+      f.errorNombre = revisa && !f.nombre.trim();
+      f.errorDia = revisa && !quincenal(f) && !diaValido(f.dia);
+      f.errorNegocio = revisa && faltaNegocio(f, est);
+      if (f.errorValor || f.errorNombre || f.errorDia || f.errorNegocio) mal = true;
+    }
+  }
+  return mal;
+}
+
+// ---------- Borrador: recargar o salir a la mitad no pierde nada (solo en este aparato) ----------
+const claveBorrador = () => {
+  let quien = 'local';
+  try { if (localStorage.getItem('luka.modo') === 'google') quien = JSON.parse(localStorage.getItem('luka.sesion'))?.email || 'google'; } catch { /* sin almacenamiento */ }
+  return `luka.guia.${quien}`;
+};
+// Si los módulos cambiaron por otro lado, el borrador ya no vale: no debe pisarlos.
+const baseBorrador = () => { const a = store.datos().ajustes || {}; return JSON.stringify([a.modulos, a.perfiles, a.tiposNegocio, a.guia, a.letraGrande]); };
+const CONJUNTOS = ['tipos', 'mods', 'modsIni', 'perfiles'];
+
+function guardarBorrador(est) {
+  if (!est.tocada && !est.paso) return;
+  const { existentes, guardando, ...resto } = est;
+  try { localStorage.setItem(claveBorrador(), JSON.stringify({ base: baseBorrador(), est: resto }, (k, v) => (v instanceof Set ? [...v] : v))); } catch { /* sin almacenamiento */ }
+}
+const borrarBorrador = () => { try { localStorage.removeItem(claveBorrador()); } catch { /* sin almacenamiento */ } };
+
+function recuperarBorrador(est) {
+  let b = null;
+  try { b = JSON.parse(localStorage.getItem(claveBorrador())); } catch { /* sin borrador */ }
+  if (!b?.est || b.base !== baseBorrador()) return est;
+  Object.assign(est, b.est);
+  for (const k of CONJUNTOS) est[k] = new Set(est[k]);
+  const d = store.datos();
+  for (const c of est.cuentas) if (!c.extra && !c.creadoId) c.yaLaTiene = est.existentes.some((x) => x.tipo === c.tipo);
+  for (const f of est.fijos) if (!f.recId && f.nombre) f.ya = (d.recurrentes || []).some((r) => mismoRec(r, f.tipo, f.nombre));
+  return est;
 }
 
 const mismoRec = (r, tipo, nombre) => !r.deleted && r.tipo === tipo && normalizarNombre(r.nombre || '') === normalizarNombre(nombre);
@@ -156,7 +228,7 @@ const opcionesPersonales = (est) => OPCIONES.filter((o) => !DE_TRABAJO.includes(
 
 function pasoPersonal(est) {
   return html`
-    ${cabeza('🧭', '¿Y en lo personal?', 'Elige todo lo que aplique. Lo puedes cambiar cuando quieras en Más › Mis módulos.')}
+    ${cabeza('🧭', '¿Y en lo personal?', 'Elige todo lo que aplique. Lo puedes cambiar cuando quieras en Más › Mis módulos (las partes de la app que usas).')}
     <div class="n-guia__opciones">${opcionesPersonales(est).map((o) => chip(est.mods.has(o.id), 'toggle-modulo', o))}</div>
     <div class="n-guia__subtitulo">¿Y en tu día a día?</div>
     <div class="n-guia__opciones">${PERFILES_GUIA.filter((o) => o.id !== 'conductor' && o.id !== 'domicilios').map((o) => chip(est.perfiles.has(o.id), 'toggle-perfil', o))}</div>
@@ -187,11 +259,11 @@ function pasoCuentas(est) {
           <button type="button" class="n-switch" role="switch" aria-checked="${c.activa ? 'true' : 'false'}" aria-label="Usar ${c.nombre || c.porDefecto || 'esta cuenta'}" data-accion="toggle-cuenta" data-i="${i}"><span class="n-switch__bola"></span></button>
           <div class="n-guia__cuerpo">
             ${c.extra ? html`<div class="rejilla-2">
-              <input class="campo__control" data-k="cuenta-nombre" data-i="${i}" value="${c.nombre}" placeholder="Nombre de la cuenta" maxlength="40" aria-label="Nombre de la cuenta">
+              <div class="campo${c.errorNombre || c.errorRepetida ? ' campo--error' : ''}"><input class="campo__control" data-k="cuenta-nombre" data-i="${i}" value="${c.nombre}" placeholder="Nombre de la cuenta" maxlength="40" aria-label="Nombre de la cuenta">${c.errorNombre || c.errorRepetida ? html`<div class="campo__error" role="alert">${c.errorRepetida ? 'Ya hay otra cuenta con ese nombre: ponle uno distinto' : 'Ponle un nombre a esta cuenta'}</div>` : ''}</div>
               <select class="campo__control" data-k="cuenta-tipo" data-i="${i}" aria-label="Tipo de cuenta">${TIPOS.map(([v, t]) => html`<option value="${v}" ${c.tipo === v ? 'selected' : ''}>${t}</option>`)}</select>
             </div>`
-              : html`<div class="n-guia__nombre"><span aria-hidden="true">${c.emoji}</span> <input class="campo__control" id="gs-nombre-${i}" data-k="cuenta-nombre" data-i="${i}" value="${c.nombre}" placeholder="${c.porDefecto || 'Nombre de la cuenta'}" maxlength="40" aria-label="Nombre de la cuenta"></div>`}
-            ${c.activa ? html`<label class="campo__etiqueta" for="gs-saldo-${i}">Saldo de hoy</label><div class="campo--dinero n-guia__dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" id="gs-saldo-${i}" data-dinero data-k="cuenta-saldo" data-i="${i}" value="${c.saldo ?? ''}" placeholder="0" inputmode="numeric"></div>` : ''}
+              : html`<div class="n-guia__nombre"><span aria-hidden="true">${c.emoji}</span> <input class="campo__control" id="gs-nombre-${i}" data-k="cuenta-nombre" data-i="${i}" value="${c.nombre}" placeholder="${c.porDefecto || 'Nombre de la cuenta'}" maxlength="40" aria-label="Nombre de la cuenta"></div>${c.errorRepetida ? html`<div class="campo__error" role="alert">Ya hay otra cuenta con ese nombre: ponle uno distinto</div>` : ''}`}
+            ${c.activa ? html`<div class="campo"><label class="campo__etiqueta" for="gs-saldo-${i}">Saldo de hoy</label><div class="campo--dinero n-guia__dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" id="gs-saldo-${i}" data-dinero data-k="cuenta-saldo" data-i="${i}" value="${c.saldoTexto ?? c.saldo ?? ''}" placeholder="0" inputmode="numeric"></div></div>` : ''}
           </div>
         </div>`)}
     </div>
@@ -281,11 +353,13 @@ function pasoFijos(est) {
           <button type="button" class="n-switch" role="switch" aria-checked="${f.activo ? 'true' : 'false'}" aria-label="Agregar ${f.nombre || 'este fijo'}" data-accion="toggle-fijo" data-i="${i}"><span class="n-switch__bola"></span></button>
           <div class="n-guia__cuerpo">
             ${f.fijo ? html`<div class="n-guia__nombre"><span aria-hidden="true">${f.emoji}</span> <strong>${f.nombre}</strong></div>`
-              : html`<input class="campo__control" data-k="fijo-nombre" data-i="${i}" value="${f.nombre}" maxlength="60" placeholder="${f.tipo === 'gasto' ? 'Otro gasto fijo' : 'Ingreso fijo (ej. honorarios)'}" aria-label="Nombre">`}
-            ${f.activo ? html`<div class="rejilla-2 n-guia__dinero">
-              <div class="campo--dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" data-dinero data-k="fijo-valor" data-i="${i}" value="${f.valor ?? ''}" placeholder="Valor" aria-label="Valor"></div>
-              <div class="campo${f.errorDia ? ' campo--error' : ''}"><input class="campo__control" type="number" min="1" max="31" inputmode="numeric" data-k="fijo-dia" data-i="${i}" value="${f.dia ?? ''}" aria-label="Día del mes" placeholder="Día (1 a 31)">${f.errorDia ? html`<div class="campo__error" role="alert">Escribe un día entre 1 y 31</div>` : ''}</div>
-            </div><div class="campo__ayuda">Valor y día del mes en que ${f.tipo === 'gasto' ? 'lo pagas' : 'lo recibes'}.</div>
+              : html`<div class="campo${f.errorNombre ? ' campo--error' : ''}"><input class="campo__control" data-k="fijo-nombre" data-i="${i}" value="${f.nombre}" maxlength="60" placeholder="${f.tipo === 'gasto' ? 'Otro gasto fijo' : 'Ingreso fijo (ej. honorarios)'}" aria-label="Nombre">${f.errorNombre ? html`<div class="campo__error" role="alert">Escribe un nombre</div>` : ''}</div>`}
+            ${f.activo && esSueldo(f) ? html`<select class="campo__control" data-k="fijo-frecuencia" data-i="${i}" aria-label="Cada cuánto te pagan">
+              <option value="mensual">Una vez al mes</option><option value="dos-al-mes" ${quincenal(f) ? 'selected' : ''}>El 15 y a fin de mes</option></select>` : ''}
+            ${f.activo ? html`<div class="${quincenal(f) ? '' : 'rejilla-2 '}n-guia__dinero">
+              <div class="campo${f.errorValor ? ' campo--error' : ''}"><div class="campo--dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" data-dinero data-k="fijo-valor" data-i="${i}" value="${f.valorTexto ?? f.valor ?? ''}" placeholder="Valor" aria-label="Valor"></div>${f.errorValor && !revisarPesos(f.valorTexto).aviso ? html`<div class="campo__error" role="alert">Escribe el valor o apaga este</div>` : ''}</div>
+              ${quincenal(f) ? '' : html`<div class="campo${f.errorDia ? ' campo--error' : ''}"><input class="campo__control" type="number" min="1" max="31" inputmode="numeric" data-k="fijo-dia" data-i="${i}" value="${f.dia ?? ''}" aria-label="Día del mes" placeholder="Día (1 a 31)">${f.errorDia ? html`<div class="campo__error" role="alert">Escribe un día entre 1 y 31</div>` : ''}</div>`}
+            </div><div class="campo__ayuda">${quincenal(f) ? 'Lo que recibes en cada pago.' : `Valor y día del mes en que ${f.tipo === 'gasto' ? 'lo pagas' : 'lo recibes'}.`}</div>
             ${f.tipo === 'gasto' && trabajo ? html`<label class="rc-pagado"><input type="checkbox" data-k="fijo-trabajo" data-i="${i}"${esDelTrabajo(f, est) ? ' checked' : ''}><span>Es del trabajo</span></label>` : ''}
             ${f.tipo === 'gasto' && negocios.length > 1 && esDelTrabajo(f, est) ? html`<div class="campo${f.errorNegocio ? ' campo--error' : ''}"><label class="campo__etiqueta" for="gs-neg-${i}">¿De cuál negocio?</label><select class="campo__control" id="gs-neg-${i}" data-k="fijo-negocio" data-i="${i}"><option value="">Elige uno</option>${negocios.map((n) => html`<option value="${n.id}" ${f.negocio === n.id ? 'selected' : ''}>${n.nombre}</option>`)}</select>${f.errorNegocio ? html`<div class="campo__error" role="alert">Elige el negocio</div>` : ''}</div>` : ''}` : ''}
           </div>
@@ -300,7 +374,8 @@ function pasoFijos(est) {
 const ofreceLetra = (est) => est.perfiles.has('pensionado') || !!store.datos().ajustes?.letraGrande;
 
 function pasoListo(est) {
-  const nCuentas = est.cuentas.filter((c) => c.activa && !c.yaLaTiene && (c.nombre.trim() || c.porDefecto)).length;
+  const nuevas = est.cuentas.filter((c) => c.activa && !c.yaLaTiene && (c.nombre.trim() || c.porDefecto));
+  const nCuentas = nuevas.length;
   const nFijos = est.fijos.filter((f) => !f.ya && f.activo && f.nombre.trim() && f.valor > 0).length;
   const nombres = OPCIONES.filter((o) => est.mods.has(o.id));
   const negocios = [...filasNegocios(est).map((n) => n.nombre), ...est.negociosExtra.map((n) => n.nombre.trim()).filter(Boolean)];
@@ -311,9 +386,9 @@ function pasoListo(est) {
   return html`
     ${cabeza('🎉', '¡Todo listo!', 'Esto es lo que vamos a dejar configurado. Al tocar «Terminar» se guarda.')}
     <div class="n-guia__lista">
-      <div class="n-guia__punto"><span>🧩</span><div><strong>Módulos</strong><br><span class="texto-2">${nombres.length ? nombres.map((o) => `${o.emoji} ${o.texto}`).join(' · ') : 'Solo finanzas personales'}</span></div></div>
-      <div class="n-guia__punto"><span>🧭</span><div><strong>Tu perfil: ${perfil}</strong></div></div>
-      <div class="n-guia__punto"><span>👛</span><div><strong>${nCuentas} ${nCuentas === 1 ? 'cuenta nueva' : 'cuentas nuevas'}</strong></div></div>
+      <div class="n-guia__punto"><span>🧩</span><div><strong>Lo que vas a usar</strong><br><span class="texto-2">${nombres.length ? nombres.map((o) => `${o.emoji} ${o.texto}`).join(' · ') : 'Solo finanzas personales'}</span></div></div>
+      <div class="n-guia__punto"><span>🧭</span><div><strong>Lo que haces: ${perfil}</strong></div></div>
+      <div class="n-guia__punto"><span>👛</span><div><strong>${nCuentas} ${nCuentas === 1 ? 'cuenta nueva' : 'cuentas nuevas'}</strong>${nuevas.map((c) => html`<br><span class="texto-2">${c.nombre.trim() || c.porDefecto}: ${c.saldo == null ? 'sin poner' : formatoPesos(c.saldo)}</span>`)}</div></div>
       <div class="n-guia__punto"><span>🏷️</span><div><strong>${pensionSolo(est) ? 'Partes de tu plata' : 'Negocios'}</strong><br><span class="texto-2">${negocios.length ? negocios.join(' · ') : 'Solo Personal'}</span></div></div>
       <div class="n-guia__punto"><span>📆</span><div><strong>${nFijos} ${nFijos === 1 ? 'gasto o ingreso fijo' : 'gastos o ingresos fijos'}</strong></div></div>
     </div>
@@ -356,7 +431,7 @@ function preguntarPagados(atrasados, h) {
 
 async function terminar(est, salir) {
   const h = hoy();
-  const validoDia = (f) => f.activo && !f.recId && !f.ya && Number.isInteger(f.dia) && f.dia >= 1 && f.dia <= 31 && Number.isInteger(f.valor) && f.valor > 0 && f.nombre.trim();
+  const validoDia = (f) => f.activo && !f.recId && !f.ya && !quincenal(f) && Number.isInteger(f.dia) && f.dia >= 1 && f.dia <= 31 && Number.isInteger(f.valor) && f.valor > 0 && f.nombre.trim();
   const atrasados = est.fijos.filter((f) => validoDia(f) && fechaEsteMes(f.dia, h) < h);
   let pagados = new Set();
   if (atrasados.length) {
@@ -371,7 +446,12 @@ async function terminar(est, salir) {
     if (c.yaLaTiene || !c.activa || !nombreCuenta) continue;
     const igual = !c.creadoId && store.datos().cuentas.find((x) => !x.deleted && !x.archivada && normalizarNombre(x.nombre || '') === normalizarNombre(nombreCuenta));
     if (igual) { claves.set(c.key, igual.id); yaTenias.push(nombreCuenta); continue; }
-    if (!c.creadoId) c.creadoId = (await store.crear('cuentas', { nombre: nombreCuenta, tipo: c.tipo, saldoInicial: Number.isInteger(c.saldo) ? c.saldo : 0, ...(c.saldo == null ? { saldoPorPoner: true } : {}), archivada: false })).id;
+    if (!c.creadoId) {
+      const campos = { nombre: nombreCuenta, tipo: c.tipo, saldoInicial: Number.isInteger(c.saldo) ? c.saldo : 0, ...(c.saldo == null ? { saldoPorPoner: true } : {}), archivada: false };
+      const id = idCuentaGuia(nombreCuenta);
+      const usado = store.documento().colecciones.cuentas.some((x) => x.id === id); // cuenta también las borradas
+      c.creadoId = (usado ? await store.crear('cuentas', campos) : await store.fijar('cuentas', id, campos)).id;
+    }
     claves.set(c.key, c.creadoId);
   }
   for (const { id, defecto } of filasNegocios(est)) {
@@ -391,12 +471,16 @@ async function terminar(est, salir) {
   for (const f of est.fijos) {
     if (!f.activo || f.recId || f.ya) continue;
     const dia = Number(f.dia);
-    if (!Number.isInteger(dia) || dia < 1 || dia > 31) { omitidos++; continue; } // no se inventa el día 1
-    const esteMes = fechaEsteMes(dia, h);
-    const fechaInicio = esteMes < h && !pagados.has(f.key) ? esteMes : proximaConDia(dia, h);
+    let fechaInicio;
+    if (quincenal(f)) fechaInicio = proximaQuincena(h); // shortcut: no pregunta por la quincena que ya pasó
+    else {
+      if (!diaValido(dia)) { omitidos++; continue; } // no se inventa el día 1
+      const esteMes = fechaEsteMes(dia, h);
+      fechaInicio = esteMes < h && !pagados.has(f.key) ? esteMes : proximaConDia(dia, h);
+    }
     const campos = normalizarRecurrente({
       tipo: f.tipo, nombre: f.nombre.trim(), valor: Number.isInteger(f.valor) ? f.valor : 0, cuentaId: cuentaFijos,
-      categoriaId: f.categoriaId, negocioId: negocioDelFijo(f), frecuencia: 'mensual', fechaInicio, proximaFecha: fechaInicio,
+      categoriaId: f.categoriaId, negocioId: negocioDelFijo(f), frecuencia: quincenal(f) ? 'dos-al-mes' : 'mensual', fechaInicio, proximaFecha: fechaInicio,
     });
     if (!validarRecurrente(campos).ok) { omitidos++; continue; }
     if (store.datos().recurrentes.some((r) => mismoRec(r, f.tipo, f.nombre))) { yaTenias.push(f.nombre.trim()); continue; }
@@ -437,7 +521,7 @@ registrarPantalla('guia', {
   pestaña: 'mas',
   vivo: false, // tiene campos a medio escribir: no se repinta sola
   render(cont) {
-    const est = estadoInicial();
+    const est = recuperarBorrador(estadoInicial());
     const vista = () => {
       const cuerpo = [pasoNegocio, pasoPersonal, pasoCuentas, pasoNegocios, pasoFijos, pasoListo][est.paso](est);
       const ultimo = est.paso === PASOS - 1;
@@ -445,7 +529,7 @@ registrarPantalla('guia', {
         <div class="n-guia">
           <div class="n-guia__arriba">
             <div class="n-guia__puntos" role="img" aria-label="Paso ${numeroPaso(est)} de ${totalPasos(est)}">${Array.from({ length: totalPasos(est) }, (_, i) => html`<span class="n-guia__punto-i ${i < numeroPaso(est) ? 'n-guia__punto-i--on' : ''}"></span>`)}</div>
-            ${est.paso < PASOS - 1 ? boton('Saltar', { variante: 'texto', chico: true, attrs: { 'data-accion': 'saltar' } }) : ''}
+            ${est.paso < PASOS - 1 ? boton('Saltar', { variante: 'texto', attrs: { 'data-accion': 'saltar' } }) : ''}
           </div>
           <div class="n-guia__paso pila pila--grande">${cuerpo}</div>
           <div class="rc-guia-espacio" aria-hidden="true"></div>
@@ -457,6 +541,7 @@ registrarPantalla('guia', {
     };
     const pintar = (arriba = true) => {
       const y = window.scrollY; montar(cont, vista()); window.scrollTo(0, arriba ? 0 : y);
+      guardarBorrador(est);
       // C31: al entrar a un paso no se aceptan clics hasta que termine la animación (o 400 ms).
       const raiz = $('.n-guia', cont);
       if (arriba && raiz) {
@@ -470,16 +555,30 @@ registrarPantalla('guia', {
 
     // Cada paso deja una entrada en el historial (`n` = cuántas): el «atrás» del celular vuelve un paso sin perder nada.
     let terminada = false;
-    const avanzar = () => { history.pushState({ guia: est.paso, n: (history.state?.n || 0) + 1 }, ''); pintar(); };
+    let nivel = history.state?.n || 0;
+    const avanzar = () => { nivel = (history.state?.n || 0) + 1; history.pushState({ guia: est.paso, n: nivel }, ''); pintar(); };
     const alAtrasCelular = () => {
       if (terminada || history.state?.hoja || !location.hash.startsWith('#/guia')) return;
-      const paso = history.state?.guia ?? 0;
+      const n = history.state?.n || 0, atras = n < nivel;
+      nivel = n;
+      let paso = history.state?.guia ?? 0;
+      // Tras salir y volver, el historial viejo puede apuntar más adelante: «atrás» nunca salta hacia delante.
+      if (atras && paso >= est.paso) { paso = Math.max(0, est.paso - 1); if (paso === 3 && saltaNegocios(est)) paso = 2; }
       if (paso !== est.paso) { est.paso = paso; pintar(); }
+    };
+    // Lo que no deja avanzar puede estar arriba, fuera de la vista: se sube hasta allá.
+    const irAlError = () => {
+      pintar(false);
+      const c = $('.campo--error', cont);
+      if (!c) return;
+      c.scrollIntoView({ block: 'center' });
+      $('input, select', c)?.focus({ preventScroll: true });
     };
     window.addEventListener('popstate', alAtrasCelular);
     // Al salir se borran esas entradas: el «atrás» desde Inicio no vuelve a pasos viejos.
     const salir = async () => {
       terminada = true;
+      borrarBorrador();
       const n = history.state?.n || 0;
       if (n) await new Promise((r) => { window.addEventListener('popstate', r, { once: true }); history.go(-n); });
       location.replace('#/inicio');
@@ -488,14 +587,9 @@ registrarPantalla('guia', {
     const quitarClics = delegar(cont, 'click', '[data-accion]', async (ev, el) => {
       const a = el.dataset.accion;
       const i = Number(el.dataset.i);
+      if (!['siguiente', 'atras', 'saltar', 'terminar'].includes(a)) est.tocada = true;
       if (a === 'siguiente') {
-        if (est.paso === 4) {
-          const malos = est.fijos.filter((f) => f.activo && f.valor > 0 && !(Number.isInteger(f.dia) && f.dia >= 1 && f.dia <= 31));
-          malos.forEach((f) => { f.errorDia = true; });
-          const sinNegocio = est.fijos.filter((f) => faltaNegocio(f, est));
-          sinNegocio.forEach((f) => { f.errorNegocio = true; });
-          if (malos.length || sinNegocio.length) { pintar(false); return; }
-        }
+        if (revisarPaso(est, est.paso)) { irAlError(); return; }
         est.paso = Math.min(PASOS - 1, est.paso + 1);
         if (est.paso === 3 && saltaNegocios(est)) est.paso = 4;
         avanzar();
@@ -517,6 +611,12 @@ registrarPantalla('guia', {
         pintar(false);
       } else if (a === 'saltar' || a === 'terminar') {
         if (est.guardando) return;
+        const malo = a === 'terminar' && [2, 4].find((p) => revisarPaso(est, p));
+        if (malo) { est.paso = malo; irAlError(); return; }
+        if (a === 'saltar' && est.tocada) {
+          if (!(await confirmar({ titulo: '¿Saltar la guía?', mensaje: 'Lo que marcaste aquí no se guarda.', aceptar: 'Saltar', cancelar: 'Seguir en la guía' }))) return;
+          await pausa(); // la pregunta cierra volviendo en el historial
+        }
         est.guardando = true; el.disabled = true;
         try { if (a === 'saltar') await saltar(est, salir); else await terminar(est, salir); }
         catch (e) { console.error('Guía:', e?.message); toast('No se pudo guardar todo. Intenta de nuevo; lo que ya quedó guardado no se duplica', { tipo: 'error' }); }
@@ -527,14 +627,16 @@ registrarPantalla('guia', {
     // Los campos de texto actualizan el estado sin repintar (no se pierde el cursor).
     const quitarEntradas = delegar(cont, 'input', '[data-k]', (ev, el) => {
       const k = el.dataset.k; const i = Number(el.dataset.i);
+      est.tocada = true;
       if (k === 'cuenta-nombre') est.cuentas[i].nombre = el.value;
-      else if (k === 'cuenta-saldo') est.cuentas[i].saldo = revisarPesos(el.value).valor;
+      else if (k === 'cuenta-saldo') { est.cuentas[i].saldo = revisarPesos(el.value).valor; est.cuentas[i].saldoTexto = el.value; }
       else if (k === 'negocio-nombre') est.nombresNegocio[el.dataset.id] = el.value;
       else if (k === 'negocio-extra') est.negociosExtra[i].nombre = el.value;
       else if (k === 'fijo-nombre') est.fijos[i].nombre = el.value;
-      else if (k === 'fijo-valor') est.fijos[i].valor = revisarPesos(el.value).valor;
+      else if (k === 'fijo-valor') { est.fijos[i].valor = revisarPesos(el.value).valor; est.fijos[i].valorTexto = el.value; }
       else if (k === 'fijo-trabajo') est.fijos[i].trabajo = !!el.checked;
       else if (k === 'fijo-dia') { est.fijos[i].dia = el.value === '' ? null : Number(el.value); est.fijos[i].errorDia = false; }
+      guardarBorrador(est);
     });
     // R6 #19: tocar la caja del saldo enfoca el saldo (nunca otro campo).
     // X15: solo la caja «$ …»; un toque en otro campo (el día) no se roba.
@@ -548,6 +650,9 @@ registrarPantalla('guia', {
       else if (k === 'cuenta-fijos') est.cuentaFijos = el.value;
       else if (k === 'fijo-negocio') { est.fijos[i].negocio = el.value; est.fijos[i].errorNegocio = false; }
       else if (k === 'fijo-trabajo') { est.fijos[i].trabajo = !!el.checked; pintar(false); } // muestra u oculta «¿De cuál negocio?»
+      else if (k === 'fijo-frecuencia') { est.fijos[i].frecuencia = el.value; pintar(false); }
+      est.tocada = true;
+      guardarBorrador(est);
     });
     return () => { window.removeEventListener('popstate', alAtrasCelular); quitarClics(); quitarEntradas(); quitarCambios(); cont.removeEventListener('focusin', alEnfocar); cont.removeEventListener('click', alTocarSaldo); };
   },

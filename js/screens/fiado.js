@@ -40,8 +40,9 @@ export async function abrirFiadoRapido({ clienteId = null, valor = null } = {}) 
     conectarNuevoCliente(form);
     $('[data-inventario]', form)?.addEventListener('click', () => {
       const cid = form.elements.namedItem('clienteId')?.value;
+      const [fecha, fechaCobro, nota] = ['fecha', 'fechaCobro', 'nota'].map((n) => form.elements.namedItem(n)?.value || '');
       cerrar(null);
-      if (typeof inventario.abrirVenta === 'function') inventario.abrirVenta({ cobro: 'fiado', clienteId: cid && cid !== '__nuevo' ? cid : null });
+      if (typeof inventario.abrirVenta === 'function') inventario.abrirVenta({ cobro: 'fiado', clienteId: cid && cid !== '__nuevo' ? cid : '', fecha, fechaCobro, nota });
       else toast('Abre Inventario › Vender para escoger productos', { tipo: 'info' });
     });
     alEnviar(form, async (v) => {
@@ -81,7 +82,8 @@ export async function abrirAbonoFiado(clienteId = null) {
         ${selector({ nombre: 'clienteId', etiqueta: '¿Quién abona?', valor: ini, opciones: [{ valor: '', texto: 'Elige el cliente' }, ...conDeuda.map((c) => ({ valor: c.id, texto: c.nombre }))], requerido: true })}
         <p class="texto-2" data-debe aria-live="polite"></p>
         ${boton('Quedó de pagar…', { variante: 'secundario', attrs: { 'data-quedo': '1' } })}
-        ${campoDinero({ nombre: 'valor', etiqueta: 'Valor del abono', valor: ini ? debeDe(ini) : null, requerido: true })}
+        ${campoDinero({ nombre: 'valor', etiqueta: 'Valor del abono', valor: null, requerido: true })}
+        <div class="rc2-chips" role="group" aria-label="Valores rápidos" data-chips></div>
         ${selector({ nombre: 'cuentaId', etiqueta: 'Cuenta a la que entra', valor: cuentaPorDefecto(d) || '', opciones: opcionesCuentas(d), requerido: true })}
         <p class="texto-3">Se descuenta primero de lo más viejo.</p>
         <div class="texto-2" data-reparto aria-live="polite"></div>
@@ -94,7 +96,10 @@ export async function abrirAbonoFiado(clienteId = null) {
     const pintarDebe = (cambioCliente) => {
       const id = F('clienteId').value;
       $('[data-debe]', form).textContent = id ? `Debe ${formatoPesos(debeDe(id))}` : '';
-      if (cambioCliente && id) F('valor').value = formatoMiles(debeDe(id));
+      if (cambioCliente) F('valor').value = '';
+      const debe = id ? debeDe(id) : 0;
+      const chips = debe > 0 ? [['Todo', debe], ...(debe > 1 ? [['La mitad', Math.round(debe / 2)]] : [])] : [];
+      montar($('[data-chips]', form), html`${chips.map(([t, v]) => html`<button type="button" class="chip rc2-chip" data-chip="${v}">${t} · ${formatoPesos(v)}</button>`)}`);
     };
     const pintarReparto = () => {
       const id = F('clienteId').value;
@@ -106,6 +111,12 @@ export async function abrirAbonoFiado(clienteId = null) {
       $('[data-aparte]', form).hidden = !prestamo;
       if (prestamo) $('[data-ver]', form).setAttribute('href', `#/prestamo?id=${prestamo.id}`);
     };
+    $('[data-chips]', form).addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-chip]');
+      if (!b) return;
+      F('valor').value = formatoMiles(Number(b.dataset.chip));
+      pintarReparto();
+    });
     $('[data-quedo]', form).addEventListener('click', () => {
       const ids = todos.filter((x) => x.prestamo.clienteId === F('clienteId').value).map((x) => x.prestamo.id);
       if (!ids.length) { toast('Elige primero el cliente'); return; }

@@ -18,8 +18,9 @@ import { esTienda, palabrasCredito, mostrarNegocio, negocioAlGuardar } from '../
 import { validarDeuda } from '../core/deudas.js';
 import {
   estadoProducto, valorInventario, validarCompra, validarVenta, crearVentaCredito,
-  costoVenta, deudaProveedor, lineasFactura, valorFactura, cambiosDeudaFactura, cambiosDeudaCompra, deudaSinCambiar, juntarLineas, validarCarrito, crearVentaCarrito, planBorrarVenta, compraDeTarjeta,
+  costoVenta, deudaProveedor, lineasFactura, valorFactura, cambiosDeudaFactura, cambiosDeudaCompra, deudaSinCambiar, juntarLineas, validarCarrito, crearVentaCarrito, planBorrarVenta, compraDeTarjeta, planDevolucion, planReembolso, porDevolver,
 } from '../core/inventario.js';
+import { negocioQueVende } from '../core/cierre.js';
 import { validarCompraTarjeta } from '../core/tarjetas.js';
 import { estadoDe } from './tarjetas.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta, pausa } from './cuentas.js';
@@ -109,6 +110,11 @@ function cargarFotos(raiz) {
 }
 
 const negocioPorDefecto = (d, ids) => (ids.map((i) => d.negocios.find((n) => n.id === i)).find(Boolean) || d.negocios[0] || { id: 'neg-personal' }).id;
+/** El negocio que se propone para un producto: el que vende (aunque sea de servicios, como una barbería que vende cera). */
+export function negocioDeProducto(d) {
+  const vende = negocioQueVende(d);
+  return d.negocios.some((n) => n.id === vende) ? vende : negocioPorDefecto(d, ['neg-compraventa', 'neg-personal']);
+}
 const opcionesNegocios = (d) => d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
 const filaVivo = (rotulo, valor, clase = '') => html`<div class="ng-vivo__fila"><span class="texto-2">${rotulo}</span><b class="${clase}">${valor}</b></div>`;
 /** Aviso con «Deshacer» (después de borrar o de guardar). */
@@ -277,8 +283,8 @@ function renderProducto(cont, { id } = {}) {
         ${boton('Editar', { variante: 'secundario', icono: 'editar', chico: true, attrs: { 'data-accion': 'editar' } })}
         ${boton('Ajustar unidades', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'ajuste' } })}
         ${boton(p.archivado ? 'Desarchivar' : 'Archivar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'archivar' } })}
-        ${boton('Borrar', { variante: 'texto', icono: 'borrar', chico: true, attrs: { 'data-accion': 'borrar' } })}
       </div>
+      ${boton('Borrar', { variante: 'texto', bloque: true, icono: 'borrar', attrs: { 'data-borra': '1', 'data-accion': 'borrar' } })}
     </div>`, {
     venta: () => abrirVenta({ productoId: id }),
     compra: () => abrirCompra({ productoId: id }),
@@ -351,7 +357,7 @@ export async function abrirFormProducto({ id = null, suelto = false } = {}) {
           ${campoDinero({ nombre: 'costo', etiqueta: esSuelto ? 'Lo que te costó' : 'Costo por unidad', valor: existente?.costo || null, requerido: esSuelto && !existente })}
           ${campoDinero({ nombre: 'precio', etiqueta: esSuelto ? 'Precio al que lo quieres vender' : 'Precio de venta', valor: existente?.precio || null })}
         </div>
-        ${mostrarNegocio(d, existente) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: existente?.negocioId || negocioPorDefecto(d, ['neg-compraventa', 'neg-personal']), opciones: opcionesNegocios(d) }) : ''}
+        ${mostrarNegocio(d, existente) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: existente?.negocioId || negocioDeProducto(d), opciones: opcionesNegocios(d) }) : ''}
         ${esSuelto ? '' : campoTexto({ nombre: 'minimo', etiqueta: 'Avisarme cuando queden (opcional)', tipo: 'number', valor: existente?.minimo || '', placeholder: '0 = sin aviso', attrs: { min: '0', step: '1', inputmode: 'numeric' } })}
         ${existente ? '' : html`
           <div class="ng-plan">
@@ -390,7 +396,7 @@ export async function abrirFormProducto({ id = null, suelto = false } = {}) {
       if (!existente && unidades > 0 && costo < 1) errores.costo = esSuelto ? 'Escribe lo que te costó' : 'Escribe el costo por unidad para registrar tus unidades';
       mostrarErroresSeguro(form, errores);
       if (Object.keys(errores).length) return;
-      const campos = { nombre, suelto: esSuelto, costo, precio, negocioId: negocioAlGuardar(v.negocioId, existente, negocioPorDefecto(d, ['neg-compraventa', 'neg-personal'])), minimo, archivado: existente?.archivado || false, nota: v.nota || '' };
+      const campos = { nombre, suelto: esSuelto, costo, precio, negocioId: negocioAlGuardar(v.negocioId, existente, negocioDeProducto(d)), minimo, archivado: existente?.archivado || false, nota: v.nota || '' };
       if (existente) {
         await store.actualizar('productos', existente.id, campos);
         toast('Cambios guardados', { tipo: 'ok' });
@@ -479,7 +485,7 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
         <div class="tarjeta tarjeta--plana ng-vivo" data-resumen aria-live="polite"></div>
         ${deudaEd ? boton(`Ver deuda con ${deudaEd.acreedor}`, { variante: 'secundario', bloque: true, attrs: { 'data-ver-deuda': '1' } }) : ''}
         ${boton(editado ? 'Guardar cambios' : 'Guardar compra', { tipo: 'submit', bloque: true })}
-        ${editado ? boton('Borrar compra', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
+        ${editado ? boton('Borrar compra', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-eliminar': '1' } }) : ''}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
@@ -674,7 +680,7 @@ export async function guardarVentaContado({ lineas, cuentaId, fecha = hoy(), cli
 }
 
 /** `elegidos` = [{ productoId, unidades }]: lo que ya se escogió en la venta rápida. */
-export async function abrirVenta({ productoId = null, elegidos = [], id = null, cobro = 'contado', clienteId = '' } = {}) {
+export async function abrirVenta({ productoId = null, elegidos = [], id = null, cobro = 'contado', clienteId = '', fecha = null, fechaCobro = null, nota = '' } = {}) {
   if (id) return abrirEditarVenta({ id });
   if (!(await asegurarCuenta())) return null;
   const d = store.datos();
@@ -705,7 +711,7 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
     ? html`<details class="ng-linea ng-linea--corta" data-linea="${l.k}"${l.abierta ? crudo(' open') : ''}><summary><span data-nombre></span><b data-valor></b></summary>${campos(l, quitar)}</details>`
     : html`<div class="ng-linea" data-linea="${l.k}">${campos(l, quitar)}</div>`);
   const selCliente = () => selector({ nombre: 'clienteId', etiqueta: corto ? '¿A quién le fías?' : 'Cliente (opcional)', valor: clienteId || '', opciones: opcionesClientes(d, corto ? 'Elige a quién le fías' : 'Sin cliente') });
-  const cuando = () => html`<div data-solo="fiado" hidden>${campoFecha({ nombre: 'fechaCobro', etiqueta: '¿Cuándo te paga? (opcional)', valor: '' })}</div>`;
+  const cuando = () => html`<div data-solo="fiado" hidden>${campoFecha({ nombre: 'fechaCobro', etiqueta: '¿Cuándo te paga? (opcional)', valor: fechaCobro || '' })}</div>`;
   const totalHueco = html`<div class="ng-total" data-total aria-live="polite"></div>`;
 
   return hojaForm({
@@ -734,8 +740,8 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
           ${segmentado({ nombre: 'frecuencia', etiqueta: 'Frecuencia', valor: 'mensual', opciones: [{ valor: 'diaria', texto: 'Diaria' }, { valor: 'semanal', texto: 'Semanal' }, { valor: 'quincenal', texto: 'Quincenal' }, { valor: 'mensual', texto: 'Mensual' }] })}
           <p class="texto-3">La venta queda a cuotas: te aparece en «Hoy» cada vez que toque cobrar.</p>
         </div>
-        ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoyF, requerido: true })}
-        ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: '' })}
+        ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: fecha || hoyF, requerido: true })}
+        ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: nota })}
         <div class="tarjeta tarjeta--plana ng-vivo" data-resumen aria-live="polite"></div>
         <div class="hoja__pie">${boton('Guardar venta', { tipo: 'submit', bloque: true })}</div>
       </form>`,
@@ -992,7 +998,8 @@ async function abrirEditarVenta({ productoId = null, id = null } = {}) {
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '' })}
         <div class="tarjeta tarjeta--plana ng-vivo" data-resumen aria-live="polite"></div>
         ${boton(editado ? 'Guardar cambios' : 'Guardar venta', { tipo: 'submit', bloque: true })}
-        ${editado ? boton('Borrar venta', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
+        ${editado && puedeDevolver(editado) ? boton('Devolvió una parte', { variante: 'secundario', bloque: true, attrs: { 'data-devolvio': '1' } }) : ''}
+        ${editado ? boton('Borrar venta', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-eliminar': '1' } }) : ''}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
@@ -1094,6 +1101,7 @@ async function abrirEditarVenta({ productoId = null, id = null } = {}) {
     conectarNuevoCliente(form);
     sincronizar('init');
 
+    $('[data-devolvio]', form)?.addEventListener('click', async () => { cerrar(null); await pausa(); abrirDevolucion(id); });
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
       if (await confirmar({ titulo: 'Borrar venta', mensaje: `¿Borrar esta venta de ${formatoPesos(editado.valor)}? Las unidades vuelven al inventario y la plata sale de la cuenta.`, aceptar: 'Borrar', peligro: true })) {
         await store.borrar('movInventario', id);
@@ -1156,7 +1164,8 @@ function verVentaCredito(m) {
   const cli = m.clienteId ? store.obtener('clientes', m.clienteId) : null;
   const prestamo = m.prestamoId ? store.obtener('prestamos', m.prestamoId) : null;
   // Una venta con varios productos comparte un solo préstamo: se borra completa.
-  const grupo = m.grupoVenta ? store.datos().movInventario.filter((x) => x.grupoVenta === m.grupoVenta && !x.deleted) : [m];
+  const grupo = grupoDeVenta(m);
+  const nombreDe = (x) => store.obtener('productos', x.productoId)?.nombre || 'Producto';
   const abonos = store.datos().pagos.filter((x) => x.prestamoId === m.prestamoId && !x.deleted && x.tipo === 'pago');
   const totalAbonos = abonos.reduce((n, x) => n + (x.valor || 0), 0);
   let cuotasVenta = [];
@@ -1167,21 +1176,24 @@ function verVentaCredito(m) {
       titulo: palabrasCredito(store.datos()).singular,
       contenido: html`<div class="pila">
         <div class="tarjeta tarjeta--plana pila pila--chica">
-          ${filaVivo('Producto', p?.nombre || 'Producto')}
-          ${filaVivo('Unidades', m.unidades)}
+          ${grupo.length > 1 ? grupo.map((x) => filaVivo(`${x.unidades} × ${nombreDe(x)}`, formatoPesos(x.valor))) : html`${filaVivo('Producto', p?.nombre || 'Producto')}${filaVivo('Unidades', m.unidades)}`}
           ${filaVivo('Cliente', cli?.nombre || '—')}
-          ${filaVivo('Precio de contado', formatoPesos(m.valor))}
+          ${filaVivo('Precio de contado', formatoPesos(grupo.reduce((n, x) => n + x.valor, 0)))}
           ${prestamo ? filaVivo(prestamo.fiado ? 'Total de la cuenta' : 'Total en cuotas', formatoPesos(prestamo.totalDevolver)) : ''}
           ${filaVivo('Fecha', formatoFecha(m.fecha))}
           ${prestamo?.fiado && prestamo.fechaCobro ? filaVivo('Quedó de pagar', formatoFecha(prestamo.fechaCobro)) : ''}
         </div>
         ${cuotasVenta.length ? html`<div class="pila pila--chica">${cuotasVenta.map((q) => html`<div class="fila__linea"><span>Cuota ${q.n} · ${formatoCorto(q.fecha)} · ${formatoPesos(q.monto)}</span> ${q.estado === 'pagada' ? etiqueta('Pagada', 'ok') : q.estado === 'vencida' ? etiqueta('Atrasada', 'peligro') : etiqueta('Falta pagar', 'neutro')}</div>`)}</div>` : ''}
+        ${porDevolver(store.datos(), m.prestamoId, hoy()) > 0 ? html`<div class="banner banner--alerta pila pila--chica"><div>Te falta devolverle ${formatoPesos(porDevolver(store.datos(), m.prestamoId, hoy()))}</div>${boton('Ya se los devolví', { bloque: true, attrs: { 'data-ya-devolvi': '1' } })}</div>` : ''}
         <p class="texto-2">Los pagos y la mora se manejan en la venta.</p>
         ${prestamo ? boton(abonos.length ? 'Ver abonos ▸' : 'Ver la venta', { bloque: true, attrs: { 'data-ver': '1' } }) : ''}
-        ${boton(abonos.length ? 'Borrar venta y sus abonos' : 'Borrar venta', { variante: 'peligro', bloque: true, attrs: { 'data-borrar': '1' } })}
+        ${prestamo?.estado === 'activo' && puedeDevolver(m) ? boton('Devolvió algo', { variante: 'secundario', bloque: true, attrs: { 'data-devolvio': '1' } }) : ''}
+        ${boton(abonos.length ? 'Borrar venta y sus abonos' : 'Borrar venta', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-borrar': '1' } })}
       </div>`,
       alAbrir: (el, cerrar) => {
         $('[data-ver]', el)?.addEventListener('click', () => { resultado = m.id; cerrar(); pausa().then(() => ir('prestamo', { id: prestamo.id })); });
+        $('[data-ya-devolvi]', el)?.addEventListener('click', async () => { cerrar(); await devolverSobrante(m.prestamoId); });
+        $('[data-devolvio]', el)?.addEventListener('click', async () => { cerrar(); await pausa(); abrirDevolucion(m.id); });
         $('[data-borrar]', el).addEventListener('click', async () => {
           const nombres = grupo.map((x) => `${x.unidades} ${store.obtener('productos', x.productoId)?.nombre || 'producto'}`).join(', ');
           const delAbono = abonos.length ? ` y ${abonos.length === 1 ? 'su abono' : `sus ${abonos.length} abonos`} de ${formatoPesos(totalAbonos)}. La plata ${abonos.length === 1 ? 'del abono sale' : 'de los abonos sale'} de tu cuenta y el producto vuelve al inventario.` : '. El producto vuelve al inventario.';
@@ -1190,12 +1202,106 @@ function verVentaCredito(m) {
           for (const gid of plan.pagoIds) await store.borrar('pagos', gid);
           if (plan.prestamoId) await store.borrar('prestamos', plan.prestamoId);
           for (const x of plan.movIds) await store.borrar('movInventario', x);
-          toast('Venta borrada', { tipo: 'info' });
+          borradoConDeshacer('Venta borrada', async () => {
+            for (const x of plan.movIds) await store.actualizar('movInventario', x, { deleted: false });
+            if (plan.prestamoId) await store.actualizar('prestamos', plan.prestamoId, { deleted: false });
+            for (const gid of plan.pagoIds) await store.actualizar('pagos', gid, { deleted: false });
+          });
           cerrar();
         });
       },
     });
     h.cerrada.then(() => resolve(resultado));
+  });
+}
+
+// ---------- «Devolvió» ----------
+
+const grupoDeVenta = (m) => (m.grupoVenta ? store.datos().movInventario.filter((x) => x.grupoVenta === m.grupoVenta && !x.deleted) : [m]);
+/** Con una sola prenda de una sola clase no hay «parte» que devolver: eso es borrar la venta. */
+const puedeDevolver = (m) => grupoDeVenta(m).length > 1 || m.unidades > 1;
+
+/** Cambia registros y guarda cómo volver atrás. */
+function cambiosConVuelta() {
+  const volver = [];
+  return {
+    async cambiar(col, rid, cambios) {
+      const r = store.obtener(col, rid); // `actualizar` cambia el mismo objeto: se copia antes
+      const antes = Object.fromEntries(Object.keys(cambios).map((k) => [k, k === 'deleted' ? false : r[k]]));
+      volver.push(() => store.actualizar(col, rid, antes));
+      if (cambios.deleted) await store.borrar(col, rid);
+      else await store.actualizar(col, rid, cambios);
+    },
+    async deshacer() { for (const f of [...volver].reverse()) await f(); },
+  };
+}
+
+/** «Ya se los devolví»: lo abonado de más sale de los abonos, igual que al responder que sí en «Devolvió». */
+export async function devolverSobrante(prestamoId) {
+  const valor = porDevolver(store.datos(), prestamoId, hoy());
+  if (!valor) return;
+  const { cambiar, deshacer } = cambiosConVuelta();
+  for (const r of planReembolso(store.datos(), prestamoId, valor)) await cambiar('pagos', r.id, r.cambios);
+  avisoConDeshacer(`Anotado: le devolviste ${formatoPesos(valor)}`, deshacer);
+}
+
+async function abrirDevolucion(movId) {
+  const m = store.obtener('movInventario', movId);
+  if (!m) return null;
+  const grupo = grupoDeVenta(m);
+  const nombreDe = (x) => store.obtener('productos', x.productoId)?.nombre || 'Producto';
+  return hojaForm({
+    titulo: 'Devolvió',
+    contenido: html`<form class="pila" novalidate>
+      ${grupo.length > 1 ? selector({ nombre: 'movId', etiqueta: '¿Qué devolvió?', valor: m.id, opciones: grupo.map((x) => ({ valor: x.id, texto: `${nombreDe(x)} (llevó ${x.unidades})` })) }) : html`<p><strong>${nombreDe(m)}</strong> · llevó ${m.unidades}</p>`}
+      ${campoTexto({ nombre: 'unidades', etiqueta: '¿Cuántas unidades?', tipo: 'number', valor: 1, requerido: true, attrs: { min: '1', step: '1', inputmode: 'numeric' } })}
+      <div class="tarjeta tarjeta--plana pila pila--chica" data-vista aria-live="polite"></div>
+      ${boton('Anotar devolución', { tipo: 'submit', bloque: true })}
+    </form>`,
+  }, (el, cerrar) => {
+    const form = $('form', el);
+    const elegido = () => form.elements.namedItem('movId')?.value || m.id;
+    const calcular = () => planDevolucion(store.datos(), elegido(), entero(form.elements.namedItem('unidades').value) || 0, hoy());
+    const ayudaDe = () => {
+      const x = store.obtener('movInventario', elegido());
+      const max = grupo.length > 1 ? x.unidades : x.unidades - 1;
+      return `Escribe de 1 a ${max}.${grupo.length === 1 ? ' Si devolvió todo, borra la venta.' : ''}`;
+    };
+    const pintarVista = () => {
+      const plan = calcular();
+      const x = store.obtener('movInventario', elegido());
+      const cuenta = store.obtener('cuentas', x.cuentaId)?.nombre;
+      montar($('[data-vista]', form), !plan ? html`<span class="texto-2">${ayudaDe()}</span>` : html`
+        <span>Vuelve al inventario: ${unidadesTexto(entero(form.elements.namedItem('unidades').value))} de ${nombreDe(x)}.</span>
+        ${plan.prestamo ? filaVivo('La deuda baja', formatoPesos(plan.baja)) : filaVivo(`Sale de ${cuenta || 'tu cuenta'}`, formatoPesos(plan.devuelto))}
+        ${plan.prestamo ? filaVivo('La venta queda en', formatoPesos(plan.total)) : ''}
+        ${plan.sobra > 0 ? html`<span>Ya abonó ${formatoPesos(plan.sobra)} de más: hay que devolvérselos.</span>` : ''}`);
+    };
+    form.addEventListener('input', pintarVista);
+    form.addEventListener('change', pintarVista);
+    pintarVista();
+
+    alEnviar(form, async () => {
+      const id = elegido();
+      const plan = calcular();
+      if (!plan) { mostrarErroresSeguro(form, { unidades: 'Revisa cuántas unidades' }); return; }
+      const mov = store.obtener('movInventario', id);
+      const prestamoId = mov.prestamoId;
+      const { cambiar, deshacer } = cambiosConVuelta();
+      await cambiar('movInventario', id, plan.mov);
+      if (plan.prestamo) await cambiar('prestamos', prestamoId, plan.prestamo);
+      cerrar(id);
+      let texto = plan.prestamo ? `Devolución anotada. La deuda bajó ${formatoPesos(plan.baja)}` : `Devolución anotada: salieron ${formatoPesos(plan.devuelto)}`;
+      if (plan.sobra > 0) {
+        await pausa();
+        const reembolso = planReembolso(store.datos(), prestamoId, plan.sobra);
+        const cuentas = [...new Set(reembolso.map((r) => store.obtener('cuentas', r.cuentaId)?.nombre).filter(Boolean))].join(' y ');
+        const si = await confirmar({ titulo: `Devuélvele ${formatoPesos(plan.sobra)}`, mensaje: `Ya te abonó más de lo que queda la venta (${formatoPesos(plan.total)}). ¿Ya le devolviste los ${formatoPesos(plan.sobra)}?${cuentas ? ` Se descuentan de ${cuentas}.` : ''}`, aceptar: 'Sí, ya se los devolví', cancelar: 'Todavía no' });
+        if (si) for (const r of reembolso) await cambiar('pagos', r.id, r.cambios);
+        else texto += `. Te falta devolverle ${formatoPesos(plan.sobra)}`;
+      }
+      avisoConDeshacer(texto, deshacer);
+    });
   });
 }
 

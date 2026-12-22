@@ -7,6 +7,9 @@
 .n-boton-mas[aria-current="page"] { background: var(--luka-50); }
 .n-pestanas { display: flex; gap: var(--e-1); max-width: 720px; margin: 0 auto; padding: var(--e-2) var(--e-4) 0; overflow-x: auto; scrollbar-width: none; position: relative; }
 .n-pestanas::-webkit-scrollbar { display: none; }
+.n-pestanas[data-mas="der"] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent); }
+.n-pestanas[data-mas="izq"] { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 56px), transparent); }
+.n-pestanas[data-mas="izq der"] { -webkit-mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent); mask-image: linear-gradient(to right, transparent, #000 56px, #000 calc(100% - 56px), transparent); }
 .n-pestana { flex: 1 0 auto; min-height: 44px; padding: 0 var(--e-3); display: inline-flex; align-items: center; justify-content: center; border-bottom: 3px solid var(--borde); color: var(--texto-2); font-weight: 600; font-size: var(--t-s); text-decoration: none; white-space: nowrap; }
 .n-pestana[aria-current="page"] { border-bottom-color: var(--luka); color: var(--luka-700); font-weight: 700; }
 .sin-shell .n-pestanas { display: none; }

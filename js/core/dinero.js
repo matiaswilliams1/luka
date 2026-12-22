@@ -30,7 +30,7 @@ export function formatoPorcentaje(fraccion, decimales = 2) {
 export function leerPesos(texto) {
   if (typeof texto === 'number') return Number.isFinite(texto) ? Math.round(texto) : null;
   if (typeof texto !== 'string') return null;
-  const t = texto.toLowerCase().replace(/\$/g, '').trim();
+  const t = texto.toLowerCase().replace(/\$/g, '').trim().replace(/\.$/, ''); // un punto suelto al final no estorba
   const m = t.match(/^(-)?\s*([\d.,\s]*\d)\s*(k|mil|millones|millón|millon|m)?$/);
   if (!m) return null;
   const signo = m[1] ? -1 : 1;
@@ -61,11 +61,21 @@ export function revisarPesos(texto) {
   return { valor: null, aviso: 'Revisa el valor: los puntos van cada tres cifras, por ejemplo 1.060.000' };
 }
 
+// Qué se está haciendo en el campo: sin esto «borré un cero de 1.000» y «escribí 1.00» se ven igual.
+let edicion = { borrando: false, antes: '', data: null };
+globalThis.document?.addEventListener('beforeinput', (ev) => {
+  edicion = { borrando: !!ev.inputType?.startsWith('delete'), antes: ev.target?.value ?? '', data: ev.data ?? null };
+}, true);
+
 // Escribiendo en un campo de pesos: pone los puntos de miles y deja el cursor junto al mismo dígito.
 // Solo actúa si el texto son dígitos y puntos (máx. 15 dígitos); si no, null y se formatea al salir.
-export function formatearEnVivo(texto, cursor) {
+export function formatearEnVivo(texto, cursor, { borrando, antes, data } = edicion) {
   const t = String(texto ?? '');
   if (!/^[\d.]*$/.test(t)) return null;
+  // Un punto seguido de menos de 3 cifras lo puso la persona (centavos): no se le quita, para avisarle.
+  // Solo se reacomoda si el número estaba bien puesto y lo que se hizo fue borrar o meter una cifra (1.000 → 1.00 → 100).
+  const sinPuntoNuevo = borrando || (!!data && !data.includes('.'));
+  if (/\.\d{0,2}$/.test(t) && !(sinPuntoNuevo && /^(\d{1,3}(\.\d{3})*)?$/.test(antes))) return null;
   const digitos = t.replace(/\./g, '');
   if (digitos.length > 15) return null;
   const c = Math.max(0, Math.min(Number(cursor) || 0, t.length));

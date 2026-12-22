@@ -9,10 +9,11 @@ import {
 } from '../ui/ui.js';
 import { formatoPesos, formatoMiles, revisarPesos, leerPesos } from '../core/dinero.js';
 import { ultimosUsados, atajosFrecuentes, cambiosDeSaldo, ultimoMovimiento, ordenarCategorias, textoEco, negocioDeCategoria, categoriaPorDefecto, categoriasDeFijos, categoriaEscrita, cuentasDeDiario, negocioPorTexto, personaEnTexto } from '../core/anotar.js';
-import { resumenEquipo } from '../core/equipo.js';
+import { resumenEquipo, adelantoAlBorrar } from '../core/equipo.js';
 import { cajaCuotas, conectarCuotas, guardarCompraTarjeta } from './tarjetas.js';
 import { abrirPagarEquipo } from './equipo.js';
 import { ofrecerRepartir } from './repartir.js';
+import { aportesDeReparto } from '../core/repartir.js';
 import { fechaAlBorrarPago } from '../core/recurrentes.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import { saldoCuenta } from '../core/capital.js';
@@ -47,6 +48,19 @@ async function preguntarYaEnSaldo(cuentaId, fecha) {
 }
 
 const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Borrar un ingreso repartido también devuelve lo apartado en metas. `volver` lo pone otra vez (Deshacer).
+async function borrarMovimiento(id) {
+  const aportes = aportesDeReparto(store.datos(), id);
+  await store.borrar('movimientos', id);
+  for (const a of aportes) await store.borrar('aportesMeta', a.id);
+  return {
+    volver: async () => {
+      await store.actualizar('movimientos', id, { deleted: false });
+      for (const a of aportes) await store.actualizar('aportesMeta', a.id, { deleted: false });
+    },
+  };
+}
 
 // La hoja se arma con lo que declaran los módulos activos (más «Clientes» si algún módulo cobra a clientes).
 function grupos() {
@@ -310,7 +324,11 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
       form.addEventListener('change', (ev) => {
         const n = ev.target?.name;
         if (n === 'categoriaId') { catTocada = true; seguirNegocio(); actualizarLinea(); }
-        else if (n === 'tipo') { pintarTipo(ev.target.value); ofrecerEquipo(); if (form.elements.nota.value) alEscribir(); }
+        else if (n === 'tipo') {
+          pintarTipo(ev.target.value, negTocado ? { negocioId: negocioElegido() } : {}); // lo escogido a mano se respeta
+          ofrecerEquipo(); if (form.elements.nota.value) alEscribir();
+          if (ev.target.value === 'ingreso') form.elements.valor.focus();
+        }
         else if (n === 'pago' || n === 'pagoOtro') alCambiarPago();
         else if (n === 'neg' || n === 'negOtro') { negTocado = true; ponerNegocio(negocioElegido()); actualizarLinea(); }
       });
@@ -346,7 +364,7 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
             categoriaId: a.categoriaId, negocioId: neg, nota: '',
           });
           toast(`Anotado: ${textoAtajo(cat(a.categoriaId), a.valor)}`, { tipo: 'ok', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
-            try { await store.borrar('movimientos', m.id); toast('Listo, se deshizo', { tipo: 'ok' }); }
+            try { await borrarMovimiento(m.id); toast('Listo, se deshizo', { tipo: 'ok' }); }
             catch (e) { console.error('Deshacer atajo:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
           } } });
           if (a.tipo === 'ingreso' && a.categoriaId !== 'cat-ventas') ofrecerRepartir({ col: 'movimientos', id: m.id });
@@ -438,7 +456,7 @@ function validarMovimiento(form, v, esTransf) {
 async function crearMovimiento(campos) {
   const m = await store.crear('movimientos', campos);
   toast(campos.tipo === 'gasto' ? '¡Gasto registrado!' : campos.tipo === 'ingreso' ? '¡Ingreso registrado!' : '¡Transferencia hecha!', { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
-    try { await store.borrar('movimientos', m.id); toast('Listo, se deshizo', { tipo: 'ok' }); }
+    try { await borrarMovimiento(m.id); toast('Listo, se deshizo', { tipo: 'ok' }); }
     catch (e) { console.error('Deshacer:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
   } } });
   if (campos.tipo === 'ingreso' && campos.categoriaId !== 'cat-ventas') ofrecerRepartir({ col: 'movimientos', id: m.id });
@@ -479,7 +497,7 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {})
         ${esTransf || !mostrarNegocio(d, editado) ? '' : selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: negocioIni, opciones: negocios })}
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '' })}
         ${boton(editado ? 'Guardar cambios' : 'Guardar', { tipo: 'submit', bloque: true })}
-        ${editado ? boton('Borrar', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
+        ${editado ? boton('Borrar', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-eliminar': '1' } }) : ''}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
@@ -488,10 +506,13 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {})
       const c = ev.target.closest('.campo'); c?.classList.remove('campo--error'); c?.querySelector('.campo__error')?.remove();
     });
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
-      if (await confirmar({ titulo: 'Borrar', mensaje: `¿Borrar este movimiento de ${formatoPesos(editado.valor)}?`, aceptar: 'Borrar', peligro: true })) {
+      const enMetas = aportesDeReparto(store.datos(), id).reduce((s, a) => s + a.valor, 0);
+      let vuelven = enMetas ? ` También vuelven ${formatoPesos(enMetas)} que apartaste en metas.` : '';
+      for (const a of adelantoAlBorrar(store.datos(), 'movimientos', [id])) vuelven += ` A ${a.nombre} ya le pagaste ${formatoPesos(a.valor)} de su parte: queda como adelanto.`;
+      if (await confirmar({ titulo: 'Borrar', mensaje: `¿Borrar este movimiento de ${formatoPesos(editado.valor)}?${vuelven}`, aceptar: 'Borrar', peligro: true })) {
         const rec = editado.recurrenteId ? store.obtener('recurrentes', editado.recurrenteId) : null;
         const antes = rec?.proximaFecha;
-        await store.borrar('movimientos', id);
+        const borrado = await borrarMovimiento(id);
         // V9: borrar el pago de un fijo lo deja otra vez pendiente.
         let aviso = 'Movimiento borrado';
         let devuelta = false;
@@ -502,7 +523,7 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {})
         }
         toast(aviso, { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
           try {
-            await store.actualizar('movimientos', id, { deleted: false });
+            await borrado.volver();
             if (devuelta) await store.actualizar('recurrentes', rec.id, { proximaFecha: antes });
             toast('Listo, se deshizo', { tipo: 'ok' });
           } catch (e) { console.error('Deshacer borrado:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }

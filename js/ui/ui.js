@@ -82,7 +82,11 @@ export function toqueRepetido(ev, ahora = Date.now()) {
   return rep;
 }
 
-export function toast(mensaje, { tipo = 'info', duracion = 3000, accion } = {}) {
+let ultimoAviso = null;
+export function toast(mensaje, { tipo = 'info', duracion = 3000, accion, fijo = false } = {}) {
+  // Uno solo a la vez: el nuevo reemplaza al viejo, salvo que el viejo (recién salido) traiga «Deshacer» y el nuevo no traiga botón.
+  const u = ultimoAviso;
+  if (u && !accion && Date.now() - u.t < 1000 && u.nodo.isConnected !== false && (u.fijo || (u.deshacer && tipo !== 'error' && u.nodo.querySelector?.('.toast__accion') !== null))) return;
   const t = document.createElement('div');
   t.className = `toast toast--${tipo}`;
   t.setAttribute('role', tipo === 'error' ? 'alert' : 'status');
@@ -92,6 +96,7 @@ export function toast(mensaje, { tipo = 'info', duracion = 3000, accion } = {}) 
   let cerrado = false;
   const quitar = () => {
     if (cerrado) return; cerrado = true;
+    if (ultimoAviso?.nodo === t) ultimoAviso = null; // ya tocado o vencido: no frena al siguiente
     t.classList.add('toast--sale');
     setTimeout(() => t.remove(), 220);
   };
@@ -102,8 +107,9 @@ export function toast(mensaje, { tipo = 'info', duracion = 3000, accion } = {}) 
     t.append(b);
   }
   const c = capaToasts();
-  while (c.children.length >= 2) c.firstChild.remove(); // más de dos tapan la lista
+  while (c.children.length) c.firstChild.remove();
   c.append(t);
+  ultimoAviso = { nodo: t, t: Date.now(), fijo, deshacer: accion?.texto === 'Deshacer' };
   setTimeout(quitar, accion ? Math.max(duracion, 8000) : duracion);
 }
 
@@ -114,9 +120,18 @@ let contadorHoja = 0;
 const cierresPorHash = new Set();
 
 window.addEventListener('popstate', () => { esperandoAtras = false; });
+// Se recargó con una ventana abierta: se quitan sus pasos del historial para que «atrás» no quede muerto.
+if (globalThis.history?.state?.hoja) { esperandoAtras = true; history.go(-(history.state.nivel || 1)); }
 window.addEventListener('hashchange', () => { for (const f of [...cierresPorHash]) f(); });
 
-const FOCO = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+// Las filas que hacen de botón se abren también con Enter y Espacio.
+document.addEventListener('keydown', (ev) => {
+  if ((ev.key !== 'Enter' && ev.key !== ' ') || ev.defaultPrevented || ev.repeat || !ev.target?.matches?.('[role="button"][tabindex="0"]:not(button, a, input)')) return;
+  ev.preventDefault();
+  ev.target.click();
+});
+
+const FOCO = 'summary, a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function abrirHoja({ titulo = '', contenido, alAbrir, ancho = 'normal' } = {}) {
   const idHoja = ++contadorHoja;
@@ -144,8 +159,9 @@ export function abrirHoja({ titulo = '', contenido, alAbrir, ancho = 'normal' } 
   if (contenido !== undefined) montar(cuerpo, contenido);
 
   let empujada = false;
+  const hashAlAbrir = globalThis.location?.hash;
   if (!esperandoAtras) {
-    try { history.pushState({ hoja: idHoja }, ''); empujada = true; } catch { /* sin historial: se cierra igual */ }
+    try { history.pushState({ hoja: idHoja, nivel: hojasAbiertas + 1 }, ''); empujada = true; } catch { /* sin historial: se cierra igual */ }
   }
   hojasAbiertas++;
   document.body.classList.add('hoja-abierta');
@@ -189,7 +205,8 @@ export function abrirHoja({ titulo = '', contenido, alAbrir, ancho = 'normal' } 
   function alAtras() {
     if (cerrando || !empujada) return;
     if (idHoja <= (history.state?.hoja ?? 0)) return;
-    if (escrito) { history.pushState({ hoja: idHoja }, ''); preguntarCierre(); return; }
+    // Si cambió la dirección no fue «atrás» sino un enlace: no se pregunta ni se vuelve a empujar el paso.
+    if (escrito && globalThis.location?.hash === hashAlAbrir) { history.pushState({ hoja: idHoja, nivel: hojasAbiertas }, ''); preguntarCierre(); return; }
     cerrando = true; empujada = false; limpiar();
   }
   function teclas(ev) {
@@ -199,7 +216,8 @@ export function abrirHoja({ titulo = '', contenido, alAbrir, ancho = 'normal' } 
     if (todas[todas.length - 1] !== fondo) return;
     if (ev.key === 'Escape') { ev.stopPropagation(); if (escrito) preguntarCierre(); else cerrar(); return; }
     if (ev.key === 'Tab') {
-      const f = $$(FOCO, hoja).filter((e) => e.offsetParent !== null);
+      // Lo de un desplegable cerrado no cuenta: si no, el «último» nunca recibe el foco y el Tab se sale.
+      const f = $$(FOCO, hoja).filter((e) => e.offsetParent !== null && !e.closest('details:not([open]) > :not(summary)'));
       if (!f.length) { ev.preventDefault(); return; }
       const primero = f[0], ultimo = f[f.length - 1];
       if (ev.shiftKey && (document.activeElement === primero || document.activeElement === hoja)) { ev.preventDefault(); ultimo.focus(); }
@@ -217,6 +235,16 @@ export function abrirHoja({ titulo = '', contenido, alAbrir, ancho = 'normal' } 
     if (escrito) toast('Toca la X para cerrar sin guardar'); else cerrar();
   });
   hoja.addEventListener('click', (e) => { if (e.target instanceof Element && e.target.closest('[data-cerrar]')) cerrar(); });
+  // Un enlace dentro de la ventana ocupa el paso de la ventana en el historial: así «atrás» no queda muerto.
+  hoja.addEventListener('click', async (e) => {
+    const a = e.target instanceof Element ? e.target.closest('a[href^="#/"]') : null;
+    if (!a || a.target || e.defaultPrevented || !empujada || cerrando) return;
+    e.preventDefault();
+    const irA = () => location.replace(a.getAttribute('href'));
+    if (!escrito) { irA(); return; }
+    if (!await confirmar({ titulo: '¿Cerrar sin guardar?', aceptar: 'Cerrar sin guardar', cancelar: 'Seguir escribiendo', peligro: true })) return;
+    if (esperandoAtras) window.addEventListener('popstate', irA, { once: true }); else irA();
+  });
 
   // T15: el primer campo de escribir queda listo en todos los anchos (en el celular abre el teclado).
   const foco = $('[autofocus]', cuerpo) || $$('input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]):not([type="date"]), textarea', cuerpo).find((e) => !e.disabled && e.offsetParent !== null);

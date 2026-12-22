@@ -1,6 +1,6 @@
 // Saldos de cuentas, cartera, patrimonio neto y flujos de caja. Módulo puro.
 // No importa motores de otras piezas: lee los campos del esquema.
-import { estadoPrestamo } from './prestamos.js';
+import { estadoPrestamo, pagadoDeMas } from './prestamos.js';
 import { hoy as hoyBogota } from './fechas.js';
 import { opcionesPago } from './anotar.js';
 
@@ -62,6 +62,12 @@ export function entradas(datos) {
   for (const g of vivos(datos.pagosTarjeta)) {
     const t = por(datos.tarjetas, g.tarjetaId);
     poner(g.cuentaId, g.fecha, -g.valor, `Pago tarjeta ${t ? t.nombre : ''}`.trim(), g.nota, 'pagosTarjeta', g.id, g.createdAt);
+  }
+  // Avance en efectivo: plata prestada por la tarjeta que entra a una cuenta (como «te prestaron», no es ingreso).
+  for (const k of vivos(datos.comprasTarjeta)) {
+    if (!k.avance) continue;
+    const t = por(datos.tarjetas, k.tarjetaId);
+    poner(k.cuentaId, k.fecha, k.valor, `Avance de ${t ? t.nombre : 'tarjeta'}`, k.descripcion || k.nota, 'comprasTarjeta', k.id, k.createdAt, false, k.negocioId);
   }
   for (const g of vivos(datos.pagosEquipo)) {
     const p = (datos.equipo || []).find((x) => x.id === g.equipoId); // aunque se haya borrado, el pago conserva su nombre
@@ -127,18 +133,55 @@ export function flujosCaja(datos, desde, hasta) {
     .map(({ fecha, valor, cuentaId, titulo, detalle, ref, negocioId }) => ({ fecha, valor, cuentaId, titulo, detalle, ref, negocioId }));
 }
 
-const TODO = ['0000-01-01', '9999-12-31'];
-/** X51: plata prestada (o vendida a crédito) que no ha vuelto. Los intereses que faltan no cuentan; los ya cobrados tampoco la bajan,
- * porque ya se sumaron como ganancia. Si viene de una renovación, sigue la cadena hasta lo que de verdad se entregó. */
-export function capitalSinVolver(p, datos, hoy) {
+/** Lo entregado (en toda la cadena de renovaciones) que no ha vuelto, perdonado incluido: la pérdida si el préstamo ya se cerró.
+ * Los intereses que faltan no cuentan; los ya cobrados tampoco la bajan, porque ya se sumaron como ganancia. */
+export function sinRecuperar(p, datos, hoy) {
   if (p.porCompletar && !(p.entregado > 0)) return 0; // no se sabe cuánto se entregó
-  const pagos = vivos(datos.pagos).filter((g) => g.prestamoId === p.id);
+  const { capital, pagos, partes } = repartoGanancia(p, datos);
   const cobrado = pagos.filter((g) => g.tipo === 'pago').reduce((s, g) => s + g.valor, 0);
-  const intereses = interesesCobrados({ prestamos: [p], pagos }, ...TODO).reduce((s, t) => s + t.valor, 0);
+  const ganado = partes.reduce((s, x) => s + x.valor, 0);
+  const falta = Math.max(0, capital - cobrado + ganado);
+  if (!p.importado) return falta;
+  const est = estadoPrestamo(p, pagos, hoy); // importado: el total puede ser solo lo que faltaba, no hay pérdida que inventar
+  return Math.min(falta, est.saldo + est.descontado);
+}
+
+/** X51: plata prestada (o vendida a crédito) que todavía deben. Nunca más que el saldo: lo perdonado no lo debe nadie. */
+export function capitalSinVolver(p, datos, hoy) {
+  return Math.min(sinRecuperar(p, datos, hoy), estadoPrestamo(p, datos.pagos, hoy).saldo);
+}
+
+// Ganancia de cada pago: la mora cuenta entera y el resto se reparte en proporción a lo que falta de ganancia y de total.
+// Así al terminar la suma es exacta (todo lo recibido − lo entregado) y un perdón no cambia los meses ya contados.
+function repartoGanancia(p, datos) {
+  const pagos = vivos(datos.pagos).filter((g) => g.prestamoId === p.id);
   const viejo = p.renovadoDe ? vivos(datos.prestamos).find((x) => x.id === p.renovadoDe) : null;
-  const deAntes = viejo && !viejo.porCompletar ? capitalSinVolver(viejo, datos, hoy) : p.arrastre || 0;
-  const est = estadoPrestamo(p, pagos, hoy);
-  return Math.max(0, Math.min((p.entregado || 0) + deAntes - cobrado + intereses, est.saldo + est.descontado));
+  // El saldo que viene de una renovación no es plata nueva: solo cuenta lo que del anterior no había vuelto.
+  const capital = (p.entregado || 0) + (viejo && !viejo.porCompletar ? sinRecuperar(viejo, datos, '9999-12-31') : p.arrastre || 0);
+  if (!(p.totalDevolver > 0)) return { capital, pagos, partes: [] };
+  const fin = pagos.reduce((f, g) => (g.fecha > f ? g.fecha : f), p.fechaInicio || '');
+  let base = p.totalDevolver, ganancia = Math.max(0, base - capital);
+  const partes = [];
+  for (const { ev, mora } of estadoPrestamo({ ...p, estado: 'activo' }, pagos, fin).aplicados) {
+    const cuota = ev.valor - mora, dentro = Math.min(cuota, Math.max(0, base));
+    let parte = 0;
+    if (ev.tipo === 'descuento') ganancia = Math.max(0, ganancia - cuota); // lo perdonado sale de la ganancia que faltaba
+    else {
+      if (base > 0) parte = Math.round((dentro * ganancia) / base);
+      ganancia -= parte;
+      // Lo que sobra sobre lo debido es recargo: se pagó con fecha anterior a cuando la mora se causó.
+      const recargo = mora + cuota - dentro;
+      partes.push({ pago: ev, valor: recargo + parte, mora: recargo });
+    }
+    base -= cuota;
+  }
+  // En una venta, lo abonado de más (devolvió algo o le bajaste el precio) es plata del cliente, no ganancia.
+  let ajena = (p.origen === 'venta' || p.fiado) && partes.some((x) => x.mora > 0) ? pagadoDeMas(datos, p, fin) : 0;
+  for (const x of partes.reverse()) {
+    const q = Math.min(ajena, x.mora);
+    x.mora -= q; x.valor -= q; ajena -= q;
+  }
+  return { capital, pagos, partes: partes.reverse() };
 }
 
 export function carteraPorCobrar(datos, hoy) {
@@ -181,22 +224,22 @@ export function patrimonioNeto(datos, hoy, aportes = { tienes: [], debes: [] }) 
   return { neto: t - d, tienes: { total: t, lineas: tienes }, debes: { total: d, lineas: debes } };
 }
 
-// Intereses ganados con préstamos: cada pago trae una parte de ganancia proporcional al total.
+// Ganancia cobrada de préstamos (intereses y mora). `mora` dice cuánto de `valor` fue recargo.
 export function interesesCobrados(datos, desde, hasta) {
   const clientes = vivos(datos.clientes);
+  const enRango = (g) => g.tipo === 'pago' && g.fecha >= desde && g.fecha <= hasta;
+  const conPago = new Set(vivos(datos.pagos).filter(enRango).map((g) => g.prestamoId));
   const out = [];
-  for (const g of vivos(datos.pagos)) {
-    if (g.tipo !== 'pago' || g.fecha < desde || g.fecha > hasta) continue;
-    const p = por(datos.prestamos, g.prestamoId);
-    if (!p || !(p.totalDevolver > 0)) continue;
-    if (p.porCompletar && !(p.entregado > 0)) continue; // no se sabe cuánto ganó
-    const interes = Math.round(g.valor * (p.totalDevolver - (p.entregado || 0) - (p.arrastre || 0)) / p.totalDevolver);
-    if (interes <= 0) continue;
+  for (const p of vivos(datos.prestamos)) {
+    if (!conPago.has(p.id) || (p.porCompletar && !(p.entregado > 0))) continue; // sin lo entregado no se sabe cuánto ganó
     const cli = clientes.find((c) => c.id === p.clienteId);
-    out.push({
-      fecha: g.fecha, tipo: 'ingreso', valor: interes, categoriaId: 'cat-intereses', negocioId: p.negocioId || 'neg-prestamos',
-      origen: 'pagos', ref: { col: 'pagos', id: g.id }, texto: `Intereses de ${cli ? cli.nombre : 'un cliente'}`,
-    });
+    for (const { pago: g, valor, mora } of repartoGanancia(p, datos).partes) {
+      if (!enRango(g) || valor <= 0) continue;
+      out.push({
+        fecha: g.fecha, tipo: 'ingreso', valor, ...(mora > 0 ? { mora } : {}), categoriaId: 'cat-intereses', negocioId: p.negocioId || 'neg-prestamos',
+        origen: 'pagos', ref: { col: 'pagos', id: g.id }, texto: `Intereses de ${cli ? cli.nombre : 'un cliente'}`,
+      });
+    }
   }
   return out;
 }

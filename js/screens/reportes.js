@@ -98,7 +98,7 @@ export function bloqueGanancia(filas) {
         ? lineas([['Servicios', g.servicios], ['Productos', g.productos], ['Otras ventas', g.vendiste - g.servicios - g.productos]])
         : html`<div class="di-linea"><span>${g.conVentas ? 'Vendiste' : 'Facturaste'}</span><strong>${formatoPesos(g.vendiste)}</strong></div>`}
       ${g.fiadoSinCosto > 0 ? html`<p class="texto-2 di-nota di-gris">Además fiaste ${formatoPesos(g.fiadoSinCosto)} sin anotar el costo: no se cuenta en la ganancia</p>` : ''}
-      ${g.intereses > 0 ? html`<div class="di-linea"><span class="${soloIntereses ? '' : 'texto-2'}">${soloIntereses ? 'Intereses cobrados' : '+ Intereses cobrados'}</span><strong>${formatoPesos(g.intereses)}</strong></div>` : ''}
+      ${[['Intereses cobrados', g.intereses - (g.mora || 0)], ['Mora cobrada', g.mora || 0]].filter(([, v]) => v > 0).map(([t, v], i) => html`<div class="di-linea"><span class="${soloIntereses ? '' : 'texto-2'}">${soloIntereses && !i ? t : `+ ${t}`}</span><strong>${formatoPesos(v)}</strong></div>`)}
       ${lineas([['− Costo de lo vendido', g.costo - g.perdido], ['− Mercancía perdida', g.perdido]])}
       ${g.negocioId === 'neg-personal' ? '' : html`<div class="di-linea"><span class="texto-2">− Gastos del negocio</span><strong>${formatoPesos(g.gastos)}</strong></div>`}
       ${lineas([['− La parte de tu equipo o socios', g.equipo], ['− Comprado con tarjeta (se paga después)', g.conTarjeta], ['− Prestado que no te pagaron', g.noPagaron]])}
@@ -160,7 +160,7 @@ function pintarReportes(cont) {
     </section>` : '';
   };
   const secCategorias = () => {
-    const gastosHormiga = enPeriodo.some((t) => t.tipo === 'gasto' && t.valor <= 15000);
+    const gastosHormiga = enPeriodo.some((t) => t.tipo === 'gasto' && t.origen !== 'equipo' && t.valor <= 15000);
     const intereses = bal.gastosPor.interesesDeudas + bal.gastosPor.cargosTarjeta;
     const filas = filasCategorias(bal.porCategoria.gasto, d.categorias);
     // Vacía solo sale cuando no hay ningún dato: es el aviso de «aún no hay nada».

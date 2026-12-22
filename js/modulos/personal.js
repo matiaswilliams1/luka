@@ -70,7 +70,7 @@ async function saltar(rec) {
   const desde = rec.proximaFecha;
   const cambios = { ...omitir(rec), ultimoSalto: { fecha: hoy(), desde } };
   await store.actualizar('recurrentes', rec.id, cambios);
-  toast(`Saltado este mes. Vuelve el ${formatoCorto(cambios.proximaFecha)}`, {
+  toast(`Saltado ${rec.frecuencia === 'dos-al-mes' ? 'esta vez' : 'este mes'}. Vuelve el ${formatoCorto(cambios.proximaFecha)}`, {
     tipo: 'ok', duracion: 6000,
     accion: { texto: 'Deshacer', alTocar: async () => {
       try { await store.actualizar('recurrentes', rec.id, { proximaFecha: desde, ultimoSalto: null }); toast('Listo, se deshizo'); }

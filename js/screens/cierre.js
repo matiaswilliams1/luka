@@ -5,10 +5,11 @@ import { hoy } from '../core/fechas.js';
 import { formatoPesos as $p } from '../core/dinero.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import { usaNegocios } from '../core/perfil.js';
-import { ventasDeHoy, resumenCobros } from '../core/inicio.js';
-import { itemsFecha } from '../modulos/registro.js';
-import { debesAlEquipo } from '../core/equipo.js';
-import { cuentasDeCierre, movidoHoy, diaDeCuenta, negocioQueVende, planCierre, juntarCierre, cierreDe, anotadoAlCerrar, sinLoAnotado } from '../core/cierre.js';
+import { resumenCobros } from '../core/inicio.js';
+import { itemsFecha, transacciones } from '../modulos/registro.js';
+import { resumenEquipo } from '../core/equipo.js';
+import { ventasDelRango } from '../core/reportes.js';
+import { cuentasDeCierre, movidoHoy, diaDeCuenta, negocioQueVende, negocioDelGasto, planCierre, juntarCierre, cierreDe, anotadoAlCerrar, sinLoAnotado } from '../core/cierre.js';
 
 export async function abrirCierre() {
   const d = store.datos();
@@ -18,30 +19,34 @@ export async function abrirCierre() {
   const vende = !!negocioQueVende(d);
   const casa = usaNegocios(d);
   const dia = movidoHoy(d, h);
-  const vendido = vende ? ventasDeHoy(d, h).vendido : 0;
+  const ventas = vende ? ventasDelRango({ datos: d, transacciones: transacciones(d, h, h), desde: h, hasta: h, hoy: h }) : { vendido: 0, productos: 0, fiado: 0 };
   const servicios = (d.serviciosPrestados || []).filter((s) => !s.deleted && s.fecha === h).reduce((s, x) => s + x.valor, 0);
-  const alEquipo = debesAlEquipo(d).ya;
+  const alEquipo = resumenEquipo(d).filter((p) => p.debes > 0);
   let cobros = null;
   if (modulosEfectivos(d.ajustes, d).has('prestamos')) {
     try { cobros = resumenCobros(itemsFecha(d, { desde: null, hasta: h, hoy: h })); } catch (e) { console.error('Cierre · cobros:', e?.message); }
   }
   const cuentas = [principal, ...otras];
+  const unEfectivo = cuentas.filter((c) => c.tipo === 'efectivo').length === 1; // con dos hay que decir cuál se cuenta
   const anotado = anotadoAlCerrar(d, cierreDe(d, h));
   const base = sinLoAnotado(d, anotado, cuentas.map((c) => c.id));
   const dias = new Map(cuentas.map((c) => [c.id, diaDeCuenta(base, c.id, h)]));
 
+  const enNegocio = { valor: 'negocio', texto: 'Lo gasté en el negocio' };
   const opciones = (sobra) => (sobra
     ? [...(vende ? [{ valor: 'venta', texto: 'Son ventas del día' }] : []), { valor: 'ingreso', texto: 'Es otro ingreso' }]
-    : [vende ? { valor: 'negocio', texto: 'Lo gasté en el negocio' } : { valor: 'gasto', texto: 'Lo gasté' }, ...(casa ? [{ valor: 'casa', texto: 'Saqué para la casa' }] : [])]
+    : vende ? [enNegocio, ...(casa ? [{ valor: 'casa', texto: 'Saqué para la casa' }] : [])]
+    : negocioDelGasto(d) ? [{ valor: 'gasto', texto: 'Lo gasté en lo personal' }, enNegocio]
+    : [{ valor: 'gasto', texto: 'Lo gasté' }, ...(casa ? [{ valor: 'casa', texto: 'Saqué para la casa' }] : [])]
   ).concat({ valor: 'dejar', texto: 'Dejarlo así' });
 
   const bloqueCuenta = (c, i) => {
     const x = dias.get(c.id);
     const efectivo = c.tipo === 'efectivo';
     return html`<div class="ci-cuenta pila pila--chica" data-cuenta="${c.id}">
-      <h3>${i === 0 ? (efectivo ? 'Cuenta tu efectivo' : `Revisa ${c.nombre}`) : c.nombre}</h3>
+      <h3>${i === 0 ? (efectivo ? (unEfectivo ? 'Cuenta tu efectivo' : `Cuenta lo que hay en ${c.nombre}`) : `Revisa ${c.nombre}`) : c.nombre}</h3>
       <p class="texto-2">Empezaste con ${$p(x.antes)} + entró ${$p(x.entro)} − salió ${$p(x.salio)} = <strong>debes tener ${$p(x.esperado)}</strong>${anotado.has(c.id) ? ` (sin los ${$p(anotado.get(c.id).mov.valor)} que anotaste al cerrar)` : ''}</p>
-      ${campoDinero({ nombre: `c_${c.id}`, etiqueta: i === 0 && efectivo ? '¿Cuánto hay?' : `¿Cuánto hay en ${c.nombre}?` })}
+      ${campoDinero({ nombre: `c_${c.id}`, etiqueta: i === 0 && efectivo && unEfectivo ? '¿Cuánto hay?' : `¿Cuánto hay en ${c.nombre}?` })}
       <p class="ci-estado" role="status" aria-live="polite"></p>
       <div class="ci-que" data-que></div>
     </div>`;
@@ -51,8 +56,8 @@ export async function abrirCierre() {
     titulo: 'Cerrar el día',
     contenido: html`<form class="pila ci-form" novalidate>
       ${cierreDe(d, h) ? html`<p class="texto-2">Ya cerraste hoy. Si cuentas otra vez, lo nuevo reemplaza lo que anotaste al cerrar.</p>` : ''}
-      <p class="ci-resumen">Hoy entró <strong>${$p(dia.entro)}</strong> · salió <strong>${$p(dia.salio)}</strong>${vendido ? html` · Vendiste${(d.productos || []).some((p) => !p.deleted) ? ' en productos' : ''} <strong>${$p(vendido)}</strong>` : ''}${servicios ? html` · Servicios <strong>${$p(servicios)}</strong>` : ''}</p>
-      ${alEquipo > 0 ? html`<p class="texto-2">A tu equipo le debes ${$p(alEquipo)} · <a class="ci-ver" href="#/equipo">Ver</a></p>` : ''}
+      <p class="ci-resumen">Hoy entró <strong>${$p(dia.entro)}</strong> · salió <strong>${$p(dia.salio)}</strong>${ventas.vendido ? html` · Vendiste${servicios && ventas.productos === ventas.vendido ? ' en productos' : ''} <strong>${$p(ventas.vendido)}</strong>` : ''}${ventas.fiado ? html` · ${ventas.vendido ? 'Además fiaste' : 'Fiaste'} <strong>${$p(ventas.fiado)}</strong>` : ''}${servicios ? html` · Servicios <strong>${$p(servicios)}</strong>` : ''}</p>
+      ${alEquipo.map((p) => html`<p class="hilera hilera--entre ci-equipo"><span class="texto-2">A ${p.nombre} le debes <strong>${$p(p.debes)}</strong></span><a class="btn btn--secundario btn--chico ci-ver" href="#/equipo" aria-label="Pagar a ${p.nombre}">Pagar</a></p>`)}
       ${cobros && cobros.total > 0 ? html`<p class="texto-2">Debías cobrar ${$p(cobros.total)} · cobraste ${$p(cobros.cobrado)}${cobros.pendientes.length ? ` · quedaron debiendo: ${cobros.pendientes.map((p) => p.nombre).join(', ')}` : ''}</p>` : ''}
       ${bloqueCuenta(principal, 0)}
       ${otras.length ? html`<details class="ci-otras"><summary>También revisar ${otras.length === 1 ? otras[0].nombre : `${otras[0].nombre}…`}</summary><div class="pila">${otras.map((c) => bloqueCuenta(c, 1))}</div></details>` : ''}

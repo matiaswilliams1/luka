@@ -4,6 +4,9 @@ import { sumarDias, sumarMeses, diasEntre, formatoCorto } from './fechas.js';
 import { capitalTotal, flujosCaja } from './capital.js';
 import { estadoProducto } from './inventario.js';
 import { siguienteFecha } from './recurrentes.js';
+import { proximoPagoTarjetas } from './tarjetas.js';
+import { apartadoMetas } from './metas.js';
+import { fechasEquipo } from './equipo.js';
 import { formatoPesos } from './dinero.js';
 
 // perfil.js (pieza C) trae esTienda; si aún no está, un respaldo sencillo: «tienda» puesta a mano o un negocio propio.
@@ -107,6 +110,24 @@ export function puedesGastar({ datos, hoy, items, tarjetas, apartado = 0 }) {
   const yaContado = libreHasta({ items: (items || []).filter((it) => it.modulo === 'deudas' || it.modulo === 'tarjetas'), tarjetas, hasta: hz.hasta < finMes ? hz.hasta : finMes }).descontado;
   return { ...L, hz, enCuentas: cuentas.total, inversiones, apartado, plan: faltaDelPlanMes(datos, hoy, Number(datos.ajustes?.presupuestoDeudas) || 0, yaContado) };
 }
+
+// La cifra de Inicio. Repartir la usa igual, con los datos como van a quedar. `itemsFecha` es el de modulos/registro.
+export function cifraLibre(datos, hoy, itemsFecha) {
+  const { hasta } = horizonteLibre(datos, hoy);
+  const items = [...itemsFecha(datos, { desde: null, hasta: hoy, hoy }), ...itemsFecha(datos, { desde: sumarDias(hoy, 1), hasta, hoy }),
+    // La parte del socio ya cobrada no es plata propia, aunque se le pague después del próximo ingreso.
+    ...fechasEquipo(datos, { desde: sumarDias(hasta, 1), hasta: '9999-12-31', hoy }).map((it) => ({ ...it, fecha: hasta }))];
+  return puedesGastar({ datos, hoy, items, tarjetas: proximoPagoTarjetas(datos, hoy), apartado: apartadoMetas(datos.metas, datos.aportesMeta).total });
+}
+
+// Cuentas a las que aún no se les ha puesto el saldo: con ellas no hay cifra que sea cierta.
+export const sinSaldo = (datos) => vivos(datos?.cuentas).filter((c) => c.saldoPorPoner && !c.archivada);
+export const nombresCuentas = (cuentas) => cuentas.map((c) => c.nombre).join(', ').replace(/, ([^,]*)$/, ' y $1');
+
+// «Deshacer» de una fila de cobro quita solo el último pago de hoy de ese préstamo.
+export const ultimoPagoDeHoy = (pagos, prestamoId, hoy) => vivos(pagos)
+  .filter((x) => x.prestamoId === prestamoId && x.tipo === 'pago' && x.fecha === hoy)
+  .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || ''))).pop() || null;
 
 // X32: cuando no alcanza, la frase dice la causa de verdad: metas, cuentas en negativo o pagos.
 // Devuelve la cifra que se muestra grande (`falta`, 0 si no hace falta plata para pagos) y su frase.
@@ -378,9 +399,9 @@ export function resumenHecho(items) {
   return { n, total };
 }
 
-// La racha en Inicio: lo que eligió la persona; si no eligió, solo para el prestamista.
-export function mostrarRacha(ajustes, perfil) {
-  return typeof ajustes?.rachaEnInicio === 'boolean' ? ajustes.rachaEnInicio : perfil === 'prestamista';
+// La racha sale en Inicio para todos, salvo quien la apagó.
+export function mostrarRacha(ajustes) {
+  return ajustes?.rachaEnInicio !== false;
 }
 
 // Capital total en sus partes: en cuentas + en la calle = total siempre (C13).

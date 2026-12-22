@@ -36,6 +36,16 @@ function unirAjustes(a, b, datosA, datosB) {
   return { ...(p || {}), ...(g || {}) };
 }
 
+// La misma cuenta creada en dos celulares: la que no tiene saldo puesto nunca borra el saldo que alguien escribió en el otro.
+function unirCuentas(a, b) {
+  const g = unirRegistros(a, b);
+  const p = g === a ? b : a;
+  if (!g?.saldoPorPoner || g.deleted || !p || p.deleted || p.saldoPorPoner) return g;
+  // Un instante después de las dos: así otra pestaña que tenga la versión sin saldo no la guarda encima.
+  const t = Date.parse(g.updatedAt);
+  return { ...g, saldoInicial: p.saldoInicial, saldoPorPoner: false, ...(t && { updatedAt: new Date(t + 1).toISOString() }) };
+}
+
 export function unirDocumentos(local, remoto) {
   const colecciones = {};
   // También las colecciones desconocidas (de una versión futura): nunca se pierden al unir.
@@ -46,7 +56,7 @@ export function unirDocumentos(local, remoto) {
     const mapa = new Map();
     for (const r of [...(local.colecciones?.[c] || []), ...(remoto.colecciones?.[c] || [])]) {
       const previo = mapa.get(r.id);
-      mapa.set(r.id, (c === 'deudas' && previo && unirEdiciones(previo, r, colecciones.pagosDeuda)) || unirRegistros(previo, r));
+      mapa.set(r.id, (c === 'deudas' && previo && unirEdiciones(previo, r, colecciones.pagosDeuda)) || (c === 'cuentas' ? unirCuentas : unirRegistros)(previo, r));
     }
     colecciones[c] = [...mapa.values()].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
   }
@@ -57,4 +67,60 @@ export function unirDocumentos(local, remoto) {
     ajustes: unirAjustes(local.ajustes, remoto.ajustes, tieneDatos(local), tieneDatos(remoto)),
     colecciones,
   };
+}
+
+// ---------- Volver a una copia y cuentas repetidas ----------
+const NO_VOLVER = new Set(['fotos', 'actividad', 'logros', 'historial']); // las fotos no se tocan; lo demás lo anota la app sola
+const sinMarca = (r) => estable({ ...r, updatedAt: undefined });
+
+// Deja `actual` como `copia` (ambos ya migrados). Todo queda con la hora `en` para que gane al unir con Drive u otro celular.
+// Devuelve el documento nuevo (no muta), cuántos registros cambian a la vista y si la copia trae algo borrado o cambiado aquí después.
+export function volverADocumento(actual, copia, ajustesCopia, en = new Date().toISOString()) {
+  const todos = [actual, copia].flatMap((d) => Object.values(d.colecciones).flat()).map((r) => r.updatedAt || '');
+  const tope = todos.reduce((m, x) => (x > m ? x : m), '');
+  const t = tope >= en ? new Date(Date.parse(tope) + 1).toISOString() : en; // un reloj adelantado no le gana a volver
+  const colecciones = {};
+  let cambios = 0, traeViejo = false;
+  for (const c of new Set([...Object.keys(actual.colecciones), ...Object.keys(copia.colecciones)])) {
+    const mios = new Map((actual.colecciones[c] || []).map((r) => [r.id, r]));
+    if (NO_VOLVER.has(c)) { colecciones[c] = [...mios.values()]; continue; }
+    const suyos = new Map((copia.colecciones[c] || []).map((r) => [r.id, r]));
+    colecciones[c] = [...new Set([...mios.keys(), ...suyos.keys()])].sort().map((id) => {
+      const mio = mios.get(id), suyo = suyos.get(id);
+      const queda = suyo && !suyo.deleted;
+      const hay = mio && !mio.deleted;
+      if (queda && (!hay || sinMarca(mio) !== sinMarca(suyo))) {
+        cambios++;
+        if (mio && (mio.deleted || (mio.updatedAt || '') > (suyo.updatedAt || ''))) traeViejo = true;
+      } else if (!queda && hay) cambios++;
+      return queda ? { ...suyo, updatedAt: t } : { ...(mio || suyo), deleted: true, updatedAt: t };
+    });
+  }
+  // El calendario es de la cuenta de Google: se queda el de ahora. Las listas de «ya hecho» que la copia no traía quedan vacías.
+  const ajustes = { ...actual.ajustes, ...ajustesCopia, updatedAt: t };
+  for (const [k, v] of Object.entries(actual.ajustes || {})) if (Array.isArray(v) && ajustesCopia?.[k] === undefined) ajustes[k] = [];
+  if (actual.ajustes?.calendario === undefined) delete ajustes.calendario;
+  else ajustes.calendario = actual.ajustes.calendario;
+  return { doc: { ...actual, ajustes, colecciones }, cambios, traeViejo };
+}
+
+const nombreCuenta = (c) => `${String(c.nombre || '').normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase()}|${c.tipo || ''}`;
+
+// Cuentas de `local` que solo repiten una de `otro` (mismo nombre y tipo, sin ningún movimiento ni referencia):
+// quedan borradas para no sumar la plata dos veces. Devuelve `local` u otra copia; no muta.
+export function sinCuentasRepetidas(local, otro, en = new Date().toISOString()) {
+  const ids = new Set((local.colecciones.cuentas || []).map((c) => c.id));
+  const nuevas = (otro.colecciones?.cuentas || []).filter((c) => !c.deleted && !ids.has(c.id));
+  if (!nuevas.length) return local;
+  const resto = JSON.stringify([local.ajustes, Object.entries(local.colecciones).filter(([c]) => c !== 'cuentas').map(([, l]) => l.filter((r) => !r.deleted))]);
+  let cambio = false;
+  const cuentas = local.colecciones.cuentas.map((c) => {
+    if (c.deleted || resto.includes(JSON.stringify(c.id))) return c;
+    const i = nuevas.findIndex((o) => nombreCuenta(o) === nombreCuenta(c) && !(o.saldoPorPoner && !c.saldoPorPoner)); // un saldo escrito aquí no se cambia por uno sin poner
+    if (i < 0) return c;
+    nuevas.splice(i, 1);
+    cambio = true;
+    return { ...c, deleted: true, updatedAt: en };
+  });
+  return cambio ? { ...local, colecciones: { ...local.colecciones, cuentas } } : local;
 }

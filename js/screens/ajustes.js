@@ -15,7 +15,7 @@ import { descargarRecordatorios, descargarArchivo } from '../ui/recordatorios.js
 import { modulosEfectivos } from '../data/esquema.js';
 import { activos as modulosActivos } from '../modulos/registro.js';
 
-const VERSION_APP = '27'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '28'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
 // «última copia en Drive: hoy 8:14 a. m.» (hora de Bogotá).
@@ -82,6 +82,36 @@ function hojaRegistro({ col, tipo, registro, alTerminar }) {
     try { await store.borrar(col, registro.id); cerrar(); alTerminar(); toast('Borrado'); }
     catch (e) { console.error('Borrar en ajustes:', e?.message); toast('No se pudo borrar', { tipo: 'error' }); }
   });
+}
+
+// La copia trae algo que aquí se borró o cambió: se pregunta, y «volver» se confirma en la misma ventana.
+async function preguntarComoCargar({ cambios, fotos }) {
+  let modo = null;
+  const { cerrada } = abrirHoja({
+    titulo: 'Cargar copia',
+    contenido: html`<div class="pila" data-paso>
+      <p class="texto-2">Esta copia trae cosas que aquí borraste o cambiaste después. ¿Qué hacemos?</p>
+      ${boton('Agregar lo que falta', { bloque: true, attrs: { 'data-modo': 'agregar' } })}
+      <p class="campo__ayuda">No se borra nada. Lo que borraste o cambiaste se queda como está hoy.</p>
+      ${boton('Volver a como estaba en esta copia', { variante: 'secundario', bloque: true, attrs: { 'data-modo': 'volver' } })}
+      <p class="campo__ayuda">Lo que hiciste después de la copia se pierde.</p>
+    </div>`,
+    alAbrir: (el, cerrar) => delegar(el, 'click', '[data-modo]', (ev, b) => {
+      if (b.dataset.modo === 'volver') {
+        montar($('[data-paso]', el), html`
+          <p><strong>${cambios === 1 ? 'Cambia 1 registro' : `Cambian ${cambios} registros`}.</strong> Tus datos quedan como en la copia: lo creado después se borra y lo borrado vuelve.</p>
+          ${fotos ? html`<p class="texto-2">Ojo: ${fotos === 1 ? 'se pierde 1 foto' : `se pierden ${fotos} fotos`} de clientes o productos creados después.</p>` : ''}
+          <p class="texto-2">Antes se descarga sola una copia de como está hoy.</p>
+          ${boton('Sí, volver a la copia', { variante: 'peligro', bloque: true, attrs: { 'data-modo': 'confirmar-volver' } })}
+          ${boton('Cancelar', { variante: 'texto', bloque: true, attrs: { 'data-cerrar': true } })}`);
+        return;
+      }
+      modo = b.dataset.modo === 'agregar' ? 'agregar' : 'volver';
+      cerrar();
+    }),
+  });
+  await cerrada;
+  return modo;
 }
 
 registrarPantalla('ajustes', {
@@ -199,7 +229,7 @@ registrarPantalla('ajustes', {
               ${boton('Descargar copia de seguridad', { variante: 'secundario', attrs: { 'data-accion': 'exportar' } })}
               ${boton('Cargar copia', { variante: 'secundario', attrs: { 'data-accion': 'cargar' } })}
               <input type="file" accept=".json,application/json" class="oculto" data-ajuste="archivo" aria-label="Archivo de copia de seguridad">
-              <p class="campo__ayuda">Al cargar una copia, sus datos se unen con los que ya tienes. No se reemplaza ni se borra nada. La copia no incluye las fotos.</p>
+              <p class="campo__ayuda">Al cargar una copia, sus datos se unen con los que ya tienes. Si la copia trae algo que aquí borraste o cambiaste, te preguntamos qué hacer. La copia no incluye las fotos.</p>
               ${boton('Borrar datos de este celular o computador', { variante: 'peligro', attrs: { 'data-accion': 'borrar-datos' } })}
             </div>
           </section>
@@ -241,7 +271,7 @@ registrarPantalla('ajustes', {
           const n = store.pendientes();
           const ok = await confirmar({
             titulo: '¿Cerrar sesión?',
-            mensaje: n > 0 ? `Tienes ${n} ${n === 1 ? 'cambio que aún no se sube' : 'cambios que aún no se suben'} a Drive. Se quedan en este celular o computador y se subirán cuando vuelvas a entrar.` : 'Tus datos siguen guardados en tu Google Drive.',
+            mensaje: n > 0 ? `Tienes ${n} ${n === 1 ? 'cambio que aún no se sube' : 'cambios que aún no se suben'} a Drive. Se quedan en este celular o computador y se subirán cuando vuelvas a entrar.` : 'Tus datos siguen guardados en tu Google Drive y también en este celular o computador.',
             aceptar: 'Cerrar sesión',
           });
           if (!ok) return;
@@ -280,8 +310,16 @@ registrarPantalla('ajustes', {
           if (!archivo) return;
           let doc;
           try { doc = JSON.parse(await archivo.text()); } catch { toast('Ese archivo no es una copia de Luka$', { tipo: 'error' }); return; }
-          const r = await store.importarCopia(doc);
-          toast(r.nuevos ? `Copia cargada: ${r.nuevos} registros nuevos` : 'Copia cargada: no había nada nuevo', { tipo: 'ok' });
+          const cmp = store.compararCopia(doc);
+          const modo = cmp.traeViejo ? await preguntarComoCargar(cmp) : 'agregar';
+          if (modo === 'volver') {
+            descargarArchivo(`luka-antes-de-volver-${hoy()}.json`, JSON.stringify(store.exportarCopia(), null, 2), 'application/json');
+            await store.volverACopia(doc);
+            toast('Listo: todo quedó como en la copia', { tipo: 'ok', duracion: 6000 });
+          } else if (modo === 'agregar') {
+            const r = await store.importarCopia(doc);
+            toast(r.nuevos ? `Copia cargada: ${r.nuevos === 1 ? '1 registro nuevo' : `${r.nuevos} registros nuevos`}` : 'Copia cargada: no había nada nuevo', { tipo: 'ok' });
+          }
           pintar();
         } else if (el.dataset.ajuste === 'letraGrande') {
           await store.guardarAjustes({ letraGrande: el.checked });

@@ -30,12 +30,19 @@ export function diaDeCuenta(datos, cuentaId, hoy) {
   return { antes: esperado - entro + salio, entro, salio, esperado };
 }
 
-// El negocio al que van las «ventas del día», o null si la persona no vende.
+// El negocio donde la persona vende (para las ventas y el faltante del día, y para sus productos), o null si no vende.
+// Nunca uno que no exista: un negocio de servicios que además vende (p. ej. la barbería) recibe lo suyo.
 export function negocioQueVende(datos) {
-  const propios = vivos(datos.negocios).filter((n) => !DE_OTROS.includes(n.id));
-  if (modulosEfectivos(datos.ajustes, datos).has('compraventa')) return (propios.find((n) => n.id === 'neg-compraventa') || propios[0])?.id || 'neg-compraventa';
+  const todos = vivos(datos.negocios);
+  const propios = todos.filter((n) => !DE_OTROS.includes(n.id));
+  if (modulosEfectivos(datos.ajustes, datos).has('compraventa')) {
+    return (propios.find((n) => n.id === 'neg-compraventa') || propios[0] || todos.find((n) => n.id === 'neg-servicios'))?.id || 'neg-personal';
+  }
   return propios[0]?.id || null;
 }
+
+// El negocio al que se le carga un gasto del día: el que vende o, si solo presta servicios (barbería, despacho), ese.
+export const negocioDelGasto = (datos) => negocioQueVende(datos) || vivos(datos.negocios).find((n) => n.id === 'neg-servicios' || n.id === 'neg-comisiones')?.id || null;
 
 const QUE = {
   venta: { tipo: 'ingreso', categoriaId: 'cat-ventas', nota: 'Ventas del día' },
@@ -52,7 +59,7 @@ export function planCierre(datos, hoy, conteos) {
     const dif = contado - esperado;
     const q = QUE[que];
     const sirve = dif !== 0 && q && (dif > 0) === (q.tipo === 'ingreso');
-    const movimiento = sirve ? { ...q, valor: Math.abs(dif), fecha: hoy, cuentaId, negocioId: que === 'venta' || que === 'negocio' ? negocioQueVende(datos) || 'neg-personal' : 'neg-personal' } : null;
+    const movimiento = sirve ? { ...q, valor: Math.abs(dif), fecha: hoy, cuentaId, negocioId: (que === 'venta' ? negocioQueVende(datos) : que === 'negocio' ? negocioDelGasto(datos) : null) || 'neg-personal' } : null;
     return { cuentaId, contado, que, esperado, movimiento };
   });
 }

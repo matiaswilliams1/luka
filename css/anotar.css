@@ -32,7 +32,8 @@
 .p-rapido-linea { display: grid; grid-template-columns: minmax(0, 1fr) 44px 48px; align-items: center; gap: var(--e-2); }
 .p-rapido-linea strong { text-align: center; }
 .p-rapido-linea .btn { min-height: 48px; padding: 0 var(--e-3); }
-.p-rapido-linea [data-mas] { justify-content: space-between; text-align: left; white-space: normal; }
-/* El «−» siempre ocupa su sitio: así nada se corre al sumar. */
-.p-rapido-linea:not(.p-rapido-linea--on) [data-menos] { visibility: hidden; }
+.p-rapido-linea [data-mas] { justify-content: space-between; text-align: left; white-space: normal; padding-block: 8px; }
+/* Sin unidades no hay «−»: el producto usa todo el ancho. */
+.p-rapido-linea:not(.p-rapido-linea--on) { grid-template-columns: minmax(0, 1fr); }
+.p-rapido-linea:not(.p-rapido-linea--on) :is(strong, [data-menos]) { display: none; }
 .p-rapido-pie { position: sticky; bottom: calc(-1 * var(--e-5)); z-index: 2; display: flex; flex-direction: column; gap: var(--e-2); padding: var(--e-3) 0 var(--e-3); background: linear-gradient(to top, var(--superficie) 88%, transparent); }

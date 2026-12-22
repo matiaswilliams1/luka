@@ -10,6 +10,12 @@
 .cb-servicio { padding: var(--e-3) var(--e-4); }
 .n-ag-accion { display: flex; flex-direction: column; align-items: flex-end; gap: var(--e-1); margin-left: auto; flex-shrink: 0; max-width: 100%; text-align: right; }
 .n-ag-accion small { overflow-wrap: anywhere; }
+.n-ag-accion:empty { display: none; }
+/* En computador la acción tiene su columna fija: las cifras quedan una debajo de otra. */
+@media (min-width: 700px) {
+  .n-agenda .cb-fila { flex-wrap: nowrap; }
+  .n-agenda .n-ag-accion, .n-agenda .n-ag-accion:empty { display: flex; width: 220px; }
+}
 .cb-fila__l1 { gap: var(--e-4); }
 
 /* Cobranza: Llamar y WhatsApp, Quién me debe, ficha del cliente. */

@@ -1,6 +1,6 @@
 // «Pendientes › Me deben»: todo lo que te deben (préstamos, ventas a crédito, servicios y comisiones), la más atrasada primero.
 import * as store from '../data/store.js';
-import { html, montar, cifra, listaVacia } from '../ui/ui.js';
+import { html, montar, cifra, etiqueta, listaVacia } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { pintarFechas } from './agenda.js';
 import { formatoPesos } from '../core/dinero.js';
@@ -18,7 +18,7 @@ function filaPersona(p, hoyF) {
   const ruta = p.clienteId ? `cliente?id=${p.clienteId}` : p.items[0]?.ruta || 'comisiones';
   const wa = enlaceWhatsAppLibre(p.tel, textoCobroPersona(p, hoyF));
   const sub = p.diasAtraso > 0
-    ? html`<span class="cb-rojo">${p.diasAtraso} día${p.diasAtraso === 1 ? '' : 's'} de atraso</span>`
+    ? html`<span>${etiqueta(`Vencido hace ${p.diasAtraso} día${p.diasAtraso === 1 ? '' : 's'}`, 'peligro')}</span>`
     : lineaVence(p, hoyF);
   const ab = accionAbono(p);
   const abono = ab ? html`<button type="button" class="btn btn--secundario btn--chico cb-abono" data-abono="${ab.tipo === 'pago' ? ab.prestamoId : ab.clienteId}" data-tipo="${ab.tipo}">Me abonó</button>` : '';
@@ -41,7 +41,7 @@ function renderQuienDebe(cont) {
   montar(cont, html`<div class="pila pila--grande">
     ${r.personas.length ? html`<div class="tarjeta pila pila--chica">
       <div class="texto-2">Te deben en total</div>
-      ${cifra(r.total, { tam: 'l' })}
+      ${cifra(r.total, { tam: 'xl' })}
       ${r.vencido > 0 ? html`<div class="cb-rojo">Vencido ${formatoPesos(r.vencido)} (${r.nVencidos} vencido${r.nVencidos === 1 ? '' : 's'})</div>` : ''}
     </div>
     <div class="lista">${r.personas.map((p) => filaPersona(p, hoyF))}</div>` : listaVacia({ icono: '🎉', titulo: 'Nadie te debe', texto: '¡Todo cobrado!' })}

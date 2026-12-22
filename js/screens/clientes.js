@@ -6,8 +6,9 @@ import {
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos } from '../core/dinero.js';
-import { hoy, formatoCorto } from '../core/fechas.js';
+import { hoy, formatoCorto, formatoFecha } from '../core/fechas.js';
 import { estadoPrestamo, lineaCuentaAbierta } from '../core/prestamos.js';
+import { porDevolver } from '../core/inventario.js';
 import {
   loQueDebe, enlaceWhatsApp, textoRecordatorio, fechaDeCobro, cobrosDelCliente, quienMeDebe, historialCliente,
   resumenAnualCliente, fotosHuerfanas, textoEstadoCuenta, textoCobroPersona, nombreSaludo, lineaAlDia, formatoTelefono, enlaceWhatsAppLibre,
@@ -81,21 +82,28 @@ let busqueda = '';
 function filasClientes(d, hoyF) {
   const usaPrestamos = modulosEfectivos(d.ajustes, d).has('prestamos');
   const q = normalizarNombre(busqueda);
+  const atraso = new Map(quienMeDebe(d, hoyF).personas.map((p) => [p.clienteId, p.diasAtraso]));
   const lista = d.clientes
     .filter((c) => !q || normalizarNombre(c.nombre).includes(q))
-    .sort((a, b) => normalizarNombre(a.nombre).localeCompare(normalizarNombre(b.nombre)));
+    .map((c) => ({ ...c, dias: atraso.get(c.id) || 0, debe: loQueDebe(d, c.id, hoyF).total }))
+    // Primero el más atrasado, luego el que más debe.
+    .sort((a, b) => b.dias - a.dias || b.debe - a.debe || normalizarNombre(a.nombre).localeCompare(normalizarNombre(b.nombre)));
   if (!lista.length) {
     return d.clientes.length
       ? listaVacia({ icono: '🔍', titulo: 'Sin resultados', texto: 'Prueba con otro nombre.' })
       : listaVacia({ icono: '🙋', titulo: `Aún no tienes ${palabra().toLowerCase()}`, texto: 'Se crean solos al registrar un préstamo, una venta a crédito o un servicio. También puedes crearlos aquí.' });
   }
   return html`<div class="lista">${lista.map((c) => {
-    const { total } = loQueDebe(d, c.id, hoyF);
+    const total = c.debe;
     const cal = usaPrestamos ? CALIFICACIONES[c.calificacion] : null;
     const perdido = d.prestamos.some((p) => p.clienteId === c.id && p.estado === 'perdida');
     return fila({
       titulo: c.nombre,
-      subtitulo: [cal ? cal.emoji + ' ' + cal.texto : '', total > 0 ? `Debe ${formatoPesos(total)}` : perdido ? '' : 'Al día', perdido ? 'Ya no paga' : ''].filter(Boolean).join(' · '),
+      subtitulo: [
+        cal ? cal.emoji + ' ' + cal.texto : '',
+        c.dias > 0 ? etiqueta(`Vencido hace ${c.dias} día${c.dias === 1 ? '' : 's'}`, 'peligro') : total > 0 || perdido ? '' : 'Al día',
+        perdido ? 'Ya no paga' : '',
+      ].filter(Boolean).map((x, i) => html`${i ? ' · ' : ''}${x}`),
       derecha: total > 0 ? cifra(total, { tam: 's' }) : '',
       ruta: `cliente?id=${c.id}`,
       avatar: iniciales(c.nombre),
@@ -162,14 +170,17 @@ function renderCliente(cont, { id } = {}) {
     const w = enlaceWhatsApp(c.telefono, textoCobroPersona({ nombre: c.nombre, trato: c.trato, items: [it] }, hoyF));
     return html`<div class="cb-contacto"><a class="btn btn--secundario btn--chico" href="tel:${c.telefono}">Llamar</a>${w ? html`<a class="btn btn--secundario btn--chico" href="${w}" target="_blank" rel="noopener">WhatsApp</a>` : ''}</div>`;
   };
-  const filaHistorial = (h) => html`<span class="cb-historial__fecha">${formatoCorto(h.fecha)}</span><span>${h.texto}</span><span class="negrita">${formatoPesos(h.valor)}</span>`;
+  const filaHistorial = (h) => html`<span class="cb-historial__fecha">${formatoFecha(h.fecha)}</span><span>${h.texto}</span><span class="negrita">${formatoPesos(h.valor)}</span>`;
 
   // V30: el producto de una venta fiada o a cuotas (si la venta lo guardó).
   const productoDe = (p) => d.movInventario.find((m) => !m.deleted && m.productoId && (m.prestamoId === p.id || m.id === p.ventaId))?.productoId || null;
   const dato = (rotulo, valor) => (valor ? html`<div><div class="texto-3">${rotulo}</div><div>${valor}</div></div>` : '');
 
+  // Ventas en las que abonó de más (por una devolución o porque bajó el precio) y aún no se le ha devuelto.
+  const porVolver = items.map((x) => ({ id: x.p.id, valor: porDevolver(d, x.p.id, hoyF) })).filter((x) => x.valor > 0);
   const raiz = pintar(cont, html`
     <div class="pila pila--grande">
+      ${porVolver.map((x) => html`<div class="banner banner--alerta pila pila--chica"><div>Te falta devolverle ${formatoPesos(x.valor)}</div>${boton('Ya se los devolví', { attrs: { 'data-accion': 'ya-devolvi', 'data-id': x.id } })}</div>`)}
       <div class="tarjeta pila">
         <div class="hilera">
           ${avatar(c.nombre)}
@@ -180,7 +191,7 @@ function renderCliente(cont, { id } = {}) {
         </div>
         <div>
           <div class="texto-2">${debe.total > 0 ? 'Te debe' : 'Total que debe'}${lineaDeuda ? html` · <span class="${persona.diasAtraso > 0 ? 'cb-rojo' : ''}">${lineaDeuda}</span>` : ''}</div>
-          ${cifra(debe.total, { tam: 'l' })}
+          ${cifra(debe.total, { tam: 'xl' })}
           ${(anual.facturado || anual.cobrado) ? html`<div class="texto-2">${anual.soloPrestamos ? `Le he prestado este año ${formatoPesos(anual.prestado)}` : `Facturado este año ${formatoPesos(anual.facturado)}`} · Cobrado ${formatoPesos(anual.cobrado)}</div>` : ''}
         </div>
         <div class="hilera hilera--envolver cb-acciones">
@@ -259,6 +270,10 @@ function renderCliente(cont, { id } = {}) {
       <div>${boton('Borrar cliente', { variante: 'peligro', chico: true, icono: 'borrar', attrs: { 'data-accion': 'borrar' } })}</div>
     </div>`, {
     editar: () => abrirFormCliente({ id }),
+    'ya-devolvi': async (el) => {
+      await (await import('./inventario.js')).devolverSobrante(el.dataset.id);
+      renderCliente(cont, { id });
+    },
     'copiar-cuenta': () => abrirHojaCuenta(textoCuenta, c.telefono),
     'abonar-fiado': async () => {
       try {

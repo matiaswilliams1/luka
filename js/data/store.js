@@ -1,6 +1,6 @@
 // Estado en memoria + persistencia en IndexedDB. Todo cambio se guarda en el aparato antes de avisar.
 import { COLECCIONES, documentoVacio, migrar, nuevoId, ajustesPorDefecto, registrosDanados } from './esquema.js';
-import { unirDocumentos } from './union.js';
+import { unirDocumentos, volverADocumento, sinCuentasRepetidas } from './union.js';
 import { hoy } from '../core/fechas.js';
 import { conBitacora } from '../core/deudas.js';
 import * as db from './db.js';
@@ -20,6 +20,7 @@ let doc = null;
 let pend = new Map(); // "col:id" -> updatedAt
 let blobsLocales = new Set(); // ids de fotos con archivo en este celular o computador
 let cache = null;
+const borradosAqui = new Set(); // "col:id" que borró esta pestaña: su propio código sí puede volver a escribirlos
 const oyentes = new Set();
 const urls = new Map();
 
@@ -27,7 +28,9 @@ const ahora = () => new Date().toISOString();
 const validar = (col) => { if (!COLECCIONES.includes(col)) throw new Error('Colección desconocida'); };
 
 function reconstruir() {
-  cache = Object.fromEntries(COLECCIONES.map((c) => [c, doc.colecciones[c].filter((r) => !r.deleted)]));
+  // En el orden en que se crearon: al unir (Drive, copia, otra pestaña) el documento queda por identificador y las cuentas cambiarían de lugar.
+  const porCreacion = (a, b) => { const x = a.createdAt || '', y = b.createdAt || ''; return x < y ? -1 : x > y ? 1 : 0; };
+  cache = Object.fromEntries(COLECCIONES.map((c) => [c, doc.colecciones[c].filter((r) => !r.deleted).sort(porCreacion)]));
   cache.ajustes = doc.ajustes;
 }
 
@@ -145,7 +148,13 @@ export async function actualizar(col, id, cambios) {
   validar(col);
   const r = doc.colecciones[col].find((x) => x.id === id);
   if (!r) throw new Error('Registro no encontrado');
+  // Borrado en otra pestaña o celular: no se finge que se guardó.
+  if (r.deleted && cambios.deleted === undefined && col !== 'fotos' && !borradosAqui.has(`${col}:${id}`)) {
+    avisar({ col, tipo: 'ya-borrado' });
+    throw new Error('Esto ya se había borrado');
+  }
   const t = ahora();
+  if (cambios.estado && cambios.estado !== r.estado && CON_ACTIVIDAD.includes(col)) anotarActividad(hoy()); // cobrar lo que estaba por cobrar también es anotar
   Object.assign(r, col === 'deudas' ? conBitacora(r, cambios, t) : cambios, { id, createdAt: r.createdAt, updatedAt: t });
   pend.set(`${col}:${id}`, r.updatedAt);
   await confirmarCambio({ col, tipo: 'actualizar' });
@@ -157,6 +166,7 @@ export async function borrar(col, id) {
   const r = doc.colecciones[col].find((x) => x.id === id);
   if (!r) return;
   r.deleted = true;
+  borradosAqui.add(`${col}:${id}`);
   r.updatedAt = ahora();
   pend.set(`${col}:${id}`, r.updatedAt);
   await confirmarCambio({ col, tipo: 'borrar' });
@@ -247,24 +257,66 @@ function conservarEscrito(unidos, copia) {
   if (cambio) unidos.updatedAt = ahora();
 }
 
-export async function importarCopia(copia) {
+// Valores que la app nunca guarda (archivo alterado): decimales, gigantes o negativos donde no van.
+const CIFRAS = ['valor', 'saldoInicial', 'entregado', 'totalDevolver', 'arrastre', 'valorCuota', 'totalPagar', 'recibido', 'saldoCapital', 'cupo', 'cuotaManejo', 'pagoMinimo', 'pagoTotal', 'objetivo', 'unidades'];
+const imposible = (col, r) => CIFRAS.some((k) => {
+  const v = r?.[k];
+  if (typeof v !== 'number') return false;
+  if (k === 'unidades') return !(Math.abs(v) <= Number.MAX_SAFE_INTEGER);
+  return !Number.isSafeInteger(v) || (v < 0 && k !== 'saldoInicial' && col !== 'aportesMeta');
+});
+
+function validarCopia(copia) {
   if (!copia || copia.app !== 'luka') throw new Error('Ese archivo no es una copia de Luka$');
-  const danados = registrosDanados(copia);
+  const raros = Object.entries(copia.colecciones || {}).reduce((n, [col, l]) => n + (Array.isArray(l) ? l.filter((r) => r && !r.deleted && imposible(col, r)).length : 0), 0);
+  const danados = registrosDanados(copia) || raros;
   if (danados) throw new Error(`Esa copia de Luka$ tiene ${danados} ${danados === 1 ? 'registro dañado' : 'registros dañados'}. No se cargó nada: usa otra copia.`);
+  return migrar(copia);
+}
+
+// Qué pasaría al volver a como estaba en la copia (no cambia nada).
+export function compararCopia(copia) {
+  const c = validarCopia(copia);
+  const { cambios, traeViejo, doc: queda } = volverADocumento(doc, c, copia.ajustes || {});
+  const fuera = new Set([...queda.colecciones.clientes, ...queda.colecciones.productos].filter((r) => r.deleted).map((r) => r.id));
+  const fotos = doc.colecciones.fotos.filter((f) => !f.deleted && (fuera.has(f.clienteId) || fuera.has(f.productoId))).length;
+  return { cambios, traeViejo, fotos };
+}
+
+// Reemplaza el documento y sus pendientes de una sola vez; si no se puede guardar, queda como estaba.
+async function reemplazar(nuevo, tipo) {
+  const antes = doc, pendAntes = new Map(pend);
+  for (const col of COLECCIONES) {
+    const previos = new Map(antes.colecciones[col].map((r) => [r.id, JSON.stringify(r)]));
+    for (const r of nuevo.colecciones[col]) if (previos.get(r.id) !== JSON.stringify(r)) pend.set(`${col}:${r.id}`, r.updatedAt);
+  }
+  if (JSON.stringify(nuevo.ajustes) !== JSON.stringify(antes.ajustes)) pend.set('ajustes:ajustes', nuevo.ajustes.updatedAt);
+  doc = nuevo;
+  try { await persistir(); } catch (e) { doc = antes; pend = pendAntes; throw e; }
+  reconstruir();
+  avisar({ col: null, tipo });
+}
+
+export async function volverACopia(copia) {
+  const c = validarCopia(copia);
+  const { doc: nuevo, cambios } = volverADocumento(doc, c, copia.ajustes || {});
+  await reemplazar(nuevo, 'volver');
+  return { cambios };
+}
+
+export async function importarCopia(copia) {
+  const c = validarCopia(copia);
   const antes = doc;
-  const unido = unirDocumentos(antes, migrar(copia));
+  const unido = unirDocumentos(sinCuentasRepetidas(antes, c), c);
   conservarEscrito(unido.ajustes, copia.ajustes || {});
   let nuevos = 0;
-  for (const c of COLECCIONES) {
-    const previos = new Map(antes.colecciones[c].map((r) => [r.id, JSON.stringify(r)]));
-    for (const r of unido.colecciones[c]) {
-      if (!previos.has(r.id)) nuevos++;
-      if (previos.get(r.id) !== JSON.stringify(r)) pend.set(`${c}:${r.id}`, r.updatedAt);
-    }
+  for (const col of COLECCIONES) {
+    const previos = new Set(antes.colecciones[col].map((r) => r.id));
+    nuevos += unido.colecciones[col].filter((r) => !previos.has(r.id)).length;
   }
-  if (JSON.stringify(unido.ajustes) !== JSON.stringify(antes.ajustes)) pend.set('ajustes:ajustes', unido.ajustes.updatedAt);
-  doc = unido;
-  await confirmarCambio({ col: null, tipo: 'remoto' });
+  const sinPoner = new Set(antes.colecciones.cuentas.filter((r) => r.saldoPorPoner).map((r) => r.id));
+  nuevos += unido.colecciones.cuentas.filter((r) => sinPoner.has(r.id) && !r.saldoPorPoner).length; // recuperó su saldo
+  await reemplazar(unido, 'importar');
   return { nuevos };
 }
 
@@ -272,6 +324,8 @@ export async function borrarDatosDeEsteAparato() {
   for (const u of urls.values()) URL.revokeObjectURL(u);
   urls.clear();
   await db.borrarBase(bd, perfilActual);
+  // El borrador de la guía guarda saldos escritos: sin esto reaparecerían.
+  try { Object.keys(localStorage).filter((k) => k.startsWith('luka.guia.')).forEach((k) => localStorage.removeItem(k)); } catch { /* sin almacenamiento */ }
   bd = null; doc = null; cache = null; pend = new Map(); blobsLocales = new Set();
 }
 

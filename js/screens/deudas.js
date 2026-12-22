@@ -8,14 +8,14 @@ import { registrarPantalla, ir } from '../ui/router.js';
 import { activos } from '../modulos/registro.js';
 import { ayuda } from '../ui/ayuda.js';
 import { formatoPesos, formatoPorcentaje, formatoMiles, revisarPesos } from '../core/dinero.js';
-import { hoy, diasEntre, formatoFecha, formatoCorto, formatoRelativo, MESES_CORTOS } from '../core/fechas.js';
+import { hoy, diasEntre, formatoFecha, formatoCorto, formatoRelativo, sumarDias, sumarMeses, MESES_CORTOS } from '../core/fechas.js';
 import { tasaVisible } from '../core/tasa.js';
 import { estadoProducto } from '../core/inventario.js';
 import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import {
   FRECUENCIAS_DEUDA, cuotaPorTasa, normalizarDeuda, validarDeuda, estadoDeuda, tasaDeuda, interesesDeLosDias, validarPagoDeuda,
   pagoSugeridoDeuda, capitalDeuda, gastoFijoParecido, capitalPendienteDeuda, tramoDeuda, deudaDeHoy, guardarDesdeHoy, edicionDeuda,
-  pagosDelMes, itemsPlan, planDePago, pagadoTotal, presupuestoAutomatico, fechaDelFijo, resumenDeudasInicio,
+  pagosDelMes, itemsPlan, planDePago, interesSinCubrir, pagadoTotal, presupuestoAutomatico, fechaDelFijo, resumenDeudasInicio,
 } from '../core/deudas.js';
 import { cuentaDePago, proximoPagoTarjetas } from '../core/tarjetas.js';
 import { cuentaReciente } from '../core/anotar.js';
@@ -62,43 +62,60 @@ function barraPagado(pagado, total) {
 
 // Resultado del plan para un presupuesto: orden, mes libre y ahorro.
 // automatico: la persona no ha escrito un monto; `presupuesto` es la suma de los mínimos (X40: una sola explicación).
-function resultadoPlan(items, presupuesto, h, automatico = false) {
+function resultadoPlan(items, presupuesto, h, automatico = false, atrasado = 0) {
   const planCon = (p, auto = false) => planDePago(items, p, estrategia === 'bola-de-nieve' ? 'pequena' : 'cara', h, { automatico: auto });
-  const r = planCon(presupuesto, automatico);
+  // r: con esta plata, pasando lo que se libera a la siguiente. cuota: cada cuota cuando toca y nada más.
+  const r = planCon(presupuesto);
+  const cuota = planCon(presupuesto, true);
   const por = new Map(items.map((x) => [x.id, x]));
-  const siguePagando = `Si pagas cada cuota cuando toca${presupuesto > 0 ? ` (${formatoPesos(presupuesto)} al mes)` : ''}`;
-  const intro = r.alcanza ? (automatico ? `${siguePagando}, ${r.mesLibre ? `quedas libre en ${mesLargo(r.mesLibre)}` : 'no terminas de pagar'}. ¿Puedes pagar más? Escríbelo aquí arriba.` : `Con ${formatoPesos(presupuesto)} al mes${items.length > 1 ? ', y pasando lo que liberas de una deuda a la siguiente,' : ''} puedes empezar así:`) : `Para cubrir todos los mínimos te faltan ${formatoPesos(r.faltan)} al mes. Así repartes lo que tienes:`;
+  const intro = r.alcanza ? `Así puedes empezar:${automatico ? ' si puedes pagar más, escríbelo aquí arriba.' : ''}`
+    : `Con ${formatoPesos(presupuesto)} no alcanza para los mínimos: te faltan ${formatoPesos(r.faltan)} al mes, así que todavía no hay fecha para quedar libre. Paga primero ${atrasado > 0 ? `lo atrasado (${formatoPesos(atrasado)}) y después ` : ''}${r.orden[0]?.nombre || 'la primera'}.`;
   const mejor = r.alcanza ? planCon(presupuesto + 100000).mesLibre : null;
-  // El pago único que vence el mismo mes que nombra la fila se dice en la fila, no otra vez abajo.
-  const enFila = new Map(r.orden.map((o) => [o.id, r.apartes.filter((a) => a.id === o.id && a.mes === o.mesPago).reduce((s, a) => s + a.valor, 0)]));
-  const otros = r.apartes.filter((a) => !r.orden.some((o) => o.id === a.id && o.mesPago === a.mes));
+  const antes = r.mesLibre && (!cuota.mesLibre || r.mesLibre < cuota.mesLibre);
+  const base = antes ? r.mesLibre : cuota.mesLibre;
+  const conEsa = presupuesto > r.minimos && !automatico ? `Con ${formatoPesos(presupuesto)} al mes` : 'Con esa misma plata';
+  // La fila dice el pago que de verdad toca (el mismo de Pendientes); lo que el plan le pone de más, aparte.
+  const d = store.datos();
+  const tarjetas = new Map(proximoPagoTarjetas(d, h).map((p) => [p.tarjetaId, p]));
+  const real = (id) => {
+    if (por.get(id)?.tipo === 'tarjeta') {
+      const p = tarjetas.get(id);
+      if (!p) return { texto: '' };
+      if (p.cubierto) return { texto: `ya pagaste el mínimo del ${formatoCorto(p.fecha)}` };
+      if (p.atrasado) return { fecha: p.fecha, texto: `atrasado ${formatoPesos(p.atrasado)}${p.despues ? ` y ${formatoPesos(p.despues.valor)} el ${formatoCorto(p.despues.fecha)}` : ''}` };
+      return { fecha: p.fecha, texto: `paga ${formatoPesos(p.pagaTotal ? p.total : p.minimo)} el ${formatoCorto(p.fecha)}` };
+    }
+    const e = estadoDeuda(d.deudas.find((x) => x.id === id), d.pagosDeuda, h), c = e.proximaCuota;
+    const sigue = c ? `${formatoPesos(c.faltante)} el ${formatoCorto(c.fecha)}` : '';
+    return { fecha: c?.fecha, texto: e.vencido > 0 ? `atrasado ${formatoPesos(e.vencido)}${sigue ? ` y ${sigue}` : ''}` : sigue ? `paga ${sigue}` : '' };
+  };
+  const enFila = (a) => real(a.id).fecha?.slice(0, 7) === a.mes;
+  const otros = r.apartes.filter((a) => !enFila(a));
   const mas = otros.length - 3;
   const apartes = otros.slice(0, 3).map((a) => `${a.nombre} ${formatoPesos(a.valor)} en ${mesCorto(a.mes)}`).join(' · ');
-  // Solo dice «este mes» si el pago es este mes. Si la cuota aún no toca, es un abono extra.
   const textoPago = (o) => {
-    if (!o.mesPago) return '';
-    const primera = por.get(o.id)?.primeraFecha;
-    const esteMes = o.mesPago === h.slice(0, 7);
-    const unico = enFila.get(o.id);
-    if (unico > 0) {
-      const mes = o.mesPago.slice(0, 4) === h.slice(0, 4) ? MESES_CORTOS[Number(o.mesPago.slice(5, 7)) - 1] : mesCorto(o.mesPago);
-      return unico >= o.pagoPrimerMes - 1 ? `pago único de ${formatoPesos(unico)} en ${mes} · ` : `paga ${formatoPesos(o.pagoPrimerMes)} en ${mes} (incluye un pago único de ${formatoPesos(unico)}) · `;
-    }
-    if (primera && primera.slice(0, 7) > o.mesPago) return `abona ${formatoPesos(o.pagoPrimerMes)} extra ${esteMes ? 'este mes' : `en ${mesCorto(o.mesPago)}`} · próximo pago el ${formatoFecha(primera)} · `;
-    return esteMes ? `paga ${formatoPesos(o.pagoPrimerMes)} este mes · ` : `próximo pago: ${formatoPesos(o.pagoPrimerMes)} en ${mesCorto(o.mesPago)} · `;
+    const t = real(o.id).texto;
+    if (!o.mesPago) return t ? `${t} · ` : '';
+    const fin = sumarDias(sumarMeses(`${o.mesPago}-01`, 1), -1);
+    const toca = (por.get(o.id)?.cuotas || []).filter((c) => c.fecha <= fin).reduce((s, c) => s + (c.faltante ?? c.valor + ((!c.cobrada && c.interes) || 0)), 0);
+    const extra = o.pagoPrimerMes - toca;
+    const mes = o.mesPago === h.slice(0, 7) ? 'este mes' : `en ${mesLargo(o.mesPago)}`;
+    return `${t ? `${t} · ` : ''}${extra >= 1000 ? `el plan le pone ${formatoPesos(extra)} más ${mes} · ` : ''}`;
   };
   return html`
     <p class="${r.alcanza ? 'texto-2' : 'banner banner--alerta'}">${intro}</p>
     <div class="lista">${r.orden.map((o, i) => fila({
       titulo: `${i + 1}. ${o.nombre}`,
-      subtitulo: `${textoPago(o)}${o.mesLibre ? `libre en ${mesCorto(o.mesLibre)}` : 'con este pago no termina de pagarse'}`,
+      subtitulo: r.alcanza ? `${textoPago(o)}${o.mesLibre ? `libre en ${mesCorto(o.mesLibre)}` : 'con este pago no termina de pagarse'}` : textoPago(o).replace(/ · $/, '') || 'por ahora no le toca plata',
       avatar: i === 0 ? '🥇' : por.get(o.id)?.tipo === 'tarjeta' ? '💳' : '🧾',
       ruta: por.get(o.id)?.tipo === 'tarjeta' ? `tarjeta?id=${o.id}` : `deuda?id=${o.id}`,
     }))}</div>
     ${apartes ? html`<p class="texto-2">Aparte del pago de cada mes, ten lista esta plata: ${apartes}${mas > 0 ? ` y ${mas} pago${mas === 1 ? '' : 's'} más` : ''}.</p>` : ''}
-    <p><strong>${r.mesLibre ? `Quedas libre de deudas en ${mesLargo(r.mesLibre)}` : 'Con este pago no terminas de pagar: sube lo que pagas al mes'}</strong></p>
-    ${r.ahorro >= 1000 ? html`<p class="texto-2">Te ahorras ${formatoPesos(r.ahorro)} en intereses frente a pagar solo los mínimos.</p>` : ''}
-    ${mejor && (!r.mesLibre || mejor < r.mesLibre) ? html`<p class="texto-2">Si pagas ${formatoPesos(100000)} más al mes, sales en ${mesLargo(mejor)}.</p>` : ''}`;
+    ${r.alcanza ? html`
+      <p><strong>${cuota.mesLibre ? `Si pagas cada cuota cuando toca (${formatoPesos(automatico ? presupuesto : r.minimos)} al mes), quedas libre en ${mesLargo(cuota.mesLibre)}` : 'Pagando solo cada cuota no terminas de pagar'}.</strong></p>
+      ${antes ? html`<p><strong>${conEsa}, pasando lo que liberas a la siguiente deuda, sales en ${mesLargo(r.mesLibre)}.</strong></p>` : ''}
+      ${antes && r.ahorro >= 1000 ? html`<p class="texto-2">Te ahorras ${formatoPesos(r.ahorro)} en intereses.</p>` : ''}
+      ${mejor && (!base || mejor < base) ? html`<p class="texto-2">Si pagas ${formatoPesos(100000)} más al mes, sales en ${mesLargo(mejor)}.</p>` : ''}` : ''}`;
 }
 
 registrarPantalla('deudas', { titulo: 'Deudas y tarjetas', pestaña: 'deudas', render: renderDeudas });
@@ -123,10 +140,10 @@ async function renderDeudas(cont) {
   const presupuesto = Number.isInteger(guardado) && guardado > 0 ? guardado : presupuestoAutomatico(d, h, items);
   const mes = pagosDelMes(d, h);
   const pag = pagadoTotal(d, h);
-  const totalMesTarjetas = mes.tarjetas.reduce((s, x) => s + x.valor - x.anterior, 0);
+  const totalMesTarjetas = mes.tarjetas.reduce((s, x) => s + x.valor, 0);
   const detalleMes = [...mes.deudas, ...mes.tarjetas].flatMap((x) => [
-    x.valor > x.anterior ? fila({ titulo: x.nombre, subtitulo: `${x.fechaMes < h ? 'Venció' : 'Vence'} ${formatoRelativo(x.fechaMes, h)}`, derecha: formatoPesos(x.valor - x.anterior), avatar: '🧾' }) : '',
-    x.anterior > 0 ? fila({ titulo: x.nombre, subtitulo: x.cuotasAnteriores ? `${x.cuotasAnteriores} cuota${x.cuotasAnteriores === 1 ? ' atrasada' : 's atrasadas'}` : 'Atrasado de meses anteriores', derecha: formatoPesos(x.anterior), avatar: '🧾' }) : '',
+    x.valor > x.anterior ? fila({ titulo: x.nombre, subtitulo: x.cuotas > 1 ? `${x.cuotas} cuotas · la primera vence ${formatoRelativo(x.fechaMes, h)}` : `Vence ${formatoRelativo(x.fechaMes, h)}`, derecha: formatoPesos(x.valor - x.anterior), avatar: '🧾' }) : '',
+    x.anterior > 0 ? fila({ titulo: x.nombre, subtitulo: `${x.cuotasAnteriores ? `${x.cuotasAnteriores} cuota${x.cuotasAnteriores === 1 ? ' atrasada' : 's atrasadas'}` : 'Atrasada'} · venció ${formatoRelativo(x.fechaMes, h)}`, derecha: formatoPesos(x.anterior), avatar: '🧾' }) : '',
   ]);
   // Cuándo y cuánto se paga cada tarjeta: atrasadas primero, luego por fecha, al final las que no piden nada.
   const pagoDe = new Map(proximoPagoTarjetas(d, h).map((p) => [p.tarjetaId, p]));
@@ -135,8 +152,8 @@ async function renderDeudas(cont) {
   const textoPagoTarjeta = (p) => {
     if (!p) return 'Sin pago pendiente';
     if (p.cubierto) return `Ya pagaste el mínimo del ${formatoCorto(p.fecha)}`;
-    const valor = `${formatoPesos(p.pagaTotal ? p.total : p.minimo)}`, aprox = p.estimado ? ' (aprox.)' : '';
-    return p.fecha < h ? html`${etiqueta('Atrasada', 'peligro')} · ${valor}${aprox}` : `Paga ${valor} el ${formatoCorto(p.fecha)}${aprox}`;
+    if (p.atrasado) return html`${etiqueta('Atrasada', 'peligro')} · ${formatoPesos(p.atrasado)}${p.despues ? ` y ${formatoPesos(p.despues.valor)} el ${formatoCorto(p.despues.fecha)}` : ''}`;
+    return `Paga ${formatoPesos(p.pagaTotal ? p.total : p.minimo)} el ${formatoCorto(p.fecha)}${p.estimado ? ' (aprox.)' : ''}`;
   };
 
   const contenido = html`
@@ -148,8 +165,8 @@ async function renderDeudas(cont) {
       </div>
 
       ${mes.total > 0 || pag.debes > 0 || pag.bajado > 0 ? html`<div class="tarjeta pila pila--chica">
-        ${mes.delMes > 0 ? html`<div><strong>Este mes pagas ${formatoPesos(mes.delMes)} en cuotas y mínimos${totalMesTarjetas > 0 ? ` · tarjetas ${formatoPesos(totalMesTarjetas)}` : ''}</strong></div>` : ''}
-        ${mes.atrasado > 0 ? html`<div>Para ponerte al día: <strong>${formatoPesos(mes.atrasado)}</strong> de meses anteriores</div>` : ''}
+        ${mes.total > 0 ? html`<div><strong>Este mes pagas ${formatoPesos(mes.total)} en cuotas y mínimos${totalMesTarjetas > 0 ? ` · tarjetas ${formatoPesos(totalMesTarjetas)}` : ''}</strong></div>` : ''}
+        ${mes.atrasado > 0 ? html`<div>Para ponerte al día: <strong>${formatoPesos(mes.atrasado)}</strong> atrasados, ya sumados arriba</div>` : ''}
         ${mes.total > 0 ? html`<details class="detalles"><summary>Ver el detalle</summary><div class="lista">${detalleMes}</div></details>` : ''}
         ${pag.bajado > 0 || pag.debes > 0 ? barraAvance(pag.pct, `Has bajado ${formatoPesos(pag.bajado)} · te faltan ${formatoPesos(pag.debes)}`) : ''}
       </div>` : ''}
@@ -158,7 +175,7 @@ async function renderDeudas(cont) {
         <div class="hilera hilera--entre"><h2 class="seccion-titulo">Mis deudas ${ayuda('deuda-saldo')}</h2>${boton('Nueva deuda', { chico: true, attrs: { 'data-accion': 'nueva-deuda' } })}</div>
         ${deudas.length ? html`<div class="lista">${deudas.map(({ x, e, cap }) => fila({
           titulo: x.acreedor,
-          subtitulo: e.estado === 'pagada' ? 'Pagada por completo' : e.proximaCuota ? `Próxima cuota ${formatoRelativo(e.proximaCuota.fecha, h)} · ${formatoPesos(e.proximaCuota.faltante)}` : `${e.cuotasPendientes} cuota${e.cuotasPendientes === 1 ? '' : 's'} pendiente${e.cuotasPendientes === 1 ? '' : 's'}`,
+          subtitulo: e.estado === 'pagada' ? 'Pagada por completo' : e.vencido > 0 ? `Atrasado ${formatoPesos(e.vencido)}${e.proximaCuota ? ` · y ${formatoPesos(e.proximaCuota.faltante)} ${formatoRelativo(e.proximaCuota.fecha, h)}` : ''}` : e.proximaCuota ? `Próxima cuota ${formatoRelativo(e.proximaCuota.fecha, h)} · ${formatoPesos(e.proximaCuota.faltante)}` : `${e.cuotasPendientes} cuota${e.cuotasPendientes === 1 ? '' : 's'} pendiente${e.cuotasPendientes === 1 ? '' : 's'}`,
           derecha: html`<span class="dt-der">${formatoPesos(cap)}${etiqueta(textoEstado[e.estado], tonoEstado[e.estado])}</span>`,
           avatar: x.tipoAcreedor === 'persona' ? '🧑' : iconoBanco(x.acreedor) || (x.tipoAcreedor === 'banco' ? '🏦' : '🧾'), ruta: `deuda?id=${x.id}`,
         }))}</div>` : listaVacia({ icono: '🧾', titulo: 'No tienes deudas anotadas', texto: 'Anota un préstamo del banco o de una persona para ver cuánto falta y cuándo pagar.' })}
@@ -175,7 +192,7 @@ async function renderDeudas(cont) {
         ${tarjetasArchivadas.length ? html`<details class="detalles"><summary>Archivadas (${tarjetasArchivadas.length})</summary><div class="lista">${tarjetasArchivadas.map((t) => fila({ titulo: t.nombre, subtitulo: 'Archivada', avatar: '🗂️', ruta: `tarjeta?id=${t.id}` }))}</div></details>` : ''}
       </section>` : ''}
 
-      ${items.length ? html`<section class="pila pila--chica">
+      ${items.length ? html`<section class="tarjeta pila pila--chica">
         <h2 class="seccion-titulo">Tu plan para salir de deudas</h2>
         ${campoDinero({ nombre: 'presupuestoDeudas', etiqueta: '¿Cuánto puedes pagar al mes?', valor: presupuesto || null })}
         ${items.length >= 2 ? html`<div class="dt-chips" role="group" aria-label="Orden de pago">
@@ -183,7 +200,7 @@ async function renderDeudas(cont) {
           <button type="button" class="dt-chip${estrategia === 'bola-de-nieve' ? ' dt-chip--activo' : ''}" aria-pressed="${estrategia === 'bola-de-nieve'}" data-accion="estrategia" data-valor="bola-de-nieve">Primero la más pequeña (te animas al cerrarla)</button>
         </div>
         <p class="texto-2">${estrategia === 'avalancha' ? 'Pagas primero la que más intereses cobra: ahorras más plata. Una deuda sin interés (con un familiar) va de última porque no cobra intereses.' : 'La más pequeña: terminas una pronto y te motiva.'} ${ayuda(estrategia)}</p>` : ''}
-        <div data-plan aria-live="polite">${resultadoPlan(items, presupuesto, h, !(guardado > 0))}</div>
+        <div data-plan aria-live="polite">${resultadoPlan(items, presupuesto, h, !(guardado > 0), mes.atrasado)}</div>
       </section>` : ''}
     </div>`;
 
@@ -192,11 +209,11 @@ async function renderDeudas(cont) {
     'nueva-tarjeta': () => abrirFormTarjeta(),
     estrategia: (el) => { estrategia = el.dataset.valor === 'bola-de-nieve' ? 'bola-de-nieve' : 'avalancha'; renderDeudas(cont); },
   });
-  engancharPresupuesto(cont, items, h, presupuestoAutomatico(d, h, items));
+  engancharPresupuesto(cont, items, h, presupuestoAutomatico(d, h, items), mes.atrasado);
 }
 
 // El campo «¿Cuánto puedes pagar al mes?»: recalcula al escribir; guarda al salir del campo (guardar repinta la pantalla y quitaría el foco).
-function engancharPresupuesto(cont, items, h, automatico) {
+function engancharPresupuesto(cont, items, h, automatico, atrasado) {
   const campo = cont.querySelector('[name="presupuestoDeudas"]');
   const caja = cont.querySelector('[data-plan]');
   if (!campo || !caja) return;
@@ -204,7 +221,7 @@ function engancharPresupuesto(cont, items, h, automatico) {
   // Campo vacío o en 0: vuelve al plan automático.
   campo.addEventListener('input', () => {
     const v = valor(), solo = !(v > 0) || (!(store.ajustes()?.presupuestoDeudas > 0) && v === automatico);
-    try { montar(caja, resultadoPlan(items, solo ? automatico : v, h, solo)); } catch (e) { console.error('Plan de deudas:', e?.message); }
+    try { montar(caja, resultadoPlan(items, solo ? automatico : v, h, solo, atrasado)); } catch (e) { console.error('Plan de deudas:', e?.message); }
   });
   campo.addEventListener('change', async () => {
     const v = valor() || null, guardado = store.ajustes()?.presupuestoDeudas || null;
@@ -275,7 +292,7 @@ async function renderDeuda(cont, { id }) {
       </section>
 
       ${x.notas ? html`<section class="pila pila--chica"><h2 class="seccion-titulo">Notas</h2><p>${x.notas}</p></section>` : ''}
-      <div>${boton('Borrar esta deuda', { variante: 'peligro', chico: true, attrs: { 'data-accion': 'borrar' } })}</div>
+      <div class="dt-borrar">${boton('Borrar esta deuda', { variante: 'texto', chico: true, attrs: { 'data-accion': 'borrar' } })}</div>
     </div>`;
 
   pintar(cont, contenido, {
@@ -563,6 +580,9 @@ export function abrirFormDeuda({ id = null } = {}) {
       // Editar no es pagar: quitar cuotas no puede dejar en $0 algo que todavía se debe.
       if (x && r.ok && estadoDeuda(x, pagosX, h).saldo > 0 && !estadoDeuda({ ...x, ...campos }, pagosX, h).saldo) errores.numCuotas ??= 'Con esas cuotas la deuda quedaría pagada. Si ya la pagaste toda, anota el pago; si te la perdonaron, ciérrala';
       if (Object.keys(errores).length) { mostrarErroresSeguro(form, errores); return; }
+      const interes = interesSinCubrir(campos);
+      // Al editar otra cosa (el nombre, una nota) no se vuelve a preguntar.
+      if (interes && !(x && interesSinCubrir(v0) === interes) && !(await confirmar({ titulo: 'Revisa la cuota', mensaje: `Con esa cuota la deuda crece: solo de intereses son ${formatoPesos(interes)} al mes.`, aceptar: 'Guardar así', cancelar: 'Corregir' }))) return;
       if (!x) {
         const rec = gastoFijoParecido(campos, store.datos().recurrentes);
         const f = rec ? fechaDelFijo(rec, campos.fechaPrimeraCuota) : null;
@@ -615,25 +635,33 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
         ${segmentado({ nombre: 'tipo', etiqueta: 'Qué es', opciones: [{ valor: 'pago', texto: 'Pago de cuota' }, { valor: 'abono', texto: 'Abono extra' }], valor: tipoIni })}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor pagado', valor: editado ? editado.valor : vacio ? null : sugerir(inicial, tipoIni), requerido: true })}
         <div class="p-vista-previa" data-vista aria-live="polite"></div>
+        <div data-aviso-atraso role="status"></div>
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || h, requerido: true, max: h })}
         ${selector({ nombre: 'cuentaId', etiqueta: 'Sale de la cuenta', opciones: opcionesCuentas(d0, { incluir: editado?.cuentaId }), valor: editado?.cuentaId || cuentaPorDefecto(d0, sugerir(inicial, tipoIni)), requerido: true })}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         <p class="texto-2 dt-pequeno">Un abono extra quita las últimas cuotas con sus intereses: terminas antes y las de ahora no cambian.</p>
         ${boton(editado ? 'Guardar cambios' : 'Registrar pago', { tipo: 'submit', bloque: true })}
-        ${editado ? boton('Borrar', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
+        ${editado ? html`<div class="dt-borrar">${boton('Borrar', { variante: 'texto', bloque: true, attrs: { 'data-eliminar': '1' } })}</div>` : ''}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
     const vista = $('[data-vista]', form);
     const deudaActual = () => store.obtener('deudas', form.elements.deudaId.value);
-    const valorActual = () => { const t = String(form.elements.valor.value).replace(/\D/g, ''); return t ? Number(t) : 0; };
+    const valorActual = () => revisarPesos(form.elements.valor.value).valor || 0;
+    const cajaAtraso = $('[data-aviso-atraso]', form);
+    // Solo se repinta si cambia: al tocar el botón el campo pierde el foco y repintar se comería el toque.
+    const avisarAtraso = (n) => {
+      if (cajaAtraso.dataset.n === String(n)) return;
+      cajaAtraso.dataset.n = n;
+      montar(cajaAtraso, n > 0 ? html`<div class="banner banner--alerta pila pila--chica"><span class="banner__texto">Ojo: con este abono sigues atrasado en ${formatoPesos(n)}.</span>${boton(`Pagar lo atrasado (${formatoPesos(n)})`, { variante: 'secundario', bloque: true, attrs: { 'data-atrasado': n } })}</div>` : '');
+    };
     const pintarVista = () => {
       const y = deudaActual(); if (!y) { vista.textContent = ''; return; }
       const otros = sinPago().filter((p) => p.deudaId === y.id);
       const { saldo: antes, capital: antesHoy } = estadoDeuda(y, otros, h);
       const esAbono = form.elements.tipo.value === 'abono';
       const v = valorActual();
-      if (v > (esAbono ? antesHoy : antes)) { vista.textContent = ''; errorCampo(form.elements.valor, esAbono ? `El abono supera lo que debes hoy (${formatoPesos(antesHoy)})` : `El pago supera lo que falta por pagar en cuotas (${formatoPesos(antes)})`); return; }
+      if (v > (esAbono ? antesHoy : antes)) { vista.textContent = ''; avisarAtraso(0); errorCampo(form.elements.valor, esAbono ? `El abono supera lo que debes hoy (${formatoPesos(antesHoy)})` : `El pago supera lo que falta por pagar en cuotas (${formatoPesos(antes)})`); return; }
       if (revisarPesos(form.elements.valor.value).valor !== null) errorCampo(form.elements.valor, null);
       const conPago = v > 0 ? [...otros, { id: 'previa', deudaId: y.id, tipo: form.elements.tipo.value, valor: v, fecha: form.elements.fecha.value || h, createdAt: '9999', deleted: false }] : otros;
       const despues = estadoDeuda(y, conPago, h);
@@ -645,7 +673,10 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
       const ay = di.valor > 0 ? ayuda('intereses-dias') : '';
       const linea = v > 0 && despues.saldo === 0 ? `Con esto la deuda queda pagada${v > antesHoy ? `. Hoy debes ${formatoPesos(antesHoy)}: con eso basta` : ''}`
         : `Hoy debes ${formatoPesos(antesHoy)}${explica}${v > 0 ? ` · Después de este pago: ${formatoPesos(debeHoy)}` : ''} · ${faltan}`;
+      // Un abono quita las últimas cuotas: lo atrasado sigue ahí. Se avisa antes de guardar.
+      const atraso = esAbono && !editado && v > 0 ? despues.vencido : 0;
       montar(vista, html`${linea} ${ay}`);
+      avisarAtraso(atraso);
     };
     const alCambiarDeudaOTipo = () => {
       if (editado) { pintarVista(); return; }
@@ -655,6 +686,13 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
     };
     form.elements.deudaId.addEventListener?.('change', alCambiarDeudaOTipo);
     el.addEventListener('change', (ev) => { if (ev.target?.name === 'tipo') alCambiarDeudaOTipo(); });
+    cajaAtraso.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-atrasado]');
+      if (!b) return;
+      form.querySelector('input[name="tipo"][value="pago"]').checked = true;
+      form.elements.valor.value = formatoMiles(Number(b.dataset.atrasado));
+      pintarVista();
+    });
     form.addEventListener('input', pintarVista);
     form.addEventListener('change', pintarVista);
     pintarVista();
@@ -734,12 +772,12 @@ export function pintarBloqueDeudas(ctx) {
     <h2 class="seccion-titulo">Tus deudas</h2>
     ${r.mesLibre
       ? html`<div class="dt-inicio__plan">Tu plan: libre en ${mesLargo(r.mesLibre)}</div>`
-      : html`<a class="dt-inicio__plan dt-inicio__enlace" href="#/deudas">Tu plan: dinos cuánto puedes pagar al mes ›</a>`}
+      : html`<a class="dt-inicio__plan dt-inicio__enlace" href="#/deudas">${r.faltan > 0 ? `Tu plan: te faltan ${formatoPesos(r.faltan)} al mes para los mínimos` : 'Tu plan: dinos cuánto puedes pagar al mes'} ›</a>`}
     ${barraAvance(r.pct, barra)}
     ${r.bajasteMes > 0 ? html`<div class="dt-inicio__bien">Este mes bajaste ${formatoPesos(r.bajasteMes)}</div>` : ''}
     ${sg?.extra ? html`<div class="dt-inicio__paso">Tu siguiente paso: abona extra a ${sg.nombre} (la primera de tu plan)</div>` : ''}
     ${r.totalMes > 0 ? html`<div class="texto-2">Este mes pagas ${formatoPesos(r.totalMes)} en cuotas y mínimos${r.tarjetasMes > 0 ? ` (tarjetas ${formatoPesos(r.tarjetasMes)})` : ''}</div>` : ''}
-    ${r.atrasado > 0 ? html`<div class="texto-2">Para ponerte al día: ${formatoPesos(r.atrasado)} de meses anteriores</div>` : ''}
+    ${r.atrasado > 0 ? html`<div class="texto-2">Para ponerte al día: ${formatoPesos(r.atrasado)} atrasados, ya sumados arriba</div>` : ''}
     <a class="dt-inicio__enlace" href="#/deudas">Ver mi plan ›</a>
   </section>`;
 }

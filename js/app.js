@@ -71,6 +71,12 @@ function pintarNav() {
   marcarNav(secs);
 }
 
+// Señal de que hay más pestañas a un lado (se difumina ese borde).
+function marcarDesliz(c) {
+  const izq = c.scrollLeft > 4, der = c.scrollLeft + c.clientWidth < c.scrollWidth - 4;
+  c.dataset.mas = `${izq ? 'izq ' : ''}${der ? 'der' : ''}`.trim();
+}
+
 // Resalta la sección, pinta sus pestañas y pone el título. Lo que no es de ninguna sección cuelga de «Más».
 function marcarNav(secs) {
   const sec = secs.find((s) => s.id === pestanaActual || s.tabs.some((t) => t.id === pestanaActual));
@@ -85,6 +91,8 @@ function marcarNav(secs) {
   if (!enPestana) return;
   caja.setAttribute('aria-label', sec.texto);
   montar(caja, html`${sec.tabs.map((t) => html`<a class="n-pestana" href="#/${t.ruta}"${t.ruta === rutaVisible ? html` aria-current="page"` : ''}>${t.texto}</a>`)}`);
+  caja.onscroll = () => marcarDesliz(caja);
+  requestAnimationFrame(() => marcarDesliz(caja));
   const activa = $('[aria-current]', caja);
   if (activa) caja.scrollLeft = activa.offsetLeft - (caja.clientWidth - activa.offsetWidth) / 2; // la activa siempre a la vista
 }
@@ -194,7 +202,8 @@ async function arrancar() {
   delegar($('#nav'), 'click', '[data-anotar]', abrirAnotar);
   pintarNav();
   let pendiente = null;
-  store.suscribir(() => {
+  store.suscribir(({ tipo }) => {
+    if (tipo === 'ya-borrado') toast('Esto ya se había borrado', { tipo: 'error', fijo: true });
     aplicarLetra();
     clearTimeout(pendiente);
     pendiente = setTimeout(() => { pintarNav(); repintar(); }, 120);

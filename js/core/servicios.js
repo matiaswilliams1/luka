@@ -4,6 +4,8 @@ import { siguienteFecha } from './recurrentes.js';
 import { formatoPesos } from './dinero.js';
 import { contactoCobro, textoCobroServicio, lineaAlDia } from './clientes.js';
 import { cuentasDeDiario } from './anotar.js';
+import { saldoCuenta } from './capital.js';
+import { aportesDeReparto } from './repartir.js';
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
 const esEntero = (n) => Number.isInteger(n);
@@ -34,9 +36,27 @@ export function abonarServicio(s, { valor, cuentaId, fecha }) {
   const abono = {
     servicioId: s.servicioId || null, descripcion: s.descripcion, clienteId: s.clienteId || null,
     negocioId: s.negocioId, categoriaId: s.categoriaId, fecha: s.fecha, valor, estado: 'cobrado',
-    cuentaId, fechaCobro: fecha, fechaVence: null, recurrenteId: null, nota: '', abonoDe: s.id, ...(s.partes?.length ? { partes: s.partes } : {}),
+    cuentaId, fechaCobro: fecha, fechaVence: null, recurrenteId: null, nota: '', abonoDe: s.id, ...(s.grupoPagos ? { grupoPagos: s.grupoPagos } : {}), ...(s.partes?.length ? { partes: s.partes } : {}),
   };
   return { abono, cambios: { valor: s.valor - valor, valorOriginal: s.valorOriginal ?? s.valor } };
+}
+
+/** Qué pasa al borrar cobros ya hechos (servicios o comisiones): sale la plata de su cuenta y vuelve lo apartado en metas.
+ *  cobros = [{ id, valor, cuentaId }] → { aportes (hay que borrarlos), texto (para el aviso) }. */
+export function efectoBorrarCobro(datos, cobros) {
+  const porCuenta = new Map();
+  for (const c of cobros) if (c.cuentaId) porCuenta.set(c.cuentaId, (porCuenta.get(c.cuentaId) || 0) + c.valor);
+  let texto = cobros.length ? ' La plata sale de la cuenta donde entró.' : '';
+  for (const [id, valor] of porCuenta) {
+    const cuenta = vivos(datos.cuentas).find((x) => x.id === id);
+    if (!cuenta || cuenta.saldoPorPoner) continue;
+    const queda = saldoCuenta(datos, id) - valor;
+    if (queda < 0) texto += ` «${cuenta.nombre}» quedará en negativo (${formatoPesos(queda)}).`;
+  }
+  const aportes = cobros.flatMap((c) => aportesDeReparto(datos, c.id));
+  const apartado = aportes.reduce((n, a) => n + a.valor, 0);
+  if (apartado > 0) texto += ` También vuelven ${formatoPesos(apartado)} que apartaste en metas.`;
+  return { aportes, texto };
 }
 
 export function porCobrar(datos, hoy) {

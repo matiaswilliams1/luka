@@ -2,8 +2,12 @@
 import { sumarDias, sumarMeses, diasEntre, esFechaValida, formatoCorto } from './fechas.js';
 import { formatoPesos } from './dinero.js';
 import { cuentaQueAlcance } from './capital.js';
+import { fechaPagoEquipo } from './equipo.js';
 
-export const FRECUENCIAS_REC = ['semanal', 'quincenal', 'mensual', 'anual', 'cada-n'];
+export const FRECUENCIAS_REC = ['semanal', 'dos-al-mes', 'quincenal', 'mensual', 'anual', 'cada-n'];
+
+// «El 15 y a fin de mes»: el día de pago de la fecha o el siguiente (el mismo cálculo del equipo).
+const el15oFin = (f) => fechaPagoEquipo('quincenal', f);
 
 const vivos = (l) => (l || []).filter((x) => !x.deleted);
 
@@ -12,6 +16,11 @@ export function ocurrencia(rec, k) {
   const fi = rec.fechaInicio;
   switch (rec.frecuencia) {
     case 'semanal': return sumarDias(fi, 7 * k);
+    case 'dos-al-mes': {
+      const ancla = el15oFin(fi), n = (ancla.slice(8) === '15' ? 0 : 1) + k; // media quincena contada desde el mes del ancla
+      const mes = sumarMeses(`${ancla.slice(0, 7)}-01`, Math.floor(n / 2));
+      return el15oFin(n % 2 ? `${mes.slice(0, 7)}-16` : mes);
+    }
     case 'quincenal': return sumarDias(fi, 15 * k);
     case 'mensual': return sumarMeses(fi, k);
     case 'anual': return sumarMeses(fi, 12 * k);
@@ -20,7 +29,7 @@ export function ocurrencia(rec, k) {
   }
 }
 
-const MAX_DIAS = { semanal: 7, quincenal: 15, mensual: 31, anual: 366 };
+const MAX_DIAS = { semanal: 7, 'dos-al-mes': 16, quincenal: 15, mensual: 31, anual: 366 };
 
 // Primer k cuya ocurrencia es > despuesDe (o ≥ si incluir).
 function primerK(rec, despuesDe, incluir = false) {
@@ -48,6 +57,7 @@ export function normalizarRecurrente(campos) {
   const c = { ...campos };
   c.activo = c.activo === undefined ? true : !!c.activo;
   c.proximaFecha = c.proximaFecha || c.fechaInicio;
+  if (c.frecuencia === 'dos-al-mes') for (const k of ['fechaInicio', 'proximaFecha']) if (esFechaValida(c[k])) c[k] = el15oFin(c[k]);
   c.nota = c.nota || '';
   c.cuentaId = c.cuentaId || null;
   c.categoriaId = c.categoriaId || null;
@@ -200,7 +210,7 @@ export function fechasRecurrentes(datos, { desde, hasta, hoy }) {
       out.push({
         clave: `rec-salto:${r.id}:${hoy}`, modulo: 'personal', tipo: gasto ? 'pago' : 'cobro', fecha: hoy,
         titulo: r.nombre, detalle: '', monto: r.valor, vencido: false, ruta: 'recurrentes', enCalendario: false, acciones: [],
-        marca: { texto: `Saltado este mes · vuelve el ${formatoCorto(r.proximaFecha)}`, tono: 'neutro', deshacer: 'deshacer' },
+        marca: { texto: `Saltado ${r.frecuencia === 'dos-al-mes' ? 'esta vez' : 'este mes'} · vuelve el ${formatoCorto(r.proximaFecha)}`, tono: 'neutro', deshacer: 'deshacer' },
         extra: { recId: r.id },
       });
     }
@@ -213,7 +223,7 @@ export function fechasRecurrentes(datos, { desde, hasta, hoy }) {
         // Solo la próxima repetición se paga o se salta; las de más adelante son informativas (la acción actuaría sobre otro mes).
         acciones: f === r.proximaFecha ? [
           { clave: 'hecho', texto: gasto ? 'Ya lo pagué' : 'Recibí el pago', variante: 'primario' },
-          { clave: 'omitir', texto: 'No aplica este mes', variante: 'secundario' },
+          { clave: 'omitir', texto: r.frecuencia === 'dos-al-mes' ? 'No aplica esta vez' : 'No aplica este mes', variante: 'secundario' },
         ] : [],
         cuentaTexto: cn ? `${gasto ? 'de' : 'a'} ${cn}` : '',
         marca: null, extra: { recId: r.id },
@@ -230,7 +240,7 @@ export function totalMensual(recs, tipo = 'gasto') {
     if (r.tipo !== tipo || r.activo === false) continue;
     const v = r.valor;
     if (r.frecuencia === 'mensual') t += v;
-    else if (r.frecuencia === 'quincenal') t += v * 2;
+    else if (r.frecuencia === 'quincenal' || r.frecuencia === 'dos-al-mes') t += v * 2;
     else if (r.frecuencia === 'semanal') t += v * 52 / 12;
     else if (r.frecuencia === 'anual') t += v / 12;
     else if (r.frecuencia === 'cada-n' && r.cadaDias >= 1) t += v * 30.4375 / r.cadaDias;

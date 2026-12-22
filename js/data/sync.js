@@ -1,6 +1,6 @@
 // Sincronización con Drive. Los datos viven primero en el aparato; aquí solo se unen y se suben.
 import { migrar } from './esquema.js';
-import { unirDocumentos } from './union.js';
+import { unirDocumentos, sinCuentasRepetidas } from './union.js';
 import * as store from './store.js';
 import * as auth from './auth.js';
 import * as drive from './drive.js';
@@ -58,7 +58,10 @@ async function flujo(token) {
       const v1 = await drive.leerVersion(token, archivo.id);
       let candidato;
       try {
-        candidato = unirDocumentos(store.documento(), migrar(await drive.descargarDatos(token, archivo.id)));
+        const remoto = migrar(await drive.descargarDatos(token, archivo.id));
+        // Primera unión de este aparato con Drive: la «Efectivo» recién creada aquí no se suma a la que ya estaba.
+        const primera = !localStorage.getItem('luka.ultimaSync');
+        candidato = unirDocumentos(primera ? sinCuentasRepetidas(store.documento(), remoto) : store.documento(), remoto);
       } catch (e) {
         if (!(e instanceof SyntaxError) && e.message !== 'Documento inválido') throw e;
         // El archivo de Drive está roto: se aparta (no se borra) y se crea uno nuevo con lo del celular o computador.

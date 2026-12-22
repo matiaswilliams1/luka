@@ -70,3 +70,8 @@
 .dt-inicio__paso { line-height: 1.4; overflow-wrap: anywhere; }
 .dt-inicio__enlace { display: inline-flex; align-items: center; min-height: 44px; color: var(--luka-700); font-weight: 600; text-decoration: none; }
 .dt-inicio .btn { min-height: 48px; }
+
+/* Borrar: botón de texto rojo, al final y separado */
+.dt-borrar { margin-top: var(--e-4); }
+.dt-borrar .btn { min-height: 44px; color: var(--peligro); }
+.dt-marca { min-height: 44px; }

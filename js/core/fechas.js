@@ -31,7 +31,8 @@ export function diasEntre(a, b) { return Math.round((aUTC(b) - aUTC(a)) / 864000
 export function diaSemana(f) { return new Date(aUTC(f)).getUTCDay(); }
 export function compararFechas(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
 
-export function formatoFecha(f) { const [y, m, d] = f.split('-'); return `${d}/${m}/${y}`; }
+// Un solo formato corto: «12 nov», con año solo si es otro.
+export function formatoFecha(f, ref = hoy()) { return f.slice(0, 4) === ref.slice(0, 4) ? formatoCorto(f) : `${formatoCorto(f)} ${f.slice(0, 4)}`; }
 export function formatoCorto(f) { const [, m, d] = f.split('-'); return `${Number(d)} ${MESES_CORTOS[Number(m) - 1]}`; }
 
 export function formatoRelativo(f, hoyF) {
@@ -41,5 +42,5 @@ export function formatoRelativo(f, hoyF) {
   if (d === -1) return 'ayer';
   if (d >= 2 && d <= 6) return `en ${d} días`;
   if (d <= -2 && d >= -6) return `hace ${-d} días`;
-  return formatoCorto(f);
+  return formatoFecha(f, hoyF);
 }

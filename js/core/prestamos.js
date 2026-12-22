@@ -1,5 +1,5 @@
 // Motor de préstamos. Módulo puro: recibe `hoy` como parámetro.
-import { sumarDias, sumarMeses, diasEntre, diaSemana, esFechaValida, compararFechas, formatoCorto, NOMBRES_DIAS } from './fechas.js';
+import { sumarDias, sumarMeses, diasEntre, diaSemana, esFechaValida, compararFechas, formatoCorto, NOMBRES_DIAS, hoy as hoyDe } from './fechas.js';
 import { esFestivo } from './festivos.js';
 import { formatoPesos } from './dinero.js';
 import * as anotar from './anotar.js';
@@ -54,6 +54,8 @@ export function normalizarPrestamo(campos, ajustes = {}) {
     ...c,
   };
   p.mora = { ...p.mora };
+  // Solo los nuevos: el mensual que arranca 29, 30 o 31 vuelve a ese día después de un mes corto. Los guardados antes no se mueven.
+  if (!p.createdAt) p.calendarioInicio = true;
   if (p.totalDevolver == null && porcentaje != null) {
     p.totalDevolver = calcularTotal({ entregado: p.entregado || 0, arrastre: p.arrastre, porcentaje });
   }
@@ -97,12 +99,15 @@ export function cronograma(p) {
   const primera = esCuentaAbierta(p) && esFechaValida(p.fechaCobro) ? p.fechaCobro : p.fechaPrimeraCuota;
   if (!(total > 0) || !(n >= 1) || !esFechaValida(primera)) return [];
   const saltar = p.frecuencia === 'diaria' ? p.saltar : 'ninguno';
+  // Si la primera cuota es la de siempre (un mes después del inicio), todas se cuentan desde el inicio (31 ene → 28 feb → 31 mar).
+  const desdeInicio = p.calendarioInicio && p.frecuencia === 'mensual' && esFechaValida(p.fechaInicio) && primera === sumarMeses(p.fechaInicio, 1);
   const salida = [];
   let fecha = null;
   for (let k = 1; k <= n; k++) {
     if (p.frecuencia === 'diaria') fecha = ajustar(k === 1 ? primera : sumarDias(fecha, 1), saltar);
     else if (p.frecuencia === 'semanal') fecha = sumarDias(primera, 7 * (k - 1));
     else if (p.frecuencia === 'quincenal') fecha = sumarDias(primera, 15 * (k - 1));
+    else if (desdeInicio) fecha = sumarMeses(p.fechaInicio, k);
     else fecha = sumarMeses(primera, (MESES_PERIODO[p.frecuencia] || 1) * (k - 1));
     salida.push({ n: k, fecha, monto: k < n ? p.valorCuota : total - p.valorCuota * (n - 1) });
   }
@@ -141,6 +146,7 @@ export function estadoPrestamo(p, pagos, hoy) {
   const cargos = fechasMora(p, cierre, hoyEf);
 
   let moraCausada = 0, moraPendiente = 0, pagado = 0, descontado = 0, descontadoCuotas = 0; // perdonar mora no baja la ganancia
+  const aplicados = []; // pagos y perdones en el orden en que se aplicaron, con lo que se fue a mora
   const cubrirMora = (v) => { const x = Math.min(v, moraPendiente); moraPendiente -= x; return v - x; };
   const cubrirAtras = (v) => {
     for (let i = cuotas.length - 1; i >= 0 && v > 0; i--) {
@@ -156,6 +162,7 @@ export function estadoPrestamo(p, pagos, hoy) {
   };
   const aplicarEvento = (ev) => {
     let resto = cubrirMora(ev.valor);
+    aplicados.push({ ev, mora: ev.valor - resto });
     if (ev.tipo === 'descuento') { descontado += ev.valor; descontadoCuotas += resto; cubrirAtras(resto); return; }
     pagado += ev.valor;
     if (p.exceso === 'saldo') { resto = cubrirAdelante(resto, ev.fecha); cubrirAtras(resto); }
@@ -212,7 +219,7 @@ export function estadoPrestamo(p, pagos, hoy) {
     estado,
     cerrado: estado === 'pagado' || estado === 'renovado' || estado === 'perdida',
     totalDevolver: p.totalDevolver,
-    pagado, descontado, descontadoCuotas, moraCausada, moraPendiente, saldo, saldoSinMora,
+    pagado, aplicados, descontado, descontadoCuotas, moraCausada, moraPendiente, saldo, saldoSinMora,
     cuotas,
     cuotasPagadas: cuotas.filter((c) => c.estado === 'pagada').length,
     cuotasPendientes: cuotas.filter((c) => c.estado !== 'pagada').length,
@@ -488,3 +495,13 @@ export function crearPago({ prestamoId, valor, fecha, cuentaId, nota = '' }) {
 // ¿Hay alguna cuota por cobrar (préstamo o venta a cuotas)? El fiado rápido no tiene cuotas.
 export const hayCuotasPorCobrar = (datos, hoy) => (datos.prestamos || []).some((p) => !p.deleted && (p.estado || 'activo') === 'activo'
   && !(p.fiado === true && !p.ventaId) && estadoPrestamo(p, datos.pagos || [], hoy).saldo > 0);
+
+/** Lo abonado por encima del total (y de la mora) de la venta. */
+export function pagadoDeMas(datos, p, hoy) {
+  const suyos = (datos.pagos || []).filter((g) => g && !g.deleted && g.prestamoId === p.id);
+  const suma = (tipo) => suyos.filter((g) => g.tipo === tipo).reduce((s, g) => s + g.valor, 0);
+  // Un pago anotado hoy con fecha vieja pudo incluir la mora que se debía al anotarlo: esa mora se cobró, no sobra.
+  const alAnotar = suyos.map((g) => { const dia = g.createdAt ? hoyDe(new Date(g.createdAt)) : g.fecha; return dia > g.fecha ? { ...g, fecha: dia } : g; });
+  const mora = Math.max(estadoPrestamo(p, suyos, hoy).moraCausada || 0, estadoPrestamo(p, alAnotar, alAnotar.reduce((f, g) => (g.fecha > f ? g.fecha : f), hoy)).moraCausada || 0);
+  return Math.max(0, Math.min(suma('pago'), suma('pago') + suma('descuento') - p.totalDevolver - mora));
+}

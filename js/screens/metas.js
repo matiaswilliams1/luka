@@ -58,8 +58,13 @@ async function reactivar(id) {
 
 async function borrarMeta(id) {
   if (!(await confirmar({ titulo: '¿Borrar esta meta?', mensaje: 'También se borran sus aportes. La plata de tus cuentas no cambia.', aceptar: 'Borrar', peligro: true }))) return false;
-  for (const x of L(store.datos(), 'aportesMeta').filter((a) => a.metaId === id)) await store.borrar('aportesMeta', x.id);
+  const aportes = L(store.datos(), 'aportesMeta').filter((a) => a.metaId === id);
+  for (const x of aportes) await store.borrar('aportesMeta', x.id);
   await store.borrar('metas', id);
+  toast('Meta borrada', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
+    await store.fijar('metas', id, {});
+    for (const x of aportes) await store.fijar('aportesMeta', x.id, {});
+  } } });
   return true;
 }
 
@@ -108,7 +113,7 @@ registrarPantalla('metas', {
             ${archivadas.map((m) => html`<div class="pila pila--chica">${tarjetaMeta(m, d, h)}
               <div class="hilera hilera--envolver">
                 ${boton('Reactivar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'reactivar', 'data-id': m.id } })}
-                ${boton('Borrar', { variante: 'texto', chico: true, attrs: { 'data-accion': 'borrar', 'data-id': m.id } })}
+                ${boton('Borrar', { variante: 'texto', chico: true, attrs: { 'data-borra': '1', 'data-accion': 'borrar', 'data-id': m.id } })}
               </div></div>`)}
           </section>` : ''}
       </div>`);
@@ -162,8 +167,8 @@ registrarPantalla('meta', {
           ${m.estado === 'activa' ? boton('Archivar', { variante: 'texto', attrs: { 'data-accion': 'archivar' } }) : ''}
           ${m.estado === 'cumplida' && m.apartar ? boton('Ya usé esta plata', { variante: 'secundario', attrs: { 'data-accion': 'archivar' } }) : ''}
           ${m.estado === 'archivada' ? boton('Reactivar', { variante: 'texto', attrs: { 'data-accion': 'reactivar' } }) : ''}
-          ${boton('Borrar', { variante: 'texto', attrs: { 'data-accion': 'borrar' } })}
         </div>
+        ${boton('Borrar', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-accion': 'borrar' } })}
         ${!m.cuentaId ? html`
           <section class="pila pila--chica"><h2 class="seccion-titulo">Aportes</h2>
             ${aportes.length
@@ -290,15 +295,17 @@ export function abrirAporte({ metaId = null, id = null } = {}) {
           ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: ap?.nota || '' })}
           <p class="campo__ayuda">Esto es una nota de cuánto llevas apartado; tu plata sigue en tus cuentas.</p>
           <div class="hoja__pie">
-            ${ap ? boton('Borrar', { variante: 'peligro', attrs: { 'data-borrar': true } }) : boton('Cancelar', { variante: 'secundario', attrs: { 'data-cerrar': true } })}
+            ${ap ? '' : boton('Cancelar', { variante: 'secundario', attrs: { 'data-cerrar': true } })}
             ${boton('Guardar', { tipo: 'submit' })}
           </div>
+          ${ap ? boton('Borrar', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-borrar': true } }) : ''}
         </form>`,
       alAbrir: (el, cerrar) => {
         const form = el.querySelector('form');
         el.querySelector('[data-borrar]')?.addEventListener('click', async () => {
           if (!(await confirmar({ titulo: '¿Borrar este aporte?', aceptar: 'Borrar', peligro: true }))) return;
           await store.borrar('aportesMeta', ap.id); guardado = ap; cerrar(); await marcarCumplidas();
+          toast('Aporte borrado', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => { await store.fijar('aportesMeta', ap.id, {}); await marcarCumplidas(); } } });
         });
         form.addEventListener('submit', async (ev) => {
           ev.preventDefault();

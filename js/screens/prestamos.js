@@ -9,6 +9,7 @@ import { formatoCorto, formatoFecha, hoy, sumarDias } from '../core/fechas.js';
 import { estadoPrestamo, calcularPorcentaje, pagoSugerido, puedeMarcarNoPago, tituloCreditoTexto, lineaCuentaAbierta } from '../core/prestamos.js';
 import { tasaReal, tasaVisible } from '../core/tasa.js';
 import { palabrasCredito } from '../core/perfil.js';
+import { porDevolver } from '../core/inventario.js';
 import { normalizarNombre } from '../core/nota.js';
 import { pintar, iniciales, pausa } from './cuentas.js';
 import { enlaceWhatsApp, textoRecordatorio, fechaDeCobro } from './clientes.js';
@@ -18,7 +19,7 @@ import { promesaVigente, textoPromesa } from '../core/promesa.js';
 
 const ESTADOS = {
   'al-dia': ['Al día', 'ok'],
-  atrasado: ['Atrasado', 'alerta'],
+  atrasado: ['Atrasada', 'peligro'],
   'en-mora': ['En mora', 'peligro'],
   pagado: ['Pagado', 'ok'],
   renovado: ['Renovado', 'neutro'],
@@ -27,13 +28,15 @@ const ESTADOS = {
 const NOMBRE_FRECUENCIA = { diaria: 'Diario', semanal: 'Semanal', quincenal: 'Quincenal', mensual: 'Mensual' };
 const NOMBRE_FRECUENCIA_PLURAL = { diaria: 'Diarios', semanal: 'Semanales', quincenal: 'Quincenales', mensual: 'Mensuales' };
 
-/** Etiqueta de estado de un préstamo (HtmlSeguro). */
-export function etiquetaEstado(est, p) {
+/** Etiqueta de estado de un préstamo (HtmlSeguro). `corta`: en la lista, donde los días van en el renglón de al lado. */
+export function etiquetaEstado(est, p, { corta = false } = {}) {
+  if (corta && est.diasAtraso > 0 && (est.estado === 'atrasado' || est.estado === 'en-mora') && !p?.porCompletar) return etiqueta('Atrasada', 'peligro');
   if ((p?.abierto || p?.fiado) && (est.estado === 'atrasado' || est.estado === 'en-mora')) {
     return etiqueta(est.diasAtraso > 0 ? `Vencido hace ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}` : 'Cuenta abierta', est.diasAtraso > 0 ? 'peligro' : 'neutro');
   }
   if (p?.porCompletar && est.estado !== 'perdida' && est.estado !== 'renovado') return etiqueta('Faltan datos', 'alerta');
   if (est.estado === 'atrasado' && est.diasAtraso === 0) return etiqueta('No pagó hoy', 'alerta');
+  if ((est.estado === 'atrasado' || est.estado === 'en-mora') && est.diasAtraso > 0) return etiqueta(`Vencido hace ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}`, 'peligro');
   const [texto, tono] = ESTADOS[est.estado] || ['—', 'neutro'];
   return etiqueta(est.estado === 'pagado' && (p?.origen === 'venta' || p?.fiado) ? 'Cuenta saldada' : texto, tono);
 }
@@ -79,7 +82,7 @@ function renderLista(cont) {
     if (vistas.length) return html`<div class="lista">${vistas.map(({ p, est, cli }) => fila({
       titulo: cli?.nombre || 'Cliente',
       subtitulo: subtituloFila(p, est, hoyF),
-      derecha: html`<div class="derecha">${cifra(est.saldo, { tam: 's' })}<div>${etiquetaEstado(est, p)}</div></div>`,
+      derecha: html`<div class="derecha">${est.estado === 'renovado' ? '' : cifra(est.saldo, { tam: 's' })}<div>${etiquetaEstado(est, p, { corta: true })}</div></div>`,
       ruta: `prestamo?id=${p.id}`,
       avatar: iniciales(cli?.nombre),
     }))}</div>`;
@@ -99,12 +102,12 @@ function renderLista(cont) {
         <div class="chips">${FILTROS_ESTADO.map(([k, texto, fn]) => {
           const n = todos.filter((x) => fn(x) && frecOk(x)).length;
           return n || k === filtroEstado ? html`
-          <button type="button" class="chip ${k === filtroEstado ? 'chip--activo' : ''}" data-accion="estado" data-v="${k}">${texto} (${n})</button>` : '';
+          <button type="button" class="chip ${k === filtroEstado ? 'chip--activo' : ''}" data-accion="estado" data-v="${k}" aria-pressed="${k === filtroEstado ? 'true' : 'false'}">${texto} (${n})</button>` : '';
         })}</div>
         ${frecuencias.length > 1 ? html`<div class="chips pr-frec">
-          <button type="button" class="chip ${filtroFrec === 'todas' ? 'chip--activo' : ''}" data-accion="frec" data-v="todas">Todos</button>
+          <button type="button" class="chip ${filtroFrec === 'todas' ? 'chip--activo' : ''}" data-accion="frec" data-v="todas" aria-pressed="${filtroFrec === 'todas' ? 'true' : 'false'}">Todos</button>
           ${frecuencias.map(([k, texto]) => html`
-            <button type="button" class="chip ${k === filtroFrec ? 'chip--activo' : ''}" data-accion="frec" data-v="${k}">${texto}</button>`)}
+            <button type="button" class="chip ${k === filtroFrec ? 'chip--activo' : ''}" data-accion="frec" data-v="${k}" aria-pressed="${k === filtroFrec ? 'true' : 'false'}">${texto}</button>`)}
         </div>` : ''}
       </div>
       <div data-lista>${filas()}</div>
@@ -122,14 +125,18 @@ function renderLista(cont) {
   $('[data-busca]', raiz)?.addEventListener('input', (ev) => { busqueda = ev.target.value; montar($('[data-lista]', raiz), filas()); });
 }
 
+const textoRenovado = (p) => `Renovado${p.fechaEstado ? ` el ${formatoCorto(p.fechaEstado)}` : ''} · sigue en el préstamo nuevo`;
+
 function subtituloFila(p, est, hoyF) {
+  if (est.estado === 'renovado') return textoRenovado(p);
   if (esAbierta(p) && !est.cerrado) {
-    return [p.fiado ? tituloCreditoTexto(p, palabrasCredito(store.datos())) : '', lineaCuentaAbierta(p)].filter(Boolean).join(' · ');
+    const hace = est.diasAtraso > 0 ? `hace ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}` : '';
+    return [p.fiado ? tituloCreditoTexto(p, palabrasCredito(store.datos())) : '', lineaCuentaAbierta(p), hace].filter(Boolean).join(' · ');
   }
   const partes = [p.fiado || p.origen === 'venta' ? tituloCreditoTexto(p, palabrasCredito(store.datos())) : '', NOMBRE_FRECUENCIA[p.frecuencia] || ''];
   if (est.cerrado) partes.push(est.estado === 'pagado' ? (p.origen === 'venta' || p.fiado ? 'Cuenta saldada' : 'Pagado') : 'Cerrado');
-  else if (est.diasAtraso > 0) partes.push(`${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'} de atraso`);
-  else if (est.vencido > 0) partes.push('No pagó hoy');
+  else if (est.diasAtraso > 0) partes.push(`hace ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}`);
+  else if (est.vencido > 0) { /* la etiqueta ya dice «No pagó hoy» */ }
   else if (est.proximaCuota) partes.push(`Próxima: ${formatoCorto(est.proximaCuota.fecha)} · ${formatoPesos(est.proximaCuota.faltante)}`);
   return partes.filter(Boolean).join(' · ');
 }
@@ -184,10 +191,10 @@ function renderDetalle(cont, { id } = {}) {
           <div><div class="texto-3">${esVenta ? 'Compradora o comprador' : 'Cliente'}</div><a href="#/cliente?id=${p.clienteId}" class="negrita">${cli?.nombre || 'Cliente'}</a></div>
           ${etiquetaEstado(est, p)}
         </div>
-        <div>
+        ${p.estado === 'renovado' ? html`<div class="negrita">${textoRenovado(p)}</div>` : html`<div>
           <div class="texto-2">Saldo por cobrar</div>
           ${cifra(est.saldo, { tam: 'xl' })}
-        </div>
+        </div>`}
         <div class="texto-2">
           ${esAbierta(p) ? lineaCuentaAbierta(p) : html`${NOMBRE_FRECUENCIA[p.frecuencia]} · ${est.cuotasPagadas} de ${est.cuotas.length} cuota${est.cuotas.length === 1 ? '' : 's'} pagada${est.cuotas.length === 1 ? '' : 's'}`}
           ${moraPactada ? html` · Mora: ${moraPactada}` : ''}
@@ -196,6 +203,7 @@ function renderDetalle(cont, { id } = {}) {
         </div>
       </div>
 
+      ${porDevolver(store.datos(), id, hoyF) > 0 ? html`<div class="banner banner--alerta pila pila--chica"><div>Te falta devolverle ${formatoPesos(porDevolver(store.datos(), id, hoyF))}</div>${boton('Ya se los devolví', { attrs: { 'data-accion': 'ya-devolvi' } })}</div>` : ''}
       ${esVenta ? html`<div class="banner banner--info">${avisoVenta}</div>` : ''}
 
       ${p.porCompletar ? html`
@@ -226,7 +234,7 @@ function renderDetalle(cont, { id } = {}) {
         ${abierta ? '' : dato('Cierre estimado', est.fechaCierre ? formatoFecha(est.fechaCierre) : '—')}
         ${!tv.corto && est.ganancia > 0 ? dato('Tasa real mensual', tv.mensualTexto || 'No disponible') : ''}
         ${p.arrastre > 0 ? dato('Saldo traído', formatoPesos(p.arrastre)) : ''}
-        ${est.vencido > 0 ? dato('Vencido', formatoPesos(est.vencido)) : ''}
+        ${est.vencido > 0 && p.estado !== 'renovado' ? dato('Vencido', formatoPesos(est.vencido)) : ''}
       </div>
 
       ${!tv.corto && est.ganancia > 0 ? html`<details class="n-detalles"><summary>Más detalles</summary><div class="p-resumen">${dato('Tasa efectiva anual', tv.anualTexto || 'No disponible')}</div></details>` : ''}
@@ -253,7 +261,7 @@ function renderDetalle(cont, { id } = {}) {
               <span class="texto-3">#${q.n}</span>
               <span>${formatoCorto(q.fecha)}</span>
               <span class="derecha">${formatoPesos(q.monto)}</span>
-              <span class="derecha">${q.estado === 'pagada' ? etiqueta('Pagada', 'ok') : etiqueta(ESTADO_CUOTA[q.estado][0] + (q.faltante < q.monto && q.faltante > 0 ? ' · falta ' + formatoPesos(q.faltante) : ''), ESTADO_CUOTA[q.estado][1])}</span>
+              <span class="derecha">${q.estado === 'pagada' ? etiqueta('Pagada', 'ok') : p.estado === 'renovado' ? etiqueta('Pasó al nuevo', 'neutro') : etiqueta(ESTADO_CUOTA[q.estado][0] + (q.faltante < q.monto && q.faltante > 0 ? ' · falta ' + formatoPesos(q.faltante) : ''), ESTADO_CUOTA[q.estado][1])}</span>
             </div>`)}
         </div>
       </details>`}
@@ -263,10 +271,11 @@ function renderDetalle(cont, { id } = {}) {
         ${!cerrado && !esVenta ? boton('Prestarle de nuevo', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'renovar' } }) : ''}
         ${!cerrado ? boton('Perdonar una parte', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'descuento' } }) : ''}
         ${!cerrado ? boton('Ya no me va a pagar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'perdida' } }) : ''}
-        ${boton('Borrar', { variante: 'texto', chico: true, icono: 'borrar', attrs: { 'data-accion': 'borrar' } })}
+        ${boton('Borrar', { variante: 'texto', chico: true, icono: 'borrar', attrs: { 'data-borra': '1', 'data-accion': 'borrar' } })}
       </div>
     </div>`, {
     pagar: () => abrirPagar(id),
+    'ya-devolvi': async () => (await import('./inventario.js')).devolverSobrante(id),
     nopago: () => noPago(id),
     promesa: () => abrirPromesa([id]),
     editar: () => (store.obtener('prestamos', id)?.estado === 'renovado' ? toast('Este préstamo ya se renovó: para cambiarlo, borra primero el préstamo nuevo.', { tipo: 'info', duracion: 5000 }) : abrirFormPrestamo({ id })),
@@ -302,18 +311,23 @@ function renderDetalle(cont, { id } = {}) {
       }
       if (!(await confirmar({ titulo: esVenta ? `Borrar ${p.fiado ? 'fiado' : tituloVenta.toLowerCase()}` : 'Borrar préstamo', mensaje: mensajeBorrar(), aceptar: 'Borrar', peligro: true }))) return;
       const antes = viejo ? { estado: viejo.estado, fechaEstado: viejo.fechaEstado, renovadoEn: viejo.renovadoEn } : null;
-      for (const x of pagos) await store.borrar('pagos', x.id);
-      if (viejo) await store.actualizar('prestamos', viejo.id, { estado: 'activo', fechaEstado: null, renovadoEn: null });
-      for (const m of movsVenta) await store.borrar('movInventario', m.id);
-      await store.borrar('prestamos', id);
+      // Todo o nada: se piden juntos (sin await entre uno y otro) para que la primera escritura ya los lleve todos.
+      await Promise.all([
+        store.borrar('prestamos', id),
+        ...pagos.map((x) => store.borrar('pagos', x.id)),
+        ...movsVenta.map((m) => store.borrar('movInventario', m.id)),
+        viejo && store.actualizar('prestamos', viejo.id, { estado: 'activo', fechaEstado: null, renovadoEn: null }),
+      ]);
       // X57: «Deshacer» devuelve el préstamo, sus pagos, la mercancía y deja el anterior como renovado.
       const viejoId = viejo?.id;
       toast(esVenta ? 'Borrado' : 'Préstamo borrado', { tipo: 'info', duracion: 8000, accion: { texto: 'Deshacer', alTocar: async () => {
         try {
-          await store.actualizar('prestamos', id, { deleted: false });
-          for (const x of pagos) await store.actualizar('pagos', x.id, { deleted: false });
-          for (const m of movsVenta) await store.actualizar('movInventario', m.id, { deleted: false });
-          if (antes) await store.actualizar('prestamos', viejoId, antes);
+          await Promise.all([
+            store.actualizar('prestamos', id, { deleted: false }),
+            ...pagos.map((x) => store.actualizar('pagos', x.id, { deleted: false })),
+            ...movsVenta.map((m) => store.actualizar('movInventario', m.id, { deleted: false })),
+            antes && store.actualizar('prestamos', viejoId, antes),
+          ]);
           toast('Listo, se deshizo', { tipo: 'ok' });
         } catch (e) { toast('No se pudo deshacer', { tipo: 'error' }); }
       } } });

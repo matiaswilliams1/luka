@@ -28,8 +28,14 @@ export function fechaCorte(anio, mes, diaCorte) {
 export function fechaLimite(tarjeta, corte) {
   const { diaCorte, diaPago } = (tarjeta.cortesAnteriores || []).find((x) => corte <= x.hasta) || tarjeta;
   const [a, m] = corte.split('-').map(Number);
+  const [a2, m2] = m === 12 ? [a + 1, 1] : [a, m + 1];
   const f = fechaCorte(a, m, diaPago);
-  return diaPago > diaCorte && f >= corte ? f : m === 12 ? fechaCorte(a + 1, 1, diaPago) : fechaCorte(a, m + 1, diaPago);
+  // Mes corto: el pago cae antes o el mismo día del corte (corte 30, pago 31 en febrero) → al día siguiente.
+  const limite = diaPago > diaCorte && f > corte ? f
+    : diaPago > diaCorte && corte === fechaCorte(a, m, diaCorte) ? sumarDias(corte, 1) : fechaCorte(a2, m2, diaPago);
+  // Nunca llega al corte siguiente: si no, a quien paga ese día le cobran antes de pagar (o nunca cobra interés).
+  const sig = fechaCorte(a2, m2, diaCorte);
+  return limite < sig ? limite : sumarDias(sig, -1);
 }
 
 const primerCorte = (dia, fecha) => {
@@ -113,12 +119,14 @@ export function validarTarjeta(t) {
   return { ok: Object.keys(e).length === 0, errores: e };
 }
 
-export function validarCompraTarjeta({ tarjeta, estado, compra }) {
+export function validarCompraTarjeta({ tarjeta, estado, compra, hoy }) {
   const e = {};
+  if (compra.avance && !compra.cuentaId) e.cuentaId = 'Elige la cuenta a la que entró la plata';
   if (!esEntero(compra.valor) || compra.valor < 1) e.valor = 'Escribe un valor mayor que cero';
   if (!esEntero(compra.cuotas) || compra.cuotas < 1 || compra.cuotas > 36) e.cuotas = 'Las cuotas van de 1 a 36';
   if (!esFechaValida(compra.fecha)) e.fecha = 'Fecha no válida';
   else if (compra.fecha < estado?.desde) e.fecha = `Lo que anotaste que debías el ${formatoCorto(estado.desde)} ya trae las compras de antes`;
+  else if (compra.avance && compra.fecha > hoy) e.fecha = 'La fecha no puede ser futura';
   if (!e.valor && estado && compra.valor > estado.cupoDisponible) e.valor = `Supera tu cupo disponible de ${formatoPesos(estado.cupoDisponible)}`;
   return { ok: Object.keys(e).length === 0, errores: e };
 }
@@ -183,6 +191,7 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
   let enPeriodo = false;
   const extractos = [];
   let foto = null;
+  let limitePrevio = null; // fecha límite del corte anterior
 
   const sumaRestante = (l = lista) => l.reduce((s, c) => s + c.restante, 0);
   const yaFacturadas = () => lista.filter((c) => c.cuotasFact > 0); // las que ya salieron en un extracto (son las más viejas)
@@ -214,7 +223,7 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
   };
 
   for (const ev of eventos) {
-    if (ev.c) { lista.push({ id: ev.c.id, valor: ev.c.valor, cuotas: ev.c.cuotas, formaPago: ev.c.formaPago, saldoFecha: ev.c.saldoFecha, restante: ev.c.valor, cuotasFact: 0, fact: 0 }); enPeriodo = true; continue; }
+    if (ev.c) { lista.push({ id: ev.c.id, valor: ev.c.valor, cuotas: ev.c.cuotas, formaPago: ev.c.formaPago, avance: ev.c.avance, saldoFecha: ev.c.saldoFecha, restante: ev.c.valor, cuotasFact: 0, fact: 0 }); enPeriodo = true; continue; }
     if (ev.p) { aplicarPago(ev.p.valor); continue; }
 
     // ----- corte -----
@@ -227,9 +236,11 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
     const man = usado && !lista.some(incluido) ? manejo : 0;
     // Interés sobre lo que de verdad se debe: el saldo a favor ya lo bajó.
     const base = netas();
+    // Lo facturado que ya venció sin pagarse también cobra interés, aunque fuera a 1 cuota. Nada si se pagó a tiempo.
+    const vencido = limitePrevio !== null && limitePrevio < ev.f && limitePrevio < hoy;
     const plan = lista.map((c, i) => {
-      if (c.restante <= 0) return { c, cap: 0, interes: 0 };
-      const interes = (c.cuotas > 1 || c.formaPago === 'minimo') && tasa > 0 ? Math.round(((base[i].restante + c.fact) * tasa) / 100) : 0;
+      if (c.restante <= 0) return { c, cap: 0, interes: vencido && tasa > 0 && !incluido(c) ? Math.round((c.fact * tasa) / 100) : 0 };
+      const interes = (c.cuotas > 1 || c.formaPago === 'minimo' || c.avance) && tasa > 0 ? Math.round(((base[i].restante + c.fact) * tasa) / 100) : 0;
       const cap = cuotaCapital(c);
       return incluido(c) ? { c, cap: Math.min(cap + interes + manejo, c.restante), interes: 0 } : { c, cap, interes }; // el mínimo sí los pide
     });
@@ -270,13 +281,15 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
       vencidoAnterior, pagoMinimo: sumaFact() + cargos, pagoTotal: Math.max(0, debe()), abonado, pagado: 0, estado: 'pendiente', estimado, proyectado: proy, detalle,
     });
     enPeriodo = false; abonado = favor;
+    limitePrevio = fechaLimite(tarjeta, ev.f);
   }
   tomarFoto();
 
   // Cuenta lo pagado desde el día del corte hasta el del siguiente: un pago tardío también cubre el extracto. Lo pagado antes ya viene restado.
   for (const [i, x] of extractos.entries()) {
     if (x.proyectado) { x.minimoPropio = Math.max(0, x.pagoMinimo - x.vencidoAnterior); continue; } // lo atrasado ya se cuenta en el anterior
-    const tope = extractos[i + 1]?.fechaCorte || hoy;
+    const sig = extractos[i + 1]?.fechaCorte || hoy;
+    const tope = x.fechaLimite > sig ? x.fechaLimite : sig; // si cambió los días, el corte nuevo puede salir antes de esta fecha límite
     x.pagado = pagos.filter((p) => p.fecha >= x.fechaCorte && p.fecha <= tope).reduce((s, p) => s + p.valor, 0);
     x.estado = x.pagado >= x.pagoTotal ? 'pagado-total'
       : x.pagado >= x.pagoMinimo ? 'pagado-minimo'
@@ -291,7 +304,7 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
       const vivas = sim.filter((c) => c.restante + c.fact > 0);
       if (!vivas.length) break;
       for (const c of vivas) {
-        if (c.cuotas > 1 || c.formaPago === 'minimo') costoSoloMinimo += Math.round(((c.restante + c.fact) * tasa) / 100);
+        if (c.cuotas > 1 || c.formaPago === 'minimo' || c.avance) costoSoloMinimo += Math.round(((c.restante + c.fact) * tasa) / 100);
         c.fact = 0;
         if (c.restante > 0) {
           const cap = cuotaCapital(c);
@@ -303,6 +316,9 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
 
   const reales = extractos.filter((x) => !x.proyectado);
   const ultimo = reales.length ? reales[reales.length - 1] : null;
+  // Si cambió los días de la tarjeta, al salir un corte el extracto anterior puede no haber vencido: mientras falte, manda su fecha.
+  const previo = reales[reales.length - 2];
+  if (previo && previo.fechaLimite >= hoy && previo.fechaLimite < ultimo.fechaLimite && ultimo.vencidoAnterior > ultimo.pagado) ultimo.fechaLimite = previo.fechaLimite;
   const saldo = foto.capital + foto.cargos;
   return {
     hoy, desde, saldo, aFavor: foto.aFavor, capitalPendiente: foto.capital, cargosPendientes: foto.cargos,
@@ -318,11 +334,11 @@ export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, h
 
 // Intereses que cuesta una compra a cuotas, ella sola, pagando cada extracto a tiempo.
 // Usa el mismo estadoTarjeta (misma fórmula y redondeo): se proyecta un corte a la vez y se paga ese extracto.
-export function interesCompraCuotas({ valor, cuotas, tarjeta }) {
+export function interesCompraCuotas({ valor, cuotas, tarjeta, avance = false }) {
   const n = Number(cuotas);
-  if (!(valor > 0) || !(n > 1) || !(tarjeta?.tasaMensual > 0)) return 0;
+  if (!(valor > 0) || !(n > 1 || avance) || !(tarjeta?.tasaMensual > 0)) return 0;
   const f0 = '2026-01-01'; // la fecha no cambia el resultado: solo el ciclo de cortes
-  const compras = [{ id: 'sim', tarjetaId: tarjeta.id, valor, cuotas: n, fecha: f0, deleted: false }];
+  const compras = [{ id: 'sim', tarjetaId: tarjeta.id, valor, cuotas: n, avance, fecha: f0, deleted: false }];
   const pagos = [];
   const t = { ...tarjeta, cuotaManejo: 0 };
   let corte = corteDeCompra(t, f0);
@@ -357,6 +373,34 @@ export function pagosPedidos(est, todo = false) {
   if (u && (est.pendienteMinimo > 0 || (todo && u.fechaLimite >= est.hoy))) pedir(u, est.pendienteMinimo, Math.max(0, u.pagoTotal - u.pagado), anteriorSinPagar(u, est));
   for (const x of est.extractos) if (x.proyectado) pedir(x, x.minimoPropio, x.pagoTotal);
   return out;
+}
+
+// Lo atrasado de una tarjeta y desde cuándo: la fecha límite del extracto más viejo que sigue sin cubrirse.
+export function atrasoTarjeta(est, todo = false) {
+  const u = est?.ultimo;
+  const actual = est?.pendienteMinimo > 0 && pagosPedidos(est, todo)[0]; // mínimo cubierto = no hay atraso
+  if (!actual) return null;
+  // Un extracto anterior que todavía no vence no es atraso.
+  const sinVencer = est.extractos.filter((x) => !x.proyectado && x !== u && x.fechaLimite >= est.hoy).reduce((s, x) => s + x.pagoMinimo - x.vencidoAnterior, 0);
+  const valor = u.fechaLimite < est.hoy ? actual.valor : Math.min(actual.valor, Math.max(0, anteriorSinPagar(u, est) - sinVencer));
+  const vencidos = est.extractos.filter((x) => !x.proyectado && x.fechaLimite < est.hoy);
+  if (!(valor > 0) || !vencidos.length) return null;
+  // Los pagos cubren primero lo viejo: se cuenta hacia atrás cuántos extractos hacen lo que falta.
+  let falta = u.fechaLimite < est.hoy ? est.pendienteMinimo : valor;
+  let i = vencidos.length;
+  do { i -= 1; falta -= vencidos[i].pagoMinimo - vencidos[i].vencidoAnterior; } while (falta > 0 && i > 0);
+  return { valor, fechaLimite: vencidos[i].fechaLimite, fechaCorte: vencidos[i].fechaCorte };
+}
+
+// pagosPedidos con lo atrasado aparte y en su fecha vencida. La suma no cambia.
+function pedidosConAtraso(est, todo) {
+  const pedidos = pagosPedidos(est, todo);
+  const a = atrasoTarjeta(est, todo);
+  if (!a) return pedidos;
+  const [actual, ...siguen] = pedidos;
+  const resto = actual.valor - a.valor;
+  return [{ ...actual, ...a, total: a.valor, minimo: a.valor, anteriores: 0, atraso: true },
+    ...(resto > 0 ? [{ ...actual, valor: resto, minimo: resto, anteriores: 0, masAtraso: a.valor }] : []), ...siguen];
 }
 
 // El «próximo pago mínimo» de la hoja de pago, el detalle, el plan y los avisos.
@@ -413,10 +457,10 @@ export function fechasTarjetas(datos, { desde = null, hasta, hoy }) {
     const est = estadoDe(datos, t, hoy, { proyectarHasta: sumarDias(hoy, HORIZONTE_DIAS) });
     const base = { modulo: 'tarjetas', tipo: 'pago', titulo: `Pagar tarjeta: ${t.nombre}`, ruta: `tarjeta?id=${t.id}`, enCalendario: true, marca: null };
     const pagar = (monto) => [{ clave: 'pagar', texto: `Pagar ${formatoPesos(monto)}`, variante: 'primario' }];
-    for (const p of pagosPedidos(est, pagaTodo(datos, t))) {
+    for (const p of pedidosConAtraso(est, pagaTodo(datos, t))) {
       if (!dentro(p.fechaLimite)) continue;
       const cuenta = cuentaDePago(datos, Math.min(p.valor, est.saldo)); // el mismo valor que paga el botón
-      items.push({ ...base, cuentaTexto: cuenta.nombre ? `de ${cuenta.nombre}` : undefined, clave: `tarjeta:${t.id}:${p.fechaCorte}`, fecha: p.fechaLimite, detalle: `Pago total ${formatoPesos(p.total)}${p.anteriores > 0 ? ` · incluye ${formatoPesos(p.anteriores)} de extractos anteriores` : ''}`, monto: p.valor, acciones: pagar(p.valor), vencido: p.fechaLimite < hoy, extra: { tarjetaId: t.id, fechaCorte: p.fechaCorte, anteriores: p.anteriores } });
+      items.push({ ...base, cuentaTexto: cuenta.nombre ? `de ${cuenta.nombre}` : undefined, clave: `tarjeta:${t.id}:${p.fechaCorte}`, fecha: p.fechaLimite, detalle: p.atraso ? 'Atrasada' : `Pago total ${formatoPesos(p.total)}${p.anteriores > 0 ? ` · incluye ${formatoPesos(p.anteriores)} de extractos anteriores` : ''}${p.masAtraso ? ` · y ${formatoPesos(p.masAtraso)} atrasados` : ''}`, monto: p.valor, acciones: pagar(p.valor), vencido: p.fechaLimite < hoy, extra: { tarjetaId: t.id, fechaCorte: p.fechaCorte, anteriores: p.anteriores, atraso: !!p.atraso } });
     }
   }
   return items.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.titulo.localeCompare(b.titulo, 'es'));
@@ -431,13 +475,19 @@ export function proximoPagoTarjetas(datos, hoy) {
     const m = proximoPagoMinimo(est);
     if (m.cubierto && !todo) { out.push({ tarjetaId: t.id, nombre: t.nombre, fecha: m.fechaLimite, minimo: 0, total: est.saldo, pagaTotal: false, estimado: true, cubierto: true, pagado: m.pagado }); continue; }
     const [p] = pagosPedidos(est, todo);
-    if (p) out.push({ tarjetaId: t.id, nombre: t.nombre, fecha: p.fechaLimite, minimo: p.minimo, total: todo ? p.valor : p.total, pagaTotal: todo, estimado: p.estimado, cubierto: false });
+    if (!p) continue;
+    const item = { tarjetaId: t.id, nombre: t.nombre, fecha: p.fechaLimite, minimo: p.minimo, total: todo ? p.valor : p.total, pagaTotal: todo, estimado: p.estimado, cubierto: false };
+    // Atrasada: la fecha es la vencida; `minimo` sigue siendo todo lo que se pide hoy (lo atrasado y lo de este mes).
+    const [a, sigue] = pedidosConAtraso(est, todo);
+    if (a.atraso) Object.assign(item, { fecha: a.fechaLimite, atrasado: a.valor, despues: sigue ? { valor: sigue.valor, fecha: sigue.fechaLimite } : null });
+    out.push(item);
   }
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.nombre.localeCompare(b.nombre, 'es'));
 }
 
 // «Visa · paga antes del 10 ene · mínimo $350.667» o «Visa · Ya pagaste el mínimo del 20 ene».
 export function textoProximoPago(t) {
+  if (t.atrasado) return `${t.nombre} · Atrasada ${formatoPesos(t.atrasado)}${t.despues ? ` · y ${formatoPesos(t.despues.valor)} el ${formatoCorto(t.despues.fecha)}` : ''}`;
   if (t.cubierto) return `${t.nombre} · Ya pagaste el mínimo del ${formatoCorto(t.fecha)}`;
   if (t.pagaTotal && t.total > 0) return `${t.nombre} · paga antes del ${formatoCorto(t.fecha)} · paga el total ${formatoPesos(t.total)}${t.estimado ? ' (aprox.)' : ''}`;
   return `${t.nombre} · paga antes del ${formatoCorto(t.fecha)} · mínimo ${formatoPesos(t.minimo)}${t.estimado ? ' (aprox.)' : ''}`;
@@ -454,7 +504,7 @@ export function transaccionesTarjetas(datos, desde, hasta) {
   const out = [];
   for (const t of vivos(datos.tarjetas)) {
     for (const c of vivos(datos.comprasTarjeta)) {
-      if (c.tarjetaId !== t.id || c.saldoInicial || movimientoDeCompra(datos, c) || c.fecha < desde || c.fecha > hasta) continue;
+      if (c.tarjetaId !== t.id || c.saldoInicial || c.avance || movimientoDeCompra(datos, c) || c.fecha < desde || c.fecha > hasta) continue;
       out.push({ fecha: c.fecha, tipo: 'gasto', valor: c.valor, categoriaId: c.categoriaId || 'cat-otros-gasto', negocioId: c.negocioId || 'neg-personal', origen: 'comprasTarjeta', ref: { col: 'comprasTarjeta', id: c.id }, texto: c.descripcion || `Compra con ${t.nombre}` });
     }
     const est = estadoDe(datos, t, hasta);
@@ -475,12 +525,13 @@ export function alertasTarjetas(datos, hoy) {
     const est = estadoDe(datos, t, hoy);
     const u = est.ultimo;
     const minimo = proximoPagoMinimo(est);
-    if (u && est.pendienteMinimo > 0) {
+    const atraso = atrasoTarjeta(est);
+    if (atraso) {
+      out.push({ id: `tarjeta-vencida-${t.id}`, tono: 'peligro', emoji: '⏰', texto: `Tu tarjeta ${t.nombre} está atrasada: ${formatoPesos(atraso.valor)}`, ruta: `tarjeta?id=${t.id}`, prioridad: 3 });
+    } else if (u && est.pendienteMinimo > 0) {
       const dias = diasEntre(hoy, u.fechaLimite);
       if (dias >= 0 && dias <= 3) {
         out.push({ id: `tarjeta-vence-${t.id}`, tono: 'peligro', emoji: '💳', texto: `Tu tarjeta ${t.nombre} vence ${cuando(dias)}: pago mínimo ${formatoPesos(minimo.valor)}`, ruta: `tarjeta?id=${t.id}`, prioridad: 3 });
-      } else if (dias < 0) {
-        out.push({ id: `tarjeta-vencida-${t.id}`, tono: 'peligro', emoji: '⏰', texto: `El pago mínimo de tu tarjeta ${t.nombre} ya venció: ${formatoPesos(minimo.valor)}`, ruta: `tarjeta?id=${t.id}`, prioridad: 3 });
       }
     }
     if (est.costoSoloMinimo > 0) {

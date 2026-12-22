@@ -1,12 +1,11 @@
 // «Me pagaron, repartir»: qué falta por repartir, la propuesta y las cuentas de las partes. Módulo puro.
-import { sumarDias, sumarMeses } from './fechas.js';
-import { valorParte, validarPartes } from './equipo.js';
+import { sumarDias, sumarMeses, formatoCorto } from './fechas.js';
+import { valorParte, validarPartes, resumenEquipo } from './equipo.js';
 import { fechasRecurrentes } from './recurrentes.js';
 import { fechasDeudas } from './deudas.js';
 import { fechasTarjetas } from './tarjetas.js';
-import { horizonteLibre, agruparDiarias } from './inicio.js';
-import { progresoMeta, apartadoMetas } from './metas.js';
-import { capitalTotal } from './capital.js';
+import { horizonteLibre, agruparDiarias, textoFalta, nombresCuentas } from './inicio.js';
+import { progresoMeta } from './metas.js';
 import { formatoPesos } from './dinero.js';
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
@@ -27,7 +26,7 @@ export function pagosQueVienen(datos, hoy) {
 export function metasPorAportar(datos, hoy) {
   return vivos(datos.metas).filter((m) => m.estado === 'activa' && !m.cuentaId).map((m) => {
     const p = progresoMeta(m, datos.aportesMeta || [], null, hoy);
-    return { id: m.id, nombre: m.nombre, emoji: m.emoji || '🎯', falta: p.falta, propuesto: Math.min(p.falta, p.porMes || 0) };
+    return { id: m.id, nombre: m.nombre, emoji: m.emoji || '🎯', falta: p.falta, apartar: !!m.apartar, propuesto: Math.min(p.falta, p.porMes || 0) };
   });
 }
 
@@ -91,18 +90,36 @@ export function enPagos(servicio, n) {
   });
 }
 
-/** Lo que queda después de las partes de otros, lo apartado para pagos y los aportes a metas (puede ser negativo). */
-export const teQuedan = (total, ...listas) => total - listas.flat().reduce((s, v) => s + (v || 0), 0);
-
-/** La plata a la mano al abrir Repartir (el ingreso ya está adentro): cuentas sin inversiones ni lo apartado en metas. */
-export const aLaMano = (datos, hoy) => {
-  const { cuentas, inversiones } = capitalTotal(datos, hoy);
-  return cuentas.total - inversiones - apartadoMetas(datos.metas, datos.aportesMeta).total;
-};
-
-/** Frase del pie. `queda` = teQuedan(...); `sobra` = lo que queda a la mano después de todo eso. Solo falta plata si las cuentas tampoco alcanzan. */
-export function textoQueda(queda, sobra, total) {
-  if (queda >= 0) return { texto: `De estos ${formatoPesos(total)} te sobran ${formatoPesos(queda)}`, falta: false };
-  if (sobra >= 0) return { texto: `Esto no cubre todo: ${formatoPesos(-queda)} salen de lo que ya tienes en tus cuentas`, falta: false };
-  return { texto: `No alcanza: faltan ${formatoPesos(-sobra)}, contando lo que tienes en tus cuentas`, falta: true };
+/** Los datos como quedan al tocar «Listo»: partes, lo que se le paga ya al equipo y lo que va a metas. No cambia `datos`. */
+export function comoQueda(datos, { origen, partes = null, pagarYa = [], aportes = [], cuentaId, hoy }) {
+  const d = { ...datos };
+  if (partes) d[origen.col] = datos[origen.col].map((x) => (x.id === origen.id ? { ...x, partes } : x));
+  const filas = resumenEquipo(d);
+  d.pagosEquipo = [...(datos.pagosEquipo || []), ...pagarYa.map((f, i) => {
+    const x = filas.find((y) => y.id === f.equipoId);
+    return { id: `sim-pago-${i}`, equipoId: f.equipoId, valor: Math.max(0, Math.min(f.valor, x ? x.ganado + x.esperando - x.pagado : 0)), fecha: hoy, cuentaId };
+  })];
+  d.aportesMeta = [...(datos.aportesMeta || []), ...aportes.filter((a) => a.valor > 0).map((a, i) => ({ id: `sim-aporte-${i}`, metaId: a.metaId, valor: a.valor, fecha: hoy }))];
+  return d;
 }
+
+/** Cada meta propone su ritmo, sin pasarse entre todas de lo que queda libre (vacía si no queda). */
+export function proponerMetas(metas, libre) {
+  let queda = Math.max(0, libre);
+  return metas.map((m) => {
+    const valor = Math.min(m.propuesto, queda);
+    queda -= valor;
+    return { ...m, propuesto: valor };
+  });
+}
+
+/** La única cifra del pie: la misma que mostrará Inicio. `L` = cifraLibre(comoQueda(...)). */
+export function textoDespues(L, sinPoner = []) {
+  if (sinPoner.length) return { texto: `Falta saber cuánto tienes en ${nombresCuentas(sinPoner)}. Ponlo en Inicio para saber cuánto puedes gastar.`, falta: false };
+  const f = textoFalta(L);
+  if (f.falta > 0) return { texto: `No alcanza: te faltan ${formatoPesos(f.falta)} para lo que vence antes del ${formatoCorto(L.hz.hasta)}`, falta: true };
+  return { texto: `Después de esto puedes gastar ${formatoPesos(Math.max(0, L.libre))}${L.libre < 0 ? `. ${f.texto}` : ''}`, falta: false };
+}
+
+/** Los aportes a metas que salieron de repartir ese cobro o ingreso. */
+export const aportesDeReparto = (datos, id) => vivos(datos.aportesMeta).filter((a) => a.repartoDe === id);

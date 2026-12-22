@@ -1,6 +1,7 @@
 // Equipo: la parte de un socio o empleado en cada trabajo. Módulo puro.
 // Lo que se le debe se calcula, no se guarda: suma de sus partes (serviciosPrestados, comisiones e ingresos con `partes`) − pagosEquipo.
 import { sumarDias, diaSemana, sumarMeses } from './fechas.js';
+import { saldoCuenta } from './capital.js';
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
 
@@ -23,7 +24,7 @@ export function validarPartes(partes) {
 // Todo trabajo que reparte: cobrado = ya entró la plata, así que la parte ya se debe.
 function fuentes(datos) {
   const out = [];
-  const poner = (col, r, cobrado, fechaCobro, negocioId, texto) => { if (r.partes?.length) out.push({ col, id: r.id, trabajo: r.abonoDe || r.id, partes: r.partes, valor: r.valor, fecha: r.fecha, cobrado, fechaCobro, negocioId, texto }); };
+  const poner = (col, r, cobrado, fechaCobro, negocioId, texto) => { if (r.partes?.length) out.push({ col, id: r.id, trabajo: r.grupoPagos || r.abonoDe || r.id, partes: r.partes, valor: r.valor, fecha: r.fecha, cobrado, fechaCobro, negocioId, texto }); };
   for (const s of vivos(datos.serviciosPrestados)) poner('serviciosPrestados', s, s.estado === 'cobrado', s.fechaCobro || s.fecha, s.negocioId || 'neg-servicios', s.descripcion || 'Servicio');
   for (const c of vivos(datos.comisiones)) poner('comisiones', c, c.estado === 'cobrada', c.fechaCobro || c.fecha, c.negocioId || 'neg-comisiones', c.descripcion || 'Comisión');
   for (const m of vivos(datos.movimientos)) if (m.tipo === 'ingreso') poner('movimientos', m, true, m.fecha, m.negocioId || 'neg-personal', m.nota || 'Ingreso');
@@ -66,6 +67,21 @@ export function resumenEquipo(datos) {
 export function trabajosDelMes(fila, mes) {
   const l = fila.trabajos.filter((t) => t.hecho.slice(0, 7) === mes);
   return { n: new Set(l.map((t) => t.trabajo)).size, total: l.reduce((s, t) => s + t.total, 0) };
+}
+
+/** La cuenta del último pago a esa persona, si sigue viva y alcanza (o aún no tiene saldo puesto). null = proponer como siempre. */
+export function cuentaDelUltimoPago(datos, equipoId, valor) {
+  const ultimo = vivos(datos.pagosEquipo).filter((g) => g.equipoId === equipoId)
+    .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+  const c = ultimo && vivos(datos.cuentas).find((x) => x.id === ultimo.cuentaId && !x.archivada);
+  return c && (c.saldoPorPoner || saldoCuenta(datos, c.id) >= (valor || 0)) ? c.id : null;
+}
+
+/** Al borrar trabajos ya pagados al equipo, lo pagado queda como adelanto: [{ nombre, valor }] que se vuelve adelanto. */
+export function adelantoAlBorrar(datos, col, ids) {
+  const antes = new Map(resumenEquipo(datos).map((x) => [x.id, x.adelanto]));
+  return resumenEquipo({ ...datos, [col]: (datos[col] || []).filter((r) => !ids.includes(r.id)) })
+    .map((x) => ({ nombre: x.nombre, valor: x.adelanto - (antes.get(x.id) || 0) })).filter((x) => x.valor > 0);
 }
 
 /** Total que debes al equipo: ya = para pagar; total = incluye la parte de lo que aún no te pagan (menos adelantos). */

@@ -9,6 +9,7 @@ import {
   calcularTotal, calcularPorcentaje, calcularCuota, normalizarPrestamo, validarPrestamo,
   cronograma, fechaCierre, estadoPrestamo, renovar, recargoEscogido,
 } from '../core/prestamos.js';
+import { planEditarVenta } from '../core/inventario.js';
 import { tasaReal, tasaVisible } from '../core/tasa.js';
 import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { abrirFormCliente } from './clientes.js';
@@ -335,6 +336,8 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
       if (F('negocioId')) candidato.negocioId = F('negocioId').value;
       const val = validarPrestamo(candidato);
       const errores = { ...val.errores };
+      const venta = existente ? planEditarVenta(guardado, existente, candidato) : null;
+      if (venta?.error) errores.fechaInicio = venta.error;
       if (viejo && arrastre > 0 && !c.entregado) delete errores.entregado; // renovar sin plata nueva es válido
       if (Object.keys(errores).length) { mostrarErroresSeguro(form, errores); return; }
       mostrarErroresSeguro(form, {});
@@ -352,7 +355,21 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         cerrar(n.id);
       } else if (existente) {
         const { id: _i, createdAt: _c, updatedAt: _u, deleted: _d, ...cambios } = candidato;
-        await store.actualizar('prestamos', existente.id, cambios);
+        // Las líneas de la venta y el préstamo se guardan juntos: si algo falla, todo vuelve a como estaba.
+        const volver = [];
+        const guardar = async (col, rid, nuevos) => {
+          const r = store.obtener(col, rid); // `actualizar` cambia el mismo objeto: se copia antes
+          const antes = Object.fromEntries(Object.keys(nuevos).map((k) => [k, r[k]]));
+          await store.actualizar(col, rid, nuevos);
+          volver.push(() => store.actualizar(col, rid, antes));
+        };
+        try {
+          for (const l of venta.lineas) await guardar('movInventario', l.id, l.cambios);
+          await guardar('prestamos', existente.id, cambios);
+        } catch (e) {
+          for (const f of volver.reverse()) await f();
+          throw e;
+        }
         toast('Cambios guardados', { tipo: 'ok' });
         cerrar(existente.id);
       } else {

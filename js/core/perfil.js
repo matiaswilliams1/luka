@@ -21,6 +21,7 @@ export const TIPOS_NEGOCIO = [
   { id: 'conductor', emoji: '🚗', texto: 'Manejo carro o moto', perfil: 'conductor', nombre: 'Mi carro o moto' },
   { id: 'domicilios', emoji: '🛵', texto: 'Hago domicilios', perfil: 'domicilios', nombre: 'Domicilios' },
   { id: 'finca', emoji: '🌱', texto: 'Finca o cosecha', mod: 'compraventa', nombre: 'Mi finca' },
+  { id: 'dias', emoji: '🧹', texto: 'Trabajo por días', sub: 'me pagan cada día; lo anotas en «Ingreso»', perfil: 'gastos' },
   { id: 'ninguno', emoji: '🙋', texto: 'No tengo negocio' },
 ];
 
@@ -154,7 +155,7 @@ const FRASES_PERFIL = {
   domicilios: 'Botón «+ Domicilio» en Inicio, sin gasolina, SOAT ni peajes',
   empleado: 'Con tu día de sueldo calculamos cuánto puedes gastar hasta que llegue',
   pensionado: 'Ves cuánta plata tienes en cada cuenta y puedes usar letra grande',
-  estudiante: 'Atajos «Tinto» y «Snack», y cuánto llevas en gastos hormiga',
+  estudiante: 'Atajos «Tinto» y «Snack», y cuánto llevas en gastos hormiga (los pequeños de cada día)',
   gastos: 'Inicio te dice cuánto puedes gastar después de tus pagos',
 };
 const FRASES_MOD = {

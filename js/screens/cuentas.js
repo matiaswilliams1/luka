@@ -2,12 +2,12 @@
 import * as store from '../data/store.js';
 import {
   html, montar, delegar, $, toast, abrirHoja, confirmar, leerFormulario, mostrarErrores,
-  boton, cifra, fila, listaVacia, campoTexto, campoDinero, selector, etiqueta,
+  boton, cifra, fila, listaVacia, campoTexto, campoDinero, selector, etiqueta, errorCampo,
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { saldosCuentas, saldoCuenta, movimientosDeCuenta } from '../core/capital.js';
 import { saldoInicialPara } from '../core/anotar.js';
-import { formatoPesos } from '../core/dinero.js';
+import { formatoPesos, revisarPesos } from '../core/dinero.js';
 import { formatoCorto, hoy } from '../core/fechas.js';
 import { partesCapital, textoCapital } from '../core/inicio.js';
 import { abrirMovimiento } from './registrar.js';
@@ -45,6 +45,13 @@ export function iniciales(nombre) {
 /** Espera a que termine de cerrarse una hoja o diálogo (el cierre usa el historial del navegador) antes de navegar. */
 export const pausa = (ms = 120) => new Promise((r) => setTimeout(r, ms));
 
+// Doble toque en «Guardar»: el segundo cae detrás de la ventana que se acaba de cerrar y abría otra.
+let enviado = 0;
+globalThis.document?.addEventListener('submit', () => { enviado = Date.now(); }, true);
+globalThis.document?.addEventListener('click', (ev) => {
+  if (ev.detail && Date.now() - enviado < 500 && !ev.target.closest?.('.hoja__fondo, .toast')) { ev.preventDefault(); ev.stopPropagation(); }
+}, true);
+
 const escuchas = new WeakMap();
 
 /** Pinta una pantalla en el contenedor del router y conecta los botones con data-accion (sin acumular escuchas). */
@@ -78,6 +85,9 @@ export function alEnviar(form, fn) {
     ev.preventDefault();
     const b = $('[type="submit"]', form);
     if (b?.disabled) return;
+    // Plata mal escrita (centavos, letras) no se guarda como $0: se avisa en su campo.
+    const mal = [...form.querySelectorAll('input[data-dinero]')].find((i) => i.offsetParent !== null && revisarPesos(i.value).aviso);
+    if (mal) { errorCampo(mal, revisarPesos(mal.value).aviso); mal.focus(); return; }
     if (b) b.disabled = true;
     try { await fn(leerFormulario(form)); }
     catch (e) { toast('No se pudo guardar. Intenta de nuevo', { tipo: 'error' }); }
@@ -193,7 +203,6 @@ function renderCuenta(cont, { id } = {}) {
         ${boton('Transferir', { variante: 'primario', attrs: { 'data-accion': 'transferir' } })}
         ${boton('Editar', { variante: 'secundario', icono: 'editar', attrs: { 'data-accion': 'editar' } })}
         ${boton(c.archivada ? 'Desarchivar' : 'Archivar', { variante: 'secundario', attrs: { 'data-accion': 'archivar' } })}
-        ${sinMovimientos ? boton('Borrar', { variante: 'peligro', icono: 'borrar', attrs: { 'data-accion': 'borrar' } }) : ''}
       </div>
       <div class="pila pila--chica">
         <div class="seccion-titulo">Movimientos</div>
@@ -206,6 +215,7 @@ function renderCuenta(cont, { id } = {}) {
           }))}</div>`
           : listaVacia({ icono: '🧾', titulo: 'Sin movimientos todavía' })}
       </div>
+      ${sinMovimientos ? boton('Borrar', { variante: 'texto', icono: 'borrar', bloque: true, attrs: { 'data-borra': '1', 'data-accion': 'borrar' } }) : ''}
     </div>`, {
     poner: () => $('[name="tieneHoy"]', cont).focus(),
     transferir: () => abrirMovimiento({ tipo: 'transferencia', cuentaId: id }),
@@ -220,6 +230,7 @@ function renderCuenta(cont, { id } = {}) {
         await store.borrar('cuentas', id);
         await pausa();
         ir('cuentas');
+        toast('Cuenta borrada', { accion: { texto: 'Deshacer', alTocar: () => store.fijar('cuentas', id, {}) } });
       }
     },
     mov: (el) => abrirOrigen(el.dataset.col, el.dataset.ref),
@@ -257,7 +268,7 @@ export function abrirFormCuenta({ id = null } = {}) {
       <form class="pila" novalidate>
         ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: c?.nombre || '', requerido: true, placeholder: 'Ej. Nequi, Bancolombia', attrs: { list: 'bancos-co', autocomplete: 'off' } })}${listaBancos()}
         ${selector({ nombre: 'tipo', etiqueta: 'Tipo', valor: c?.tipo || 'efectivo', opciones: TIPOS_CUENTA.map((t) => ({ valor: t.valor, texto: `${t.emoji} ${t.texto}` })) })}
-        ${campoDinero({ nombre: 'saldoInicial', etiqueta: 'Saldo inicial', valor: c && !c.saldoPorPoner ? c.saldoInicial : null, ayuda: c ? 'Lo que tenías el día que creaste la cuenta.' : 'Lo que tienes hoy en esta cuenta.' })}
+        ${campoDinero({ nombre: 'saldoInicial', etiqueta: c?.saldoPorPoner ? '¿Cuánto tienes hoy?' : 'Saldo inicial', valor: c && !c.saldoPorPoner ? c.saldoInicial : null, ayuda: c && !c.saldoPorPoner ? 'Lo que tenías el día que creaste la cuenta.' : 'Lo que tienes hoy en esta cuenta.' })}
         ${boton('Guardar', { tipo: 'submit', bloque: true })}
       </form>`,
   }, (el, cerrar) => {
@@ -267,7 +278,10 @@ export function abrirFormCuenta({ id = null } = {}) {
       if (!nombre) { mostrarErrores(form, { nombre: 'Escribe un nombre' }); return; }
       // Saldo en blanco no es $0: queda por poner. Al escribirlo (aunque sea 0) se quita la marca.
       const sinSaldo = v.saldoInicial === null && (!c || !!c.saldoPorPoner);
-      const campos = { nombre, tipo: v.tipo || 'efectivo', saldoInicial: Number.isInteger(v.saldoInicial) ? v.saldoInicial : 0,
+      let saldoInicial = Number.isInteger(v.saldoInicial) ? v.saldoInicial : 0;
+      // Sin saldo puesto, lo escrito es lo que hay HOY: la misma cuenta que «¿Cuánto tienes hoy en X?».
+      if (c?.saldoPorPoner && !sinSaldo) saldoInicial = saldoInicialPara(saldoInicial, saldoCuenta(store.datos(), c.id), c.saldoInicial);
+      const campos = { nombre, tipo: v.tipo || 'efectivo', saldoInicial,
         ...(sinSaldo || c?.saldoPorPoner ? { saldoPorPoner: sinSaldo } : {}) };
       const r = c
         ? await store.actualizar('cuentas', c.id, campos)

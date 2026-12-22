@@ -31,7 +31,7 @@ export function todosLosMovimientos(datos, hoy) {
 
   for (const c of vivos(datos.comprasTarjeta)) {
     const t = tarjetas.get(c.tarjetaId);
-    if (!t || c.fecha > hoy) continue;
+    if (!t || c.fecha > hoy || (c.avance && c.cuentaId)) continue; // el avance ya sale como entrada a la cuenta
     poner({ fecha: c.fecha, valor: -c.valor, titulo: c.saldoInicial ? 'Lo que ya debías antes de Luka$' : c.descripcion || 'Compra', detalle: c.nota || '',
       ref: { col: 'comprasTarjeta', id: c.id }, medio: t.nombre, clase: 'tarjeta', createdAt: c.createdAt, inicial: !!c.saldoInicial });
   }
@@ -98,7 +98,7 @@ export function totalesMovimientos(lista) {
   const t = { entro: 0, salio: 0, conTarjeta: 0, cargos: 0 };
   for (const m of lista) {
     if (m.transferencia || m.inicial) continue;
-    if (m.ref.col === 'comprasTarjeta') t.conTarjeta -= m.valor;
+    if (m.ref.col === 'comprasTarjeta' && !m.cuentaId) t.conTarjeta -= m.valor;
     else if (m.ref.col === 'tarjetas') t.cargos -= m.valor;
     else if (m.valor > 0) t.entro += m.valor;
     else t.salio -= m.valor;

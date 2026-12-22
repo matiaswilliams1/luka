@@ -84,8 +84,12 @@ function resultados(datos, todos, mes, hoyF) {
   const lista = filtrarMovimientos(todos, { ...filtro, mes });
   if (!todos.length) return listaVacia({ icono: '🧾', titulo: 'Lo que anotes aparecerá aquí' });
   if (!lista.length) {
-    return html`${listaVacia({ icono: '🧾', titulo: 'No hay movimientos para mostrar', texto: 'Con estos filtros no aparece nada.' })}
-      ${mes ? boton('Buscar en todos los meses', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'todos-los-meses' } }) : ''}`;
+    // Sin filtros puestos, lo único que pasa es que este mes va vacío.
+    const soloMes = mes === hoyF.slice(0, 7) && filtro.clase === 'todo' && !filtro.texto.trim();
+    return html`${listaVacia(soloMes
+      ? { icono: '🧾', titulo: 'Este mes no hay movimientos', texto: 'Para ver los anteriores, toca el botón de abajo.' }
+      : { icono: '🧾', titulo: 'No hay movimientos para mostrar', texto: 'Con estos filtros no aparece nada.' })}
+      ${mes ? boton(soloMes ? 'Ver los meses anteriores' : 'Buscar en todos los meses', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'todos-los-meses' } }) : ''}`;
   }
   const t = totalesMovimientos(lista);
   const dias = new Map();

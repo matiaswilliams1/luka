@@ -16,7 +16,7 @@ import { pintar, hojaForm, alEnviar, opcionesCuentas, asegurarCuenta } from './c
 const { ayuda } = await import('../ui/ayuda.js').catch(() => ({ ayuda: () => '' }));
 
 const TEXTO_FRECUENCIA = {
-  semanal: 'Cada semana', quincenal: 'Cada quincena (15 días)', mensual: 'Cada mes', anual: 'Cada año', 'cada-n': 'Cada cierto número de días',
+  semanal: 'Cada semana', 'dos-al-mes': 'El 15 y a fin de mes', quincenal: 'Cada quincena (15 días)', mensual: 'Cada mes', anual: 'Cada año', 'cada-n': 'Cada cierto número de días',
 };
 
 export function abrirFormRecurrente({ id = null, tipo = 'gasto' } = {}) {
@@ -58,10 +58,8 @@ async function abrir(editado, tipoIni) {
         ${mostrarNegocio(d, editado) ? selector({ nombre: 'negocioId', etiqueta: '¿De qué negocio es?', valor: editado?.negocioId || 'neg-personal', opciones: negocios }) : ''}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         ${boton(editado ? 'Guardar cambios' : 'Guardar', { tipo: 'submit', bloque: true })}
-        ${editado ? html`<div class="rejilla-2">
-          ${boton(editado.activo === false ? 'Reanudar' : 'Pausar', { variante: 'secundario', attrs: { 'data-pausar': '1' } })}
-          ${boton('Borrar', { variante: 'peligro', attrs: { 'data-eliminar': '1' } })}
-        </div>` : ''}
+        ${editado ? html`${boton(editado.activo === false ? 'Reanudar' : 'Pausar', { variante: 'secundario', bloque: true, attrs: { 'data-pausar': '1' } })}
+          ${boton('Borrar', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-eliminar': '1' } })}` : ''}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
@@ -104,7 +102,7 @@ async function abrir(editado, tipoIni) {
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
       if (await confirmar({ titulo: 'Borrar', mensaje: `¿Borrar «${editado.nombre}»? Lo que ya registraste no se borra.`, aceptar: 'Borrar', peligro: true })) {
         await store.borrar('recurrentes', editado.id);
-        toast('Borrado', { tipo: 'info' });
+        toast('Borrado', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: () => store.fijar('recurrentes', editado.id, {}) } });
         cerrar(null);
       }
     });
@@ -118,7 +116,7 @@ async function abrir(editado, tipoIni) {
         fechaInicio: cambioFecha ? v.fecha : editado.fechaInicio, proximaFecha: v.fecha,
       });
       // La serie se calcula desde fechaInicio: si cambia la frecuencia, hay que reanclar.
-      if (editado && !cambioFecha && (campos.frecuencia !== editado.frecuencia || campos.cadaDias !== editado.cadaDias)) campos.fechaInicio = v.fecha;
+      if (editado && !cambioFecha && (campos.frecuencia !== editado.frecuencia || campos.cadaDias !== editado.cadaDias)) campos.fechaInicio = campos.proximaFecha;
       const { ok, errores } = validarRecurrente(campos);
       if (!ok) {
         const { fechaInicio, proximaFecha, ...resto } = errores;
@@ -132,12 +130,14 @@ async function abrir(editado, tipoIni) {
       }
       // T13: fecha ya pasada al crear → ¿ya lo pagaste? Si sí, arranca en la siguiente; si no, sale en Hoy como atrasado.
       let yaPagado = false;
-      if (!editado && v.fecha < hoy()) {
-        yaPagado = await confirmar({ titulo: v.fecha.slice(0, 7) === hoy().slice(0, 7) ? (campos.tipo === 'gasto' ? '¿Ya lo pagaste este mes?' : '¿Ya lo recibiste este mes?') : (campos.tipo === 'gasto' ? '¿Ya lo pagaste?' : '¿Ya lo recibiste?'), mensaje: `La fecha que pusiste (${formatoCorto(v.fecha)}) ya pasó. Si ya lo ${campos.tipo === 'gasto' ? 'pagaste' : 'recibiste'}, lo dejamos para la próxima vez; si no, saldrá en Hoy como atrasado.`, aceptar: campos.tipo === 'gasto' ? 'Sí, ya lo pagué' : 'Sí, ya lo recibí', cancelar: 'Todavía no' });
+      if (!editado && campos.proximaFecha < hoy()) {
+        yaPagado = await confirmar({ titulo: campos.proximaFecha.slice(0, 7) === hoy().slice(0, 7) ? (campos.tipo === 'gasto' ? '¿Ya lo pagaste este mes?' : '¿Ya lo recibiste este mes?') : (campos.tipo === 'gasto' ? '¿Ya lo pagaste?' : '¿Ya lo recibiste?'), mensaje: `La fecha que pusiste (${formatoCorto(campos.proximaFecha)}) ya pasó. Si ya lo ${campos.tipo === 'gasto' ? 'pagaste' : 'recibiste'}, lo dejamos para la próxima vez; si no, saldrá en Hoy como atrasado.`, aceptar: campos.tipo === 'gasto' ? 'Sí, ya lo pagué' : 'Sí, ya lo recibí', cancelar: 'Todavía no' });
         if (yaPagado) campos.proximaFecha = siguienteFecha(campos, sumarDias(hoy(), -1)); // primera ocurrencia desde hoy, aunque la fecha sea de meses atrás
       }
       const r = editado ? await store.actualizar('recurrentes', editado.id, campos) : await store.crear('recurrentes', campos);
-      toast(editado ? 'Cambios guardados' : (yaPagado ? `Listo: aparecerá en Hoy el ${formatoCorto(r.proximaFecha)}` : (r.proximaFecha <= hoy() ? 'Listo: ya está en Hoy' : 'Listo: aparecerá en Hoy cuando llegue su fecha')), { tipo: 'ok' });
+      // Con «El 15 y a fin de mes», otra fecha se corre al siguiente día de pago: se dice.
+      if (campos.proximaFecha !== v.fecha && !yaPagado) toast(`Guardado: la próxima es el ${formatoCorto(r.proximaFecha)} (15 o fin de mes)`, { tipo: 'ok', duracion: 6000 });
+      else toast(editado ? 'Cambios guardados' : (yaPagado ? `Listo: aparecerá en Hoy el ${formatoCorto(r.proximaFecha)}` : (r.proximaFecha <= hoy() ? 'Listo: ya está en Hoy' : 'Listo: aparecerá en Hoy cuando llegue su fecha')), { tipo: 'ok' });
       cerrar(r.id);
     });
   });

@@ -1,10 +1,10 @@
 // Equipo y socios: cuánto le debes a cada quien, pagarle y la parte de cada trabajo en los formularios.
 import * as store from '../data/store.js';
 import { registrarPantalla } from '../ui/router.js';
-import { html, $, $$, toast, confirmar, boton, cifra, campoTexto, campoDinero, campoFecha, selector, listaVacia } from '../ui/ui.js';
-import { formatoPesos, formatoMiles } from '../core/dinero.js';
+import { html, $, $$, toast, confirmar, activarCamposDinero, boton, cifra, campoTexto, campoDinero, campoFecha, selector, listaVacia } from '../ui/ui.js';
+import { formatoPesos, formatoMiles, revisarPesos } from '../core/dinero.js';
 import { hoy, formatoCorto, esFechaValida } from '../core/fechas.js';
-import { resumenEquipo, debesAlEquipo, trabajosDelMes, validarPagoEquipo, valorParte, PAGO_EQUIPO } from '../core/equipo.js';
+import { resumenEquipo, debesAlEquipo, trabajosDelMes, validarPagoEquipo, valorParte, cuentaDelUltimoPago, PAGO_EQUIPO } from '../core/equipo.js';
 import { partesExactas } from '../core/repartir.js';
 import { cuentaDePago } from '../core/tarjetas.js';
 import { elegirCuenta } from '../ui/saldo.js';
@@ -46,7 +46,9 @@ registrarPantalla('equipo', {
     // Quien se borró y ya no tiene cuentas pendientes no se muestra.
     const filas = resumenEquipo(d).filter((p) => store.obtener('equipo', p.id) || topeDe(p) > 0);
     pintar(cont, html`<div class="pila pila--grande">
-      ${filas.length ? html`<div class="tarjeta tarjeta--luka"><div class="ng-hero-titulo">Les debes</div>${cifra(debesAlEquipo(d).ya, { tam: 'xl' })}</div>
+      ${filas.length ? html`${debesAlEquipo(d).ya > 0
+        ? html`<div class="tarjeta tarjeta--luka"><div class="ng-hero-titulo">Les debes</div>${cifra(debesAlEquipo(d).ya, { tam: 'xl' })}</div>`
+        : html`<div class="tarjeta"><strong>Todos al día</strong></div>`}
         ${filas.map((p) => tarjetaPersona(p, d.pagosEquipo.filter((g) => g.equipoId === p.id)))}`
         : listaVacia({ icono: '🤝', titulo: 'Aún no has anotado a nadie', texto: 'Socio: cobras $6.000.000 y a tu socio le tocan $2.000.000. Empleada: gana el 50 % de cada servicio. Luka$ lleva la cuenta de lo que les debes.' })}
       ${boton('Agregar persona', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nueva' } })}
@@ -72,7 +74,7 @@ export async function abrirFormPersona({ id = null } = {}) {
       ${selector({ nombre: 'pago', etiqueta: '¿Cuándo le pagas?', valor: p?.pago || 'semanal', opciones: PAGO_EQUIPO })}
       ${campoTexto({ nombre: 'telefono', etiqueta: 'Teléfono (opcional)', valor: p?.telefono || '', tipo: 'tel' })}
       ${boton('Guardar', { tipo: 'submit', bloque: true })}
-      ${p ? boton('Borrar', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
+      ${p ? boton('Borrar', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-eliminar': '1' } }) : ''}
     </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
@@ -107,6 +109,7 @@ export async function abrirPagarEquipo({ equipoId = null, valor = null } = {}) {
   if (!elegida) { toast('No le debes nada a nadie', { tipo: 'info' }); return null; }
   if (!(await asegurarCuenta())) return null;
   const d = store.datos();
+  const cuentaDe = (p, v) => cuentaDelUltimoPago(d, p.id, v) || cuentaDePago(d, v).id;
   const ayudaDe = (p) => (p.debes > 0 ? `Le debes ${formatoPesos(p.debes)}. Puedes pagarle menos.` : `Aún no te pagan su parte (${formatoPesos(topeDe(p))}): sería un adelanto.`);
   return hojaForm({
     titulo: equipoId ? `Pagarle a ${elegida.nombre}` : 'Pagarle a tu equipo',
@@ -114,7 +117,7 @@ export async function abrirPagarEquipo({ equipoId = null, valor = null } = {}) {
       ${equipoId ? '' : selector({ nombre: 'equipoId', etiqueta: '¿A quién?', valor: elegida.id, opciones: filas.map((p) => ({ valor: p.id, texto: `${p.nombre} · ${formatoPesos(p.debes || topeDe(p))}` })) })}
       <p class="texto-2" data-ayuda>${ayudaDe(elegida)}</p>
       ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: valor || elegida.debes || null, requerido: true })}
-      ${selector({ nombre: 'cuentaId', etiqueta: 'Sale de', valor: cuentaDePago(d, valor || elegida.debes).id, opciones: opcionesCuentas(d) })}
+      ${selector({ nombre: 'cuentaId', etiqueta: 'Sale de', valor: cuentaDe(elegida, valor || elegida.debes), opciones: opcionesCuentas(d) })}
       ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoy(), max: hoy(), requerido: true })}
       ${boton('Pagar', { tipo: 'submit', bloque: true })}
     </form>`,
@@ -125,6 +128,7 @@ export async function abrirPagarEquipo({ equipoId = null, valor = null } = {}) {
       fila = filas.find((p) => p.id === ev.target.value);
       form.elements.valor.value = fila.debes ? formatoMiles(fila.debes) : '';
       $('[data-ayuda]', form).textContent = ayudaDe(fila);
+      form.elements.cuentaId.value = cuentaDe(fila, fila.debes);
     });
     alEnviar(form, async (v) => {
       const actual = resumenEquipo(store.datos()).find((p) => p.id === fila.id);
@@ -153,7 +157,7 @@ export async function abrirPagoEquipo(id) {
     titulo: `Pago a ${nombre}`,
     contenido: html`<div class="pila">
       <p>${formatoPesos(g.valor)} · ${formatoCorto(g.fecha)}${cuenta ? ` · de ${cuenta}` : ''}</p>
-      ${boton('Borrar pago', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } })}
+      ${boton('Borrar pago', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-eliminar': '1' } })}
     </div>`,
   }, (el, cerrar) => {
     $('[data-eliminar]', el).addEventListener('click', async () => {
@@ -181,11 +185,11 @@ function filaParte(d, total, p, pagarYa) {
       ${p && !lista.some((x) => x.id === p.equipoId) ? html`<option value="${p.equipoId}" selected>Persona borrada</option>` : ''}
       <option value="__nueva">+ Persona</option>
     </select>
-    <div class="eq-parte__cifras">
+    <div class="campo"><div class="eq-parte__cifras">
       <label>% <input class="campo__control" data-pct inputmode="decimal" value="${p ? String(Math.round(p.porcentaje * 100) / 100).replace('.', ',') : ''}"></label>
-      <label>$ <input class="campo__control" data-val inputmode="numeric" value="${p && total ? formatoMiles(valorParte(total, p.porcentaje)) : ''}"></label>
+      <label>$ <input class="campo__control" data-val data-dinero inputmode="numeric" value="${p && total ? formatoMiles(valorParte(total, p.porcentaje)) : ''}"></label>
       <button type="button" class="btn btn--texto eq-parte__quitar" data-quitar aria-label="Quitar">✕</button>
-    </div>
+    </div></div>
     ${pagarYa ? html`<label class="eq-ya"><input type="checkbox" data-ya ${persona?.pago === 'inmediato' ? 'checked' : ''}> Pagarle ya</label>` : ''}
   </div>`;
 }
@@ -200,7 +204,7 @@ export function seccionPartes(d, partes, total, { pagarYa = false } = {}) {
 }
 
 const numero = (s) => Number(String(s).replace(',', '.').replace('%', '').trim()) || 0;
-const pesos = (s) => Number(String(s).replace(/\D/g, '')) || 0;
+const pesos = (s) => revisarPesos(s).valor || 0;
 
 /** Conecta la sección dentro de `form`; total() = sobre cuánto se calcula. Devuelve { leer }. */
 export function conectarPartes(form, total) {
@@ -215,7 +219,8 @@ export function conectarPartes(form, total) {
     const t = total();
     const r = partesExactas(t, usadas.map((x) => (x.modo === 'v' ? { equipoId: x.equipoId, valor: pesos(x.texto) } : { equipoId: x.equipoId, porcentaje: numero(x.texto) })));
     const sinValor = filas().some((f) => $('[data-quien]', f).value && !$('[data-pct]', f).value.trim() && !$('[data-val]', f).value.trim());
-    const error = usadas.some((x) => !x.equipoId) ? 'Elige la persona de cada parte' : sinValor ? 'Escribe cuánto le toca (o quítala)' : (usadas.length ? r.error : '');
+    const mal = usadas.find((x) => x.modo === 'v' && revisarPesos(x.texto).aviso);
+    const error = mal ? revisarPesos(mal.texto).aviso : usadas.some((x) => !x.equipoId) ? 'Elige la persona de cada parte' : sinValor ? 'Escribe cuánto le toca (o quítala)' : (usadas.length ? r.error : '');
     return { ...r, error, filas: usadas.map((x, i) => ({ equipoId: x.equipoId, valor: r.valores[i], ya: pagarYa && $('[data-ya]', x.f).checked })) };
   };
   const pintarPartes = () => {
@@ -227,13 +232,13 @@ export function conectarPartes(form, total) {
     }
     const r = leer();
     const nombres = r.filas.filter((x) => x.equipoId && x.valor > 0).map((x) => `A ${store.obtener('equipo', x.equipoId)?.nombre || 'otra persona'} ${formatoPesos(x.valor)}`);
-    $('[data-resumen]', caja).textContent = r.resto < 0 ? 'Las partes suman más que el total' : (nombres.length && t ? `${nombres.join(' · ')} · te quedan ${formatoPesos(r.resto)}` : '');
+    $('[data-resumen]', caja).textContent = r.resto < 0 ? 'Las partes suman más que el total' : (nombres.length && t ? `${nombres.join(' · ')}${pagarYa ? '' : ` · te quedan ${formatoPesos(r.resto)}`}` : '');
     form.dispatchEvent(new Event('partes'));
   };
   caja.addEventListener('input', (ev) => {
     const f = ev.target.closest('[data-parte]');
     if (ev.target.matches('[data-pct]')) f.dataset.modo = 'p';
-    else if (ev.target.matches('[data-val]')) { f.dataset.modo = 'v'; const n = pesos(ev.target.value); ev.target.value = n ? formatoMiles(n) : ''; }
+    else if (ev.target.matches('[data-val]')) f.dataset.modo = 'v';
     else return;
     pintarPartes();
   });
@@ -260,6 +265,7 @@ export function conectarPartes(form, total) {
       const t = document.createElement('template');
       t.innerHTML = String(filaParte(store.datos(), total(), null, pagarYa));
       $('[data-filas]', caja).append(t.content);
+      activarCamposDinero(caja);
     }
   });
   form.addEventListener('input', (ev) => { if (!caja.contains(ev.target)) pintarPartes(); });
