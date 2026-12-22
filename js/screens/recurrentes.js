@@ -4,8 +4,9 @@ import { mostrarNegocio, negocioAlGuardar, perfilesDe, PERFILES_GUIA } from '../
 import { html, $, toast, confirmar, mostrarErrores, boton, cifra, fila, listaVacia, campoTexto, campoDinero, campoFecha, campoArea, selector, segmentado, etiqueta } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { hoy, formatoCorto, sumarDias } from '../core/fechas.js';
-import { formatoPesos } from '../core/dinero.js';
-import { normalizarRecurrente, validarRecurrente, totalMensual, siguienteFecha, categoriaPorNombre, fijoDuplicado } from '../core/recurrentes.js';
+import { formatoPesos, revisarPesos } from '../core/dinero.js';
+import { normalizarRecurrente, validarRecurrente, totalMensual, siguienteFecha, categoriaPorNombre, fijoDuplicado, marcarHecho, loQueFalta, cuentaDelFijo } from '../core/recurrentes.js';
+import { elegirCuenta } from '../ui/saldo.js';
 import { ultimosUsados, ordenarCategorias, cuentasDeDiario } from '../core/anotar.js';
 import { pagosDelMes } from '../core/deudas.js';
 import * as perfilMod from '../core/perfil.js';
@@ -14,6 +15,54 @@ import { pintar, hojaForm, alEnviar, opcionesCuentas, asegurarCuenta } from './c
 
 // El botón «?» es de otra pieza: si no está, la pantalla funciona igual.
 const { ayuda } = await import('../ui/ayuda.js').catch(() => ({ ayuda: () => '' }));
+
+export async function deshacerPagoFijo(recId, movId, proximaFecha) {
+  try {
+    await store.borrar('movimientos', movId);
+    if (store.obtener('recurrentes', recId)?.proximaFecha !== proximaFecha) await store.actualizar('recurrentes', recId, { proximaFecha });
+    toast('Listo, se deshizo');
+  } catch (e) { console.error('Deshacer recurrente:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
+}
+
+/** Pagar solo una parte de un gasto fijo: lo que falta sigue pendiente. */
+export async function abrirAbono(recId) {
+  if (!(await asegurarCuenta())) return null;
+  const d = store.datos(), rec = store.obtener('recurrentes', recId);
+  const p = loQueFalta(rec, d.movimientos);
+  return hojaForm({
+    titulo: `Abonar a ${rec.nombre}`,
+    contenido: html`<form class="pila" novalidate>
+      <p class="texto-2">Te faltan ${formatoPesos(p.falta)}${p.abonado > 0 ? ` de ${formatoPesos(rec.valor)}` : ''} del pago del ${formatoCorto(p.fecha)}.</p>
+      ${campoDinero({ nombre: 'valor', etiqueta: '¿Cuánto pagaste?', requerido: true, attrs: { autofocus: true } })}
+      <p class="texto-2" data-queda aria-live="polite"></p>
+      ${selector({ nombre: 'cuentaId', etiqueta: 'Pagado desde', valor: cuentaDelFijo(d, rec), opciones: opcionesCuentas(d), requerido: true })}
+      ${boton('Guardar abono', { tipo: 'submit', bloque: true })}
+    </form>`,
+  }, (el, cerrar) => {
+    const form = $('form', el);
+    form.addEventListener('input', () => {
+      const v = revisarPesos(form.elements.valor.value).valor || 0;
+      $('[data-queda]', form).textContent = v > 0 && v <= p.falta ? (v < p.falta ? `Te quedan faltando ${formatoPesos(p.falta - v)}` : 'Con esto queda pagado completo') : '';
+    });
+    alEnviar(form, async (v) => {
+      const valor = Number.isInteger(v.valor) ? v.valor : 0;
+      const p = loQueFalta(rec, store.datos().movimientos); // otra pestaña pudo abonar mientras tanto
+      const errores = valor < 1 ? { valor: 'Escribe un valor mayor que cero' } : valor > p.falta ? { valor: `Solo te faltan ${formatoPesos(p.falta)}` } : {};
+      mostrarErrores(form, errores);
+      if (errores.valor) return;
+      const cuentaId = await elegirCuenta({ cuentaId: v.cuentaId, valor });
+      if (!cuentaId) return;
+      const previa = rec.proximaFecha; // el objeto cambia al actualizar
+      const { movimiento, cambios } = marcarHecho(rec, { fecha: hoy(), valor, cuentaId, movimientos: store.datos().movimientos, abono: true });
+      const m = await store.crear('movimientos', movimiento);
+      if (cambios.proximaFecha !== previa) await store.actualizar('recurrentes', rec.id, cambios);
+      cerrar(m.id);
+      toast(valor < p.falta ? `Abonaste ${formatoPesos(valor)} · te faltan ${formatoPesos(p.falta - valor)}` : `Pagado completo: ${rec.nombre}`, {
+        tipo: 'ok', duracion: 6000, accion: { texto: 'Deshacer', alTocar: () => deshacerPagoFijo(rec.id, m.id, previa) },
+      });
+    });
+  });
+}
 
 const TEXTO_FRECUENCIA = {
   semanal: 'Cada semana', 'dos-al-mes': 'El 15 y a fin de mes', quincenal: 'Cada quincena (15 días)', mensual: 'Cada mes', anual: 'Cada año', 'cada-n': 'Cada cierto número de días',
@@ -28,6 +77,7 @@ export function abrirFormRecurrente({ id = null, tipo = 'gasto' } = {}) {
 async function abrir(editado, tipoIni) {
   if (!(await asegurarCuenta())) return null;
   const d = store.datos();
+  const fechaIni = editado ? loQueFalta(editado, d.movimientos).fecha : hoy();
   const cuentas = opcionesCuentas(d, { incluir: editado?.cuentaId });
   const negocios = d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
   const diario = cuentasDeDiario(d.cuentas);
@@ -51,13 +101,14 @@ async function abrir(editado, tipoIni) {
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: editado?.valor || null, requerido: true })}
         ${selector({ nombre: 'frecuencia', etiqueta: 'Se repite', valor: editado?.frecuencia || 'mensual', opciones: Object.entries(TEXTO_FRECUENCIA).map(([valor, texto]) => ({ valor, texto })) })}
         ${campoTexto({ nombre: 'cadaDias', etiqueta: 'Cada cuántos días', tipo: 'number', valor: editado?.cadaDias || '', attrs: { min: '1', step: '1', inputmode: 'numeric' } })}
-        ${campoFecha({ nombre: 'fecha', etiqueta: editado ? 'Próxima fecha' : 'Primera fecha', valor: editado?.proximaFecha || hoy(), requerido: true })}
+        ${campoFecha({ nombre: 'fecha', etiqueta: editado ? 'Próxima fecha' : 'Primera fecha', valor: fechaIni, requerido: true })}
         ${selector({ nombre: 'cuentaId', etiqueta: 'Cuenta', valor: cuentaIni, opciones: cuentas, requerido: true })}
         <div class="campo"><label class="campo__etiqueta" for="rec-cat">Categoría</label><select class="campo__control" id="rec-cat" name="categoriaId"></select></div>
         ${clientes.length ? html`<div data-rec-cliente>${selector({ nombre: 'clienteId', etiqueta: 'Cliente (opcional)', valor: editado?.clienteId || '', opciones: [{ valor: '', texto: 'Ninguno' }, ...clientes] })}</div>` : ''}
         ${mostrarNegocio(d, editado) ? selector({ nombre: 'negocioId', etiqueta: '¿De qué negocio es?', valor: editado?.negocioId || 'neg-personal', opciones: negocios }) : ''}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         ${boton(editado ? 'Guardar cambios' : 'Guardar', { tipo: 'submit', bloque: true })}
+        ${editado?.tipo === 'gasto' && editado.activo !== false ? boton('Abonar una parte', { variante: 'secundario', bloque: true, attrs: { 'data-abonar': '1' } }) : ''}
         ${editado ? html`${boton(editado.activo === false ? 'Reanudar' : 'Pausar', { variante: 'secundario', bloque: true, attrs: { 'data-pausar': '1' } })}
           ${boton('Borrar', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-eliminar': '1' } })}` : ''}
       </form>`,
@@ -93,6 +144,7 @@ async function abrir(editado, tipoIni) {
       }
       if (ev.target.name === 'frecuencia') verCadaDias();
     });
+    $('[data-abonar]', form)?.addEventListener('click', () => { cerrar(null); setTimeout(() => abrirAbono(editado.id), 120); }); // la hoja cierra volviendo en el historial
     $('[data-pausar]', form)?.addEventListener('click', async () => {
       const activo = editado.activo === false; // X55: actualizar cambia este mismo objeto
       await store.actualizar('recurrentes', editado.id, { activo });
@@ -107,13 +159,14 @@ async function abrir(editado, tipoIni) {
       }
     });
     alEnviar(form, async (v) => {
-      const cambioFecha = !editado || v.fecha !== editado.proximaFecha;
+      const cambioFecha = !editado || v.fecha !== fechaIni;
+      const fecha = cambioFecha ? v.fecha : editado.proximaFecha;
       const campos = normalizarRecurrente({
         tipo: v.tipo, nombre: v.nombre, valor: Number.isInteger(v.valor) ? v.valor : 0, frecuencia: v.frecuencia,
         cadaDias: v.cadaDias, cuentaId: v.cuentaId, categoriaId: v.categoriaId || null, clienteId: clientes.length ? (v.tipo === 'ingreso' ? (v.clienteId || null) : null) : (editado?.clienteId || null), negocioId: negocioAlGuardar(v.negocioId, editado), nota: v.nota || '',
         activo: editado ? editado.activo !== false : true,
         // Si se cambia la fecha, la serie arranca desde ahí (así los siguientes cobros caen el mismo día).
-        fechaInicio: cambioFecha ? v.fecha : editado.fechaInicio, proximaFecha: v.fecha,
+        fechaInicio: cambioFecha ? v.fecha : editado.fechaInicio, proximaFecha: fecha,
       });
       // La serie se calcula desde fechaInicio: si cambia la frecuencia, hay que reanclar.
       if (editado && !cambioFecha && (campos.frecuencia !== editado.frecuencia || campos.cadaDias !== editado.cadaDias)) campos.fechaInicio = campos.proximaFecha;
@@ -134,20 +187,30 @@ async function abrir(editado, tipoIni) {
         yaPagado = await confirmar({ titulo: campos.proximaFecha.slice(0, 7) === hoy().slice(0, 7) ? (campos.tipo === 'gasto' ? '¿Ya lo pagaste este mes?' : '¿Ya lo recibiste este mes?') : (campos.tipo === 'gasto' ? '¿Ya lo pagaste?' : '¿Ya lo recibiste?'), mensaje: `La fecha que pusiste (${formatoCorto(campos.proximaFecha)}) ya pasó. Si ya lo ${campos.tipo === 'gasto' ? 'pagaste' : 'recibiste'}, lo dejamos para la próxima vez; si no, saldrá en Hoy como atrasado.`, aceptar: campos.tipo === 'gasto' ? 'Sí, ya lo pagué' : 'Sí, ya lo recibí', cancelar: 'Todavía no' });
         if (yaPagado) campos.proximaFecha = siguienteFecha(campos, sumarDias(hoy(), -1)); // primera ocurrencia desde hoy, aunque la fecha sea de meses atrás
       }
+      const antes = editado?.proximaFecha; // actualizar cambia este mismo objeto
+      let aviso = 'Cambios guardados';
       const r = editado ? await store.actualizar('recurrentes', editado.id, campos) : await store.crear('recurrentes', campos);
+      if (editado) {
+        // Correr la fecha no pierde lo abonado. Bajar el valor puede dejarlo pagado: se dice y no se guarda la fecha, por si fue un error al teclear.
+        if (antes !== r.proximaFecha) for (const m of store.datos().movimientos.filter((x) => x.parcial && x.recurrenteId === r.id && x.recurrenteFecha === fechaIni)) await store.actualizar('movimientos', m.id, { recurrenteFecha: r.proximaFecha });
+        const p = loQueFalta(r, store.datos().movimientos);
+        if (p.fecha !== r.proximaFecha) aviso = `Guardado. Con lo que abonaste queda pagado: sigue el ${formatoCorto(p.fecha)}`;
+        else if (p.abonado > 0) aviso = `Cambios guardados. Te faltan ${formatoPesos(p.falta)}`;
+      }
       // Con «El 15 y a fin de mes», otra fecha se corre al siguiente día de pago: se dice.
-      if (campos.proximaFecha !== v.fecha && !yaPagado) toast(`Guardado: la próxima es el ${formatoCorto(r.proximaFecha)} (15 o fin de mes)`, { tipo: 'ok', duracion: 6000 });
-      else toast(editado ? 'Cambios guardados' : (yaPagado ? `Listo: aparecerá en Hoy el ${formatoCorto(r.proximaFecha)}` : (r.proximaFecha <= hoy() ? 'Listo: ya está en Hoy' : 'Listo: aparecerá en Hoy cuando llegue su fecha')), { tipo: 'ok' });
+      if (campos.proximaFecha !== fecha && !yaPagado) toast(`Guardado: la próxima es el ${formatoCorto(r.proximaFecha)} (15 o fin de mes)`, { tipo: 'ok', duracion: 6000 });
+      else toast(editado ? aviso : (yaPagado ? `Listo: aparecerá en Hoy el ${formatoCorto(r.proximaFecha)}` : (r.proximaFecha <= hoy() ? 'Listo: ya está en Hoy' : 'Listo: aparecerá en Hoy cuando llegue su fecha')), { tipo: 'ok' });
       cerrar(r.id);
     });
   });
 }
 
 function filaRec(r) {
+  const p = loQueFalta(r, store.datos().movimientos);
   return fila({
     avatar: r.tipo === 'gasto' ? '💸' : '💰',
     titulo: r.nombre,
-    subtitulo: `${r.activo === false ? 'En pausa · ' : ''}Próxima: ${formatoCorto(r.proximaFecha)} · ${TEXTO_FRECUENCIA[r.frecuencia] || ''}`,
+    subtitulo: `${r.activo === false ? 'En pausa · ' : ''}${p.abonado > 0 ? `Abonaste ${formatoPesos(p.abonado)}, faltan ${formatoPesos(p.falta)} · ` : ''}Próxima: ${formatoCorto(p.fecha)} · ${TEXTO_FRECUENCIA[r.frecuencia] || ''}`,
     derecha: html`${cifra(r.valor, { tam: 's' })}${r.activo === false ? etiqueta('Pausado', 'neutro') : ''}`,
     attrs: { 'data-accion': 'editar', 'data-id': r.id },
   });

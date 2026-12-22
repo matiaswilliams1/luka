@@ -3,7 +3,7 @@ import { estadoDeuda, faltaDelPlanMes } from './deudas.js';
 import { sumarDias, sumarMeses, diasEntre, formatoCorto } from './fechas.js';
 import { capitalTotal, flujosCaja } from './capital.js';
 import { estadoProducto } from './inventario.js';
-import { siguienteFecha } from './recurrentes.js';
+import { siguienteFecha, loQueFalta } from './recurrentes.js';
 import { proximoPagoTarjetas } from './tarjetas.js';
 import { apartadoMetas } from './metas.js';
 import { fechasEquipo } from './equipo.js';
@@ -335,7 +335,7 @@ export function cuotaCarro(datos, hoy) {
   for (const r of vivos(datos.recurrentes)) {
     if (r.tipo !== 'gasto' || r.activo === false || !RE_CARRO.test(r.nombre || '') || !(r.valor > 0)) continue;
     const fecha = r.proximaFecha || null;
-    if (!mejor || (fecha || '9') < (mejor.fecha || '9')) mejor = { d: null, r, cuota: r.valor, fecha };
+    if (!mejor || (fecha || '9') < (mejor.fecha || '9')) mejor = { d: null, r, cuota: loQueFalta(r, datos.movimientos).falta, fecha };
   }
   if (!mejor) return null;
   const { d, r, cuota, fecha, primera } = mejor;

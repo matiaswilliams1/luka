@@ -86,15 +86,39 @@ export function pendientes(recs, hoy) {
   return vivos(recs).filter((r) => r.activo !== false && r.proximaFecha <= hoy);
 }
 
-// Crea el movimiento de la ocurrencia y avanza la serie. Lanza Error con tipo 'servicio' (eso lo maneja Servicios).
-export function marcarHecho(rec, { fecha, valor = rec.valor, cuentaId = rec.cuentaId }) {
+// Abonos: pagos con `parcial` de una misma fecha. Lo que falta se calcula siempre de ellos, así corregir o borrar uno lo arregla solo.
+export const abonadoAlFijo = (rec, movimientos, fecha = rec.proximaFecha) => vivos(movimientos)
+  .reduce((s, m) => s + (m.parcial && m.recurrenteId === rec.id && m.recurrenteFecha === fecha ? m.valor : 0), 0);
+
+// La fecha que de verdad sigue pendiente y cuánto le falta. Si los abonos ya la completaron (dos celulares), es la siguiente.
+export function loQueFalta(rec, movimientos) {
+  let fecha = rec.proximaFecha, abonado = abonadoAlFijo(rec, movimientos, fecha);
+  while (abonado > 0 && abonado >= rec.valor) { fecha = siguienteFecha(rec, fecha); abonado = abonadoAlFijo(rec, movimientos, fecha); }
+  return { fecha, abonado, falta: rec.valor - abonado };
+}
+
+// Al corregir un abono (ya guardado; `valorAntes`, el que tenía): la fecha en que queda la serie, o null si no cambia.
+export function fechaAlCorregirAbono(rec, mov, valorAntes, movimientos) {
+  if (!mov.parcial) return null;
+  const { fecha } = loQueFalta(rec, movimientos);
+  if (fecha !== rec.proximaFecha) return fecha;
+  return abonadoAlFijo(rec, movimientos, mov.recurrenteFecha) < rec.valor ? fechaAlBorrarPago(rec, { ...mov, valor: valorAntes }, movimientos) : null;
+}
+
+// Crea el movimiento de la ocurrencia y avanza la serie. Con `abono`, solo avanza si completa lo que falta.
+// Lanza Error con tipo 'servicio' (eso lo maneja Servicios).
+export function marcarHecho(rec, { fecha, valor, cuentaId = rec.cuentaId, movimientos = [], abono = false }) {
   if (rec.tipo !== 'gasto' && rec.tipo !== 'ingreso') throw new Error('Solo los gastos e ingresos fijos se marcan aquí');
+  const p = loQueFalta(rec, movimientos);
+  valor ??= p.falta;
+  const completa = !abono || valor >= p.falta;
   return {
     movimiento: {
       tipo: rec.tipo, valor, fecha, cuentaId, cuentaDestinoId: null,
-      categoriaId: rec.categoriaId || null, negocioId: rec.negocioId || 'neg-personal', nota: rec.nombre, recurrenteId: rec.id, recurrenteFecha: rec.proximaFecha,
+      categoriaId: rec.categoriaId || null, negocioId: rec.negocioId || 'neg-personal', nota: completa ? rec.nombre : `${rec.nombre} (abono)`,
+      recurrenteId: rec.id, recurrenteFecha: p.fecha, ...(!completa || p.abonado > 0 ? { parcial: true } : {}),
     },
-    cambios: { proximaFecha: siguienteFecha(rec, rec.proximaFecha) },
+    cambios: { proximaFecha: completa ? siguienteFecha(rec, p.fecha) : p.fecha },
   };
 }
 
@@ -110,6 +134,8 @@ export function fechaCubierta(rec, mov) {
 // `movimientos` es la lista sin el pago borrado o con él (se ignora por id).
 export function fechaAlBorrarPago(rec, mov, movimientos) {
   const cubierta = fechaCubierta(rec, mov);
+  // Abonos que no la completaron: si la serie siguió fue porque la persona no quiso pagar el resto. No revive.
+  if (mov.parcial && abonadoAlFijo(rec, (movimientos || []).filter((o) => o.id !== mov.id), cubierta) + mov.valor < rec.valor) return null;
   const hayPosterior = (movimientos || []).some((o) => !o.deleted && o.id !== mov.id && o.recurrenteId === rec.id && (o.recurrenteFecha || fechaCubierta(rec, o)) > cubierta);
   return rec.proximaFecha > cubierta && !hayPosterior ? cubierta : null;
 }
@@ -182,11 +208,12 @@ export function fechasRecurrentes(datos, { desde, hasta, hoy }) {
   for (const r of vivos(datos.recurrentes)) {
     if (r.tipo === 'servicio' || r.activo === false) continue;
     const gasto = r.tipo === 'gasto';
+    const p = loQueFalta(r, datos.movimientos);
     let fechas = [];
     if (desde == null) {
-      if (r.proximaFecha <= hasta) fechas = [r.proximaFecha];
+      if (p.fecha <= hasta) fechas = [p.fecha];
     } else {
-      let k = primerK(r, r.proximaFecha, true);
+      let k = primerK(r, p.fecha, true);
       for (let i = 0; i < 400; i++, k++) {
         const f = ocurrencia(r, k);
         if (f > hasta) break;
@@ -201,7 +228,7 @@ export function fechasRecurrentes(datos, { desde, hasta, hoy }) {
           clave: `rec-hecho:${m.id}`, modulo: 'personal', tipo: gasto ? 'pago' : 'cobro', fecha: hoy,
           titulo: `${gasto ? 'Pagar' : 'Recibir'}: ${r.nombre}`, detalle: '', monto: m.valor, vencido: false,
           ruta: 'recurrentes', enCalendario: false, acciones: [],
-          marca: { texto: `${gasto ? 'Pagado' : 'Recibido'} ✓ ${formatoPesos(m.valor)}`, tono: 'ok', deshacer: 'deshacer', editar: 'editar' },
+          marca: { texto: `${m.parcial && abonadoAlFijo(r, datos.movimientos, m.recurrenteFecha) < r.valor ? 'Abonado' : gasto ? 'Pagado' : 'Recibido'} ✓ ${formatoPesos(m.valor)}`, tono: 'ok', deshacer: 'deshacer', editar: 'editar' },
           extra: { recId: r.id, movId: m.id },
         });
       }
@@ -216,14 +243,16 @@ export function fechasRecurrentes(datos, { desde, hasta, hoy }) {
     }
     const cn = (datos.cuentas || []).find((c) => c.id === cuentaDelFijo(datos, r))?.nombre;
     for (const f of fechas) {
+      const esta = f === p.fecha;
       out.push({
         clave: `rec:${r.id}:${f}`, modulo: 'personal', tipo: gasto ? 'pago' : 'cobro', fecha: f,
-        titulo: `${gasto ? 'Pagar' : 'Recibir'}: ${r.nombre}`, detalle: '', monto: r.valor, vencido: f < hoy,
+        titulo: `${gasto ? 'Pagar' : 'Recibir'}: ${r.nombre}`, detalle: esta && p.abonado > 0 ? `Abonaste ${formatoPesos(p.abonado)} de ${formatoPesos(r.valor)}` : '', monto: esta ? p.falta : r.valor, vencido: f < hoy,
         ruta: 'recurrentes', enCalendario: true,
         // Solo la próxima repetición se paga o se salta; las de más adelante son informativas (la acción actuaría sobre otro mes).
-        acciones: f === r.proximaFecha ? [
+        acciones: esta ? [
           { clave: 'hecho', texto: gasto ? 'Ya lo pagué' : 'Recibí el pago', variante: 'primario' },
-          { clave: 'omitir', texto: r.frecuencia === 'dos-al-mes' ? 'No aplica esta vez' : 'No aplica este mes', variante: 'secundario' },
+          ...(gasto ? [{ clave: 'abonar', texto: 'Abonar una parte', variante: 'secundario' }] : []),
+          { clave: 'omitir', texto: p.abonado > 0 ? 'No pagar el resto' : r.frecuencia === 'dos-al-mes' ? 'No aplica esta vez' : 'No aplica este mes', variante: 'secundario' },
         ] : [],
         cuentaTexto: cn ? `${gasto ? 'de' : 'a'} ${cn}` : '',
         marca: null, extra: { recId: r.id },

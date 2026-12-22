@@ -15,7 +15,7 @@ import { descargarRecordatorios, descargarArchivo } from '../ui/recordatorios.js
 import { modulosEfectivos } from '../data/esquema.js';
 import { activos as modulosActivos } from '../modulos/registro.js';
 
-const VERSION_APP = '28'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '29'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
 // «última copia en Drive: hoy 8:14 a. m.» (hora de Bogotá).

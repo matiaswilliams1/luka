@@ -273,7 +273,7 @@ function lineasRojas(d) {
 
 const telLimpio = (t) => String(t || '').replace(/[^\d+]/g, '');
 // Pagos y cobros, como en Pendientes: botones pequeños a la derecha; lo de «no» como texto. Un pago dice cuánto y de qué cuenta sale.
-const esNo = (a) => a.clave === 'omitir' || a.clave === 'nopago' || a.clave === 'deshacer';
+const esNo = (a) => a.clave === 'abonar' || a.clave === 'omitir' || a.clave === 'nopago' || a.clave === 'deshacer';
 function pieDeFila(it, contacto = '') {
   const largo = it.acciones?.some((a) => a.clave === 'otro');
   const texto = (a) => (it.tipo === 'pago' && !esNo(a) && !a.texto.includes('$') ? `${a.texto} ${$p(it.monto)}` : a.texto);

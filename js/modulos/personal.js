@@ -4,10 +4,10 @@ import * as store from '../data/store.js';
 import { toast, abrirHoja, html, boton, $ } from '../ui/ui.js';
 import { hoy } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
-import { fechasRecurrentes, marcarHecho, omitir, fechaAlBorrarPago, pedirAdelanto, deshacerSalto, textoAdelantado, cuentaDelFijo } from '../core/recurrentes.js';
+import { fechasRecurrentes, marcarHecho, loQueFalta, omitir, fechaAlBorrarPago, pedirAdelanto, deshacerSalto, textoAdelantado, cuentaDelFijo } from '../core/recurrentes.js';
 import { transaccionesMovimientos } from '../core/capital.js';
 import { abrirMovimiento } from '../screens/registrar.js';
-import { abrirFormRecurrente } from '../screens/recurrentes.js';
+import { abrirFormRecurrente, abrirAbono, deshacerPagoFijo } from '../screens/recurrentes.js';
 import { elegirCuenta } from '../ui/saldo.js';
 import { ofrecerRepartir } from '../screens/repartir.js';
 import { formatoCorto } from '../core/fechas.js';
@@ -45,22 +45,17 @@ async function marcar(rec, fecha) {
     if (!cuentaSel) return;
   }
   // T6: si no alcanza, se escoge otra cuenta ahí mismo (el fijo conserva la suya).
-  const cuentaId = gasto ? await elegirCuenta({ cuentaId: cuentaSel, valor: rec.valor }) : cuentaSel;
+  const movimientos = store.datos().movimientos;
+  const cuentaId = gasto ? await elegirCuenta({ cuentaId: cuentaSel, valor: loQueFalta(rec, movimientos).falta }) : cuentaSel;
   if (!cuentaId) return;
   const previa = rec.proximaFecha; // el objeto se muta al actualizar: guardar antes
-  const { movimiento, cambios } = marcarHecho(rec, { fecha: hoy(), cuentaId });
+  const { movimiento, cambios } = marcarHecho(rec, { fecha: hoy(), cuentaId, movimientos });
   const m = await store.crear('movimientos', movimiento);
   await store.actualizar('recurrentes', rec.id, cambios);
   const nomCuenta = store.obtener('cuentas', cuentaId)?.nombre;
   toast(`${gasto ? 'Pagado' : 'Recibido'}: ${rec.nombre} ${formatoPesos(movimiento.valor)}${nomCuenta ? ` · ${gasto ? 'de' : 'a'} ${nomCuenta}` : ''}`, {
     tipo: 'ok', duracion: 6000,
-    accion: { texto: 'Deshacer', alTocar: async () => {
-      try {
-        await store.borrar('movimientos', m.id);
-        await store.actualizar('recurrentes', rec.id, { proximaFecha: previa });
-        toast('Listo, se deshizo');
-      } catch (e) { console.error('Deshacer recurrente:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
-    } },
+    accion: { texto: 'Deshacer', alTocar: () => deshacerPagoFijo(rec.id, m.id, previa) },
   });
   if (!gasto) ofrecerRepartir({ col: 'movimientos', id: m.id });
 }
@@ -68,7 +63,7 @@ async function marcar(rec, fecha) {
 // C19: salta este mes y deja una marca con Deshacer.
 async function saltar(rec) {
   const desde = rec.proximaFecha;
-  const cambios = { ...omitir(rec), ultimoSalto: { fecha: hoy(), desde } };
+  const cambios = { ...omitir({ ...rec, proximaFecha: loQueFalta(rec, store.datos().movimientos).fecha }), ultimoSalto: { fecha: hoy(), desde } };
   await store.actualizar('recurrentes', rec.id, cambios);
   toast(`Saltado ${rec.frecuencia === 'dos-al-mes' ? 'esta vez' : 'este mes'}. Vuelve el ${formatoCorto(cambios.proximaFecha)}`, {
     tipo: 'ok', duracion: 6000,
@@ -88,7 +83,8 @@ async function deshacer(rec, movId) {
   if (cubierta) {
     await store.actualizar('recurrentes', rec.id, { proximaFecha: cubierta });
     toast('Listo, se deshizo');
-  } else toast('Listo, se borró el pago. Revisa la fecha del gasto fijo');
+  } else if (m.parcial && m.recurrenteFecha === rec.proximaFecha) toast(`Listo, se deshizo. Te faltan ${formatoPesos(loQueFalta(rec, store.datos().movimientos).falta)}`);
+  else toast('Listo, se borró el pago. Revisa la fecha del gasto fijo');
 }
 
 registrarModulo({
@@ -118,7 +114,8 @@ registrarModulo({
       if (m) abrirMovimiento({ tipo: m.tipo, id: m.id });
       return;
     }
-    if (clave === 'omitir') await saltar(rec);
+    if (clave === 'abonar') await abrirAbono(rec.id);
+    else if (clave === 'omitir') await saltar(rec);
     else if (clave === 'hecho') await marcar(rec, item.fecha);
   },
   editar: {

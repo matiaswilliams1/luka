@@ -14,7 +14,7 @@ import { cajaCuotas, conectarCuotas, guardarCompraTarjeta } from './tarjetas.js'
 import { abrirPagarEquipo } from './equipo.js';
 import { ofrecerRepartir } from './repartir.js';
 import { aportesDeReparto } from '../core/repartir.js';
-import { fechaAlBorrarPago } from '../core/recurrentes.js';
+import { fechaAlBorrarPago, fechaAlCorregirAbono, loQueFalta } from '../core/recurrentes.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import { saldoCuenta } from '../core/capital.js';
 import { elegirCuenta } from '../ui/saldo.js';
@@ -519,6 +519,7 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {})
         if (rec) {
           const f = fechaAlBorrarPago({ ...rec, proximaFecha: antes }, editado, store.datos().movimientos);
           if (f) { await store.actualizar('recurrentes', rec.id, { proximaFecha: f }); devuelta = true; aviso += '. El gasto fijo volvió a quedar pendiente'; }
+          else if (editado.parcial && editado.recurrenteFecha === antes) aviso += `. Te faltan ${formatoPesos(loQueFalta(rec, store.datos().movimientos).falta)} de ${rec.nombre}`;
           else aviso += '. Revisa la fecha del gasto fijo';
         }
         toast(aviso, { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
@@ -564,8 +565,13 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {})
           mostrarErrores(form, { cuentaId: 'Elige otra cuenta' });
           return;
         }
+        const valorAntes = editado.valor; // actualizar cambia este mismo objeto
         await store.actualizar('movimientos', id, campos);
-        toast('Cambios guardados', { tipo: 'ok' });
+        // Corregir un abono puede completar el gasto fijo o dejarlo otra vez pendiente.
+        const rec = editado.parcial && campos.valor !== valorAntes ? store.obtener('recurrentes', editado.recurrenteId) : null;
+        const f = rec && fechaAlCorregirAbono(rec, editado, valorAntes, store.datos().movimientos);
+        if (f) await store.actualizar('recurrentes', rec.id, { proximaFecha: f });
+        toast(rec && rec.proximaFecha === editado.recurrenteFecha ? `Cambios guardados. Te faltan ${formatoPesos(loQueFalta(rec, store.datos().movimientos).falta)} de ${rec.nombre}` : 'Cambios guardados', { tipo: 'ok' });
         cerrar(id);
       } else {
         if (tipo !== 'ingreso' && !campos.yaEnSaldo) {
