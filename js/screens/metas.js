@@ -7,7 +7,6 @@ import { formatoPesos } from '../core/dinero.js';
 import { saldoCuenta, capitalTotal } from '../core/capital.js';
 import { progresoMeta, validarMeta, validarAporte, cambioEstadoMeta, excesoAporte, sumaAportes, apartadoMetas, excesoApartado } from '../core/metas.js';
 import { ayuda } from '../ui/ayuda.js';
-import { celebrarLogro } from './logros.js';
 
 const L = (d, c) => d[c] || [];
 
@@ -36,7 +35,7 @@ export async function marcarCumplidas() {
     const c = cambioEstadoMeta(m, progresoDe(m, d, h).cumplida, h);
     if (!c) continue;
     await store.actualizar('metas', m.id, c.cambios);
-    if (c.celebrar) celebrarLogro({ emoji: m.emoji || '🎯', nombre: '¡Meta cumplida!', descripcion: m.nombre });
+    if (c.celebrar) celebrar(`¡Meta cumplida! ${m.nombre}`);
   }
 }
 

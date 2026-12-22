@@ -11,7 +11,7 @@ registrarModulo({
   descripcion: 'Anota lo que ganas por referir o intermediar y cóbralo con un toque',
   orden: 40,
   usaClientes: true,
-  enlaces: [{ texto: 'Comisiones', emoji: '🤑', ruta: 'comisiones' }],
+  pestana: { id: 'comisiones', texto: 'Comisiones', icono: 'negocio', ruta: 'comisiones' },
   registrar: [{ clave: 'comision', emoji: '🤑', texto: 'Comisión ganada', abrir: () => abrirFormComision() }],
   fechas: (datos, { desde, hasta, hoy }) => fechasComisiones(datos, { desde, hasta, hoy }),
   ejecutar: async (clave, item) => { if (clave === 'cobrada') await cobrarUna(item.extra.id); },
@@ -23,9 +23,5 @@ registrarModulo({
     const total = vencidas.reduce((s, c) => s + c.valor, 0);
     return [{ id: 'comisiones-vencidas', tono: 'alerta', emoji: '🤑', texto: `Tienes ${formatoPesos(total)} en comisiones por cobrar que ya vencieron`, ruta: 'comisiones', prioridad: 2 }];
   },
-  logros: [{
-    id: 'primera-comision', emoji: '🤑', nombre: 'Primera comisión', descripcion: 'Anota tu primera comisión ganada',
-    cumple: (datos) => (datos.comisiones || []).some((c) => !c.deleted),
-  }],
   editar: { comisiones: (id) => abrirFormComision({ id }) },
 });

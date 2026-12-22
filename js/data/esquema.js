@@ -8,6 +8,8 @@ export const COLECCIONES = [
   'recurrentes', 'productos', 'movInventario', 'servicios', 'serviciosPrestados', 'comisiones',
   'deudas', 'pagosDeuda', 'tarjetas', 'comprasTarjeta', 'pagosTarjeta', 'ajustesExtracto',
   'metas', 'aportesMeta', 'logros', 'historial',
+  // v24
+  'equipo', 'pagosEquipo', 'cierres',
 ];
 export const FECHA_FABRICA = '2000-01-01T00:00:00.000Z';
 export const MODULOS_ACTIVABLES = ['prestamos', 'compraventa', 'servicios', 'comisiones', 'deudas', 'tarjetas', 'metas'];
@@ -36,7 +38,7 @@ export function categoriasPorDefecto() {
     ['cat-transporte', '🚌', 'Transporte'], ['cat-gasolina', '⛽', 'Gasolina'], ['cat-compras', '🛍️', 'Compras'], ['cat-arriendo', '🏠', 'Arriendo'],
     ['cat-servicios', '💡', 'Servicios'], ['cat-celular', '📱', 'Celular'], ['cat-suscripciones', '📺', 'Suscripciones'],
     ['cat-salud', '🩺', 'Salud'], ['cat-seguridad-social', '🛡️', 'Seguridad social'], ['cat-diversion', '🎉', 'Diversión'],
-    ['cat-otros-gasto', '📦', 'Otros'], ['cat-intereses-pagados', '🏦', 'Intereses y cuota de manejo'],
+    ['cat-casa', '🏡', 'Para la casa'], ['cat-equipo', '🤝', 'Equipo y empleados'], ['cat-otros-gasto', '📦', 'Otros'], ['cat-intereses-pagados', '🏦', 'Intereses y cuota de manejo'],
   ].map(([id, emoji, nombre]) => sembrado({ id, nombre, emoji, tipo: 'gasto' }));
   const i = [
     ['cat-honorarios', '💼', 'Honorarios'], ['cat-ventas', '🛒', 'Ventas'], ['cat-intereses', '📈', 'Intereses'],
@@ -111,6 +113,7 @@ const PLATA = {
   comisiones: ['valor', 'fecha', 'fechaCobro'], deudas: ['totalPagar', 'valorCuota', 'recibido', 'saldoCapital', 'fechaInicio', 'fechaPrimeraCuota'],
   pagosDeuda: ['valor', 'fecha'], tarjetas: ['cupo', 'cuotaManejo'], comprasTarjeta: ['valor', 'fecha'],
   pagosTarjeta: ['valor', 'fecha'], ajustesExtracto: ['pagoMinimo', 'pagoTotal', 'fechaCorte'], metas: ['objetivo'], aportesMeta: ['valor', 'fecha'],
+  pagosEquipo: ['valor', 'fecha'], cierres: ['fecha'],
 };
 
 // Cuántos registros vivos traen un dato dañado. Un campo que falta no cuenta (copias viejas).

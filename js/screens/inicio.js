@@ -1,16 +1,20 @@
-// Luka$ — Inicio limpio por oficio: máximo dos cifras, Hoy (vencidos primero), Esta semana, meta, Hecho hoy y racha opcional.
+// Luka$ — Inicio por oficio: la cifra con su frase, Hoy (vencidos primero), lo que entró y salió, Esta semana en una línea y una sola tarjeta que se turna. Nada sale dos veces.
 import { registrarPantalla, ir, repintar, alCambiarRuta } from '../ui/router.js';
-import { html, montar, delegar, boton, cifra, etiqueta, abrirHoja, toast, campoDinero, leerFormulario, errorCampo } from '../ui/ui.js';
+import { html, montar, delegar, boton, cifra, etiqueta, abrirHoja, toast, toqueRepetido, campoDinero, leerFormulario, errorCampo } from '../ui/ui.js';
 import * as store from '../data/store.js';
 import * as sync from '../data/sync.js';
 import { estadoGuia, MODULOS_ACTIVABLES, modulosEfectivos } from '../data/esquema.js';
-import { hoy, horaBogota, formatoRelativo, formatoCorto, sumarDias, diasEntre } from '../core/fechas.js';
+import { hoy, horaBogota, formatoRelativo, formatoCorto, sumarDias, diasEntre, diaSemana } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
 import { horasDeAviso } from '../core/ics.js';
 import { patrimonioNeto, saldosCuentas } from '../core/capital.js';
-import { quienMeDebe, mostrarVender } from '../core/clientes.js';
-import { perfilInicio, resumenCobros, limpioHoy, cuotaCarro, cuentasNegativas, ordenarHoy, ventasDeHoy, porAcabarse, textoVencido, resumenHechoDetalle, actividadHoy, mostrarRacha, partesCapital, horizonteLibre, agruparDiarias, puedesGastar, textoFalta, textoAtraso, textoCapital, hormigaMes } from '../core/inicio.js';
+import { quienMeDebe, ordenarPorRuta } from '../core/clientes.js';
+import { textoPromesa, quedaronDePagar } from '../core/promesa.js';
+import { cierreDe, tocaCerrar } from '../core/cierre.js';
+import { ingresoPorRepartir } from '../core/repartir.js';
+import { perfilInicio, resumenCobros, limpioHoy, cuotaCarro, cuentasNegativas, ordenarHoy, ventasDeHoy, porAcabarse, textoVencido, resumenHechoDetalle, actividadHoy, mostrarRacha, partesCapital, horizonteLibre, agruparDiarias, puedesGastar, textoFalta, textoAtraso, hormigaMes, claveFila, fraseCobros, fraseDelDia, turnoDelDia } from '../core/inicio.js';
 import { apartadoMetas } from '../core/metas.js';
+import { resumenDeudasInicio } from '../core/deudas.js';
 import { calcularRacha } from '../core/racha.js';
 import { activos as modulosActivos, bloquesInicio, itemsFecha, aportesPatrimonio, ejecutar } from '../modulos/registro.js';
 
@@ -26,6 +30,7 @@ const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036
 const dias = (n) => `${n} ${n === 1 ? 'día' : 'días'}`;
 let escribiendoHistorial = false;
 let desgloseLibre = null; // detalle de «Puedes gastar» que se abre en una hoja
+let tituloLibre = '', porRepartirId = null;
 
 // Las pantallas se cargan al usarlas: si falta una, la app avisa y sigue.
 async function de(archivo) {
@@ -117,8 +122,8 @@ function lineaHormiga(d, h) {
 const subDeben = (t) => [t.fijosHoy > 0 ? `incluye ${$p(t.fijosHoy)} que cobras hoy` : '', t.n ? `${t.n} ${t.n === 1 ? 'vencido' : 'vencidos'} ›` : ''].filter(Boolean).join(' · ');
 
 // V8: «Puedes gastar» descuenta lo que vence hasta el próximo ingreso (tarjetas, cuotas y fijos incluidos).
-const fechaLarga = (f) => `${Number(f.slice(8, 10))} de ${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][Number(f.slice(5, 7)) - 1]}`;
-function datoPuedesGastar({ d, h, hoyItems, proximos, estado }) {
+const fechaLarga = (f) => `${Number(f.slice(8, 10))} de ${MESES_LARGOS[Number(f.slice(5, 7)) - 1]}`;
+function datoPuedesGastar({ d, h, hoyItems, proximos, vienen, estado }) {
   const ap = seguro('apartado', () => apartadoMetas(d.metas, d.aportesMeta)) || { total: 0, lista: [] };
   let itemsH = [...hoyItems, ...proximos];
   try { itemsH = [...hoyItems, ...itemsFecha(d, { desde: sumarDias(h, 1), hasta: horizonteLibre(d, h).hasta, hoy: h })]; } catch (e) { console.error('Horizonte:', e?.message); }
@@ -136,32 +141,37 @@ function datoPuedesGastar({ d, h, hoyItems, proximos, estado }) {
     ${L.restados.map((r) => fila(`− ${r.titulo} · ${formatoCorto(r.fecha)}${r.fechaFin ? ` al ${formatoCorto(r.fechaFin)}` : ''}`, r.monto))}
     ${L.tarjetas.map((t) => fila(`− Tarjeta ${t.nombre} · ${formatoCorto(t.fecha)}`, t.monto))}
     ${ap.lista.map((m) => fila((d.metas || []).find((x) => x.id === m.id)?.estado === 'cumplida' ? `− Apartado en la meta cumplida ${m.nombre} (si ya lo usaste, ve a Metas y toca «Ya usé esta plata»)` : `− Apartado para ${m.nombre}`, m.valor))}
-    <div class="desglose desglose--total"><strong>Puedes gastar</strong><strong>${formatoPesos(L.libre)}</strong></div>
+    <div class="desglose desglose--total"><strong>${textoFalta(L).falta > 0 ? `Te faltan${ap.total > 0 ? ' (sin contar las metas)' : ''}` : 'Puedes gastar'}</strong><strong>${formatoPesos(textoFalta(L).falta || L.libre)}</strong></div>
     ${plan > 0 ? html`<p class="texto-2">Además quieres pagar ${formatoPesos(plan)} de tu plan de deudas este mes.</p>` : ''}
     ${L.restados.length || L.tarjetas.length || ap.lista.length ? '' : html`<p class="texto-2">No tienes pagos antes del ${hasta}.</p>`}`;
+  const pregunta = html`<button type="button" class="in-pregunta" data-accion="desglose-libre" aria-label="¿Cómo se calcula?">?</button>`;
+  const f = textoFalta(L);
+  if (f.falta > 0) { // dice cuánto falta y de dónde puede salir, no un $0
+    estado.falta = true;
+    const cobro = fraseCobros(hoyItems, vienen, h, d.recurrentes);
+    return dato(html`Te faltan ${pregunta}`, f.falta, `${f.texto}.${cobro ? ` ${cobro}` : ''}`);
+  }
   let sub, rojo = true;
-  if (L.libre < 0) { rojo = false; sub = textoFalta(L); } // tono amable: la cifra grande queda en $0
+  if (L.libre < 0) { rojo = false; sub = f.texto; } // tono amable: la cifra grande queda en $0
   else sub = L.descontado > 0 ? `Reservado para pagos hasta el ${hastaLargo}${hz.ingreso ? `, cuando te llega ${hz.ingreso.nombre}` : ''}: ${$p(L.descontado)}`
     : hz.ingreso ? 'No tienes pagos antes de tu próximo ingreso' : 'No tienes pagos en los próximos 30 días';
-  return dato(html`Puedes gastar <button type="button" class="in-pregunta" data-accion="desglose-libre" aria-label="¿Cómo se calcula?">?</button>`, Math.max(0, L.libre), sub, '', { rojo });
+  return dato(html`Puedes gastar ${pregunta}`, Math.max(0, L.libre), sub, '', { rojo });
 }
 
-function franja(perfil, { d, h, p, hoyItems, proximos, tarjetas, estado }) {
+function franja(perfil, { d, h, p, hoyItems, proximos, vienen, estado }) {
   const enCuentas = p.tienes.lineas.find((l) => l.id === 'cuentas')?.valor || 0;
   const cuentas = dato('En cuentas', enCuentas);
-  let a, b, extra = '', linea = '', yaPuedes = false;
+  const mods = modulosEfectivos(d.ajustes, d);
+  const puedes = () => seguro('libre', () => datoPuedesGastar({ d, h, hoyItems, proximos, vienen, estado }));
+  const conDeudas = mods.has('deudas') || mods.has('tarjetas');
+  let a, b, principal = '', extra = '', linea = '';
   if (perfil === 'prestamista') {
     const r = resumenCobros(hoyItems);
     const cap = partesCapital(d, h);
     const pct = r.total > 0 ? Math.max(0, Math.min(100, Math.round(100 * r.alDia / r.total))) : undefined;
     const sub = r.total <= 0 ? 'Hoy no te toca cobrar a nadie' : r.faltanMonto <= 0 ? '¡Ya cobraste todo lo de hoy!' : `Faltan ${$p(r.faltanMonto)} de ${$p(r.total)}`;
     a = dato('Cobrado hoy', r.cobrado, sub, '', { barra: pct });
-    b = dato(html`Mi plata en total ${ayuda('capital-total')}`, cap.total, textoCapital(cap));
-    if (r.pendientes.length) {
-      const v = r.pendientes.slice(0, 3).map((x) => `${x.nombre} ${$p(x.monto)}`).join(' · ');
-      const mas = r.pendientes.length > 3 ? ` y ${r.pendientes.length - 3} más` : '';
-      extra = html`<div class="in-dato__sub in-linea in-faltan">${v}${mas}</div>`;
-    }
+    b = dato(html`Mi plata en total ${ayuda('capital-total')}`, cap.total);
     if (d.ajustes?.perfil === 'conductor') { // el conductor que también presta conserva su barra de la cuota
       const c = seguro('cuota', () => cuotaCarro(d, h));
       if (c) extra = html`${extra}${barraCuota(c, h)}`;
@@ -172,7 +182,7 @@ function franja(perfil, { d, h, p, hoyItems, proximos, tarjetas, estado }) {
     if (perfil === 'tienda') {
       const v = seguro('vendido', () => ventasDeHoy(d, h)) || { vendido: 0, ganancia: 0 };
       const merc = p.tienes.lineas.find((l) => l.id === 'inventario')?.valor || 0;
-      a = dato('Vendí hoy', v.vendido, `Gané ${formatoPesos(v.ganancia)}`);
+      a = dato('Vendí hoy', v.vendido, v.sinCosto > 0 && v.sinCosto === v.vendido ? 'Sin costo anotado: no sabemos cuánto ganaste' : `Gané ${formatoPesos(v.ganancia)}${v.sinCosto > 0 ? `, sin contar ${$p(v.sinCosto)} sin costo anotado` : ''}`);
       b = dato(html`Me deben ${ayuda('te-deben')}`, t.total, subDeben(t), '#/quien-debe');
       linea = html`<div class="in-dato__sub in-linea">En cuentas ${formatoPesos(enCuentas)} · Mercancía ${formatoPesos(merc)}</div>`;
       const poco = seguro('acabando', () => porAcabarse(d)) || [];
@@ -180,6 +190,7 @@ function franja(perfil, { d, h, p, hoyItems, proximos, tarjetas, estado }) {
     } else {
       a = dato(html`Te deben ${ayuda('te-deben')}`, t.total, subDeben(t), '#/quien-debe');
       b = cuentas;
+      if (conDeudas) principal = puedes();
     }
   } else if (perfil === 'conductor') {
     const c = seguro('cuota', () => cuotaCarro(d, h)) || null;
@@ -194,12 +205,12 @@ function franja(perfil, { d, h, p, hoyItems, proximos, tarjetas, estado }) {
     if (c) extra = barraCuota(c, h); // a lo ancho: en media columna el texto y la barra quedaban apretados
   } else {
     const rasgos = perfilMod.rasgosPerfil?.(d.ajustes) || {};
-    a = datoPuedesGastar({ d, h, hoyItems, proximos, estado });
-    yaPuedes = true;
-    b = cuentas;
+    principal = puedes();
+    a = cuentas;
+    b = '';
     const lineas = [];
     if (rasgos.pensionado) {
-      if (modulosEfectivos(d.ajustes, d).has('prestamos')) { const t = teDeben(d, h, p, hoyItems); b = dato(html`Te deben ${ayuda('te-deben')}`, t.total, subDeben(t), '#/quien-debe'); }
+      if (mods.has('prestamos')) { const t = teDeben(d, h, p, hoyItems); b = dato(html`Te deben ${ayuda('te-deben')}`, t.total, subDeben(t), '#/quien-debe'); }
       const cs = saldosCuentas(d).filter((x) => !x.cuenta.archivada).slice(0, 4);
       if (cs.length) lineas.push(html`<div class="in-dato__sub in-linea">${cs.map((x) => `${x.cuenta.nombre} ${$p(x.saldo)}`).join(' · ')}</div>`);
     }
@@ -208,11 +219,23 @@ function franja(perfil, { d, h, p, hoyItems, proximos, tarjetas, estado }) {
     linea = html`${lineas}`;
   }
   // V8: quien además marcó deudas o tarjetas ve «Puedes gastar» como dato aparte, sin quitar sus dos cifras.
-  if (!yaPuedes && (modulosEfectivos(d.ajustes, d).has('deudas') || modulosEfectivos(d.ajustes, d).has('tarjetas'))) {
-    const puedes = seguro('libre', () => datoPuedesGastar({ d, h, hoyItems, proximos, estado }));
-    if (puedes) extra = html`${extra}${puedes}`;
-  }
-  return html`<section class="tarjeta in-franja" aria-label="Resumen"><div class="in-franja__dos">${a}${b}</div>${linea}${extra}</section>`;
+  if (!principal && conDeudas) extra = html`${extra}${puedes()}`;
+  // El tope de gastos pequeños también sirve sin ser estudiante, si ya lo puso o ya lleva gastos este mes.
+  const conHormiga = Number(d.ajustes?.topeHormiga) > 0 || hormigaMes(d.movimientos, h).gastado > 0;
+  if (conHormiga && !(perfil === 'hogar' && perfilMod.rasgosPerfil?.(d.ajustes)?.estudiante)) extra = html`${extra}${lineaHormiga(d, h)}`;
+  const frase = perfil === 'prestamista' || perfil === 'conductor' ? '' : seguro('frase', () => fraseDelDia({
+    hoy: h, items: [...hoyItems, ...vienen], movimientos: d.movimientos, recurrentes: d.recurrentes, falta: !!estado.falta, consejoDeuda: conDeudas && !estado.falta ? consejoDeuda(d, h) : null }));
+  return html`<section class="tarjeta in-franja" aria-label="Resumen">
+    ${principal ? html`<div class="in-principal">${principal}</div>` : ''}
+    <div class="in-franja__dos${principal ? ' in-franja__dos--chica' : ''}">${a}${b}</div>${linea}${extra}
+    ${frase ? html`<p class="in-frase">${frase}</p>` : ''}</section>`;
+}
+
+const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+function consejoDeuda(d, h) {
+  const pres = Number(d.ajustes?.presupuestoDeudas);
+  const c = resumenDeudasInicio(d, h, { presupuesto: Number.isInteger(pres) && pres > 0 ? pres : undefined }).consejo;
+  return c ? `Si pagas ${$p(c.extra)} más al mes, sales de deudas en ${MESES_LARGOS[Number(c.mesLibre.slice(5, 7)) - 1]} de ${c.mesLibre.slice(0, 4)}.` : null;
 }
 
 function lineasRojas(d) {
@@ -285,7 +308,7 @@ async function deshacerCobrosDeHoy(prestamoId) {
 const sePuedePagar = (it) => it.modulo === 'prestamos' && it.extra?.prestamoId && !it.marca && it.acciones?.some((a) => a.clave === 'pago');
 
 // Cobro de la ruta: fila compacta (nombre, monto, ✓ Pagó). Fiados y demás siguen con la fila de siempre.
-const esRuta = (it) => it.modulo === 'prestamos' && !!it.extra?.prestamoId && (!!it.extra.noPago || !!it.acciones?.some((a) => a.clave === 'pago'));
+const esRuta = (it) => it.modulo === 'prestamos' && !!it.extra?.prestamoId && (!!it.marca || !!it.acciones?.some((a) => a.clave === 'pago'));
 
 function filaRuta(it, h, { varios = false } = {}) {
   const x = it.extra || {};
@@ -294,29 +317,37 @@ function filaRuta(it, h, { varios = false } = {}) {
   const parcial = !it.marca && x.pagadoHoy > 0 && x.debia > x.pagadoHoy;
   const mora = x.mora || 0;
   const debeSinMora = Math.max(0, (noPago ? x.debia : it.monto) - mora);
+  const hecho = !!it.marca && !noPago;
   let linea = '';
   if (noPago) linea = textoAtraso({ noPagoHoy: true, debe: debeSinMora, mora, hoy: h });
+  else if (hecho) linea = it.marca.texto;
   else if (parcial) linea = `Abonó ${$p(x.pagadoHoy)} · faltan ${$p(it.monto)}`;
   else if (it.vencido) linea = textoAtraso({ diasAtraso: x.diasAtraso || diasEntre(it.fecha, h), ultimoNoPago: x.ultimoNoPago, debe: debeSinMora, mora, hoy: h }) || it.detalle || '';
   else linea = it.detalle || '';
   const rojo = noPago || !!it.vencido;
   const valor = noPago ? x.debia : it.monto;
-  const cuerpo = html`<span class="in-ruta__titulo">${nombre}</span>${linea ? html`<span class="in-ruta__linea">${linea}</span>` : ''}`;
+  // El monto va junto al detalle; si la línea ya lo dice, no se repite.
+  const yaLoDice = hecho || linea.includes($p(valor || 0));
+  const cuerpo = () => html`<span class="in-ruta__titulo">${nombre}</span>${barrio}${nota}<span class="in-ruta__linea">${yaLoDice ? '' : html`<strong class="in-ruta__monto">${$p(valor || 0)}</strong>${linea ? ' · ' : ''}`}${linea}</span>`;
   const sel = varios && sePuedePagar(it);
-  return html`<div class="in-ruta${rojo ? ' in-ruta--atraso' : ''}" data-nombre="${sinTildes(nombre)}">
+  const deshacer = it.marca?.deshacer ? boton('Deshacer', { variante: 'texto', chico: true, attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': it.marca.deshacer } }) : '';
+  const barrio = (ordenRuta === 'barrio' || ordenRuta === 'mia') && x.barrio ? html`<span class="rc2-barrio">${x.barrio}</span>` : '';
+  const nota = x.promesa && !hecho && !noPago ? html`<span class="rc2-nota">${textoPromesa(x.promesa, h)}</span>` : '';
+  return html`<div class="in-ruta${rojo ? ' in-ruta--atraso' : ''}${hecho ? ' in-ruta--hecho' : ''}" data-nombre="${sinTildes(nombre)}">
     ${sel ? html`<label class="in-casilla"><input type="checkbox" data-sel="${it.clave}" ${seleccion.has(it.clave) ? 'checked' : ''} aria-label="Seleccionar a ${nombre}"></label>` : ''}
-    <button type="button" class="in-ruta__nombre" data-accion="hoy" data-item="${it.clave}" data-hoy="otro">${cuerpo}<span class="solo-lector"> · toca para otra cantidad o contacto</span></button>
-    <span class="in-ruta__monto">${$p(valor || 0)}</span>
-    ${x.wa && !varios ? html`<a class="in-ruta__wa" href="${x.wa}" target="_blank" rel="noopener" aria-label="Cobrar por WhatsApp a ${nombre}">💬</a>` : ''}
-    ${noPago
-      ? it.marca?.deshacer ? boton('Deshacer', { variante: 'texto', chico: true, attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': it.marca.deshacer } }) : ''
+    ${hecho ? html`<div class="in-ruta__nombre">${cuerpo()}</div>`
+      : html`<button type="button" class="in-ruta__nombre" data-accion="hoy" data-item="${it.clave}" data-hoy="otro">${cuerpo()}<span class="solo-lector"> · toca para otra cantidad o contacto</span></button>`}
+    ${x.wa && !varios && !hecho ? html`<a class="in-ruta__wa" href="${x.wa}" target="_blank" rel="noopener" aria-label="Cobrar por WhatsApp a ${nombre}">💬</a>` : ''}
+    ${hecho || noPago ? deshacer
       : varios ? '' : boton('✓ Pagó', { attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': 'pago', 'data-largo': '1', 'aria-label': `Pagó ${nombre} ${$p(it.monto || 0)}` } })}
   </div>`;
 }
 
-// Sigue en Hoy lo que no tiene marca; un cobro marcado pero aún atrasado, o con «No pagó», también sigue.
+// Falta por hacer: lo que no tiene marca, lo que sigue atrasado y lo que dice «No pagó».
 const sigueEnHoy = (it) => !it.marca || !!it.vencido || !!it.extra?.noPago;
-let hechoAbierto = false;
+// Lo que se marca se queda en su sitio hasta salir de Inicio: si la fila se fuera, el siguiente cliente subiría justo debajo del dedo.
+const seVeEnHoy = (it) => sigueEnHoy(it) || pendientesVisita.has(claveFila(it));
+const abiertos = new Set(); // qué pliegues dejó abiertos la persona
 
 function ordenarRuta(base) {
   if (ordenRuta === 'atraso') {
@@ -327,6 +358,7 @@ function ordenarRuta(base) {
     return r.lista.map((i) => porClave.get(i.clave));
   }
   const nom = (it) => sinTildes(it.extra?.nombre || it.titulo);
+  if (ordenRuta === 'mia') return ordenarPorRuta(base, store.ajustes().rutaOrden, (i) => i.extra?.clienteId, nom);
   const bar = (it) => sinTildes(it.extra?.barrio);
   return [...base].sort((a, b) => ordenRuta === 'barrio'
     ? (!a.extra?.barrio - !b.extra?.barrio) || bar(a).localeCompare(bar(b), 'es') || nom(a).localeCompare(nom(b), 'es')
@@ -334,27 +366,43 @@ function ordenarRuta(base) {
 }
 
 function seccionHoy(hoyItems, h, perfil) {
-  const base = hoyItems.filter(sigueEnHoy);
   const ruta = perfil === 'prestamista';
+  if (ruta) ordenRuta = localStorage.getItem('luka.ordenRuta') || 'atraso'; // se recuerda el orden escogido
+  // Quien quedó de pagar otro día sale de la lista y queda en su pliegue.
+  const quedaron = quedaronDePagar(store.datos(), h);
+  const esperan = new Set(quedaron.map((q) => q.prestamo.id));
+  const base = hoyItems.filter((it) => seVeEnHoy(it) && !esperan.has(it.extra?.prestamoId));
   let lista;
   if (ruta) lista = ordenarRuta(base);
   else { const r = ordenarHoy(base, ordenVisita); ordenVisita = r.orden; lista = r.lista; }
   const candidatos = lista.filter(sePuedePagar);
   const varios = modoVarios && candidatos.length >= 2;
   const suma = candidatos.filter((it) => seleccion.has(it.clave)).reduce((s, it) => s + (it.monto || 0), 0);
-  const nCobros = lista.filter(esRuta).length;
-  const controles = ruta && nCobros >= 6 ? html`<div class="in-ruta-barra">
+  const delDia = hoyItems.filter((it) => esRuta(it) && !esperan.has(it.extra.prestamoId));
+  const faltan = delDia.filter((it) => !it.marca && !(it.extra.pagadoHoy > 0)).length;
+  const abonaron = delDia.filter((it) => it.extra.pagadoHoy > 0).length;
+  const noPagaron = delDia.filter((it) => it.marca && it.extra.noPago).length;
+  const prometieron = hoyItems.filter((it) => esRuta(it) && esperan.has(it.extra.prestamoId)).length;
+  const titulo = !ruta || !(faltan || abonaron || noPagaron || prometieron) ? 'Hoy'
+    : !abonaron && !noPagaron && !prometieron ? `Hoy · ${faltan} por cobrar`
+    : [`Faltan ${faltan}`, abonaron ? `${abonaron} ${abonaron === 1 ? 'abonó' : 'abonaron'}` : '', noPagaron ? `${noPagaron} no ${noPagaron === 1 ? 'pagó' : 'pagaron'}` : '', prometieron ? `${prometieron} ${prometieron === 1 ? 'quedó' : 'quedaron'} de pagar` : ''].filter(Boolean).join(' · ');
+  const controles = ruta && (lista.filter(esRuta).length >= 6 || ordenRuta === 'mia') ? html`<div class="in-ruta-barra">
       <input type="search" class="campo__control in-busca" data-busca value="${busquedaRuta}" placeholder="Buscar cliente" aria-label="Buscar cliente" autocomplete="off">
-      <div class="in-chips" role="group" aria-label="Ordenar por">${[['atraso', 'Atraso'], ['nombre', 'Nombre'], ['barrio', 'Barrio']].map(([k, t]) => html`<button type="button" class="in-chip${ordenRuta === k ? ' in-chip--on' : ''}" aria-pressed="${ordenRuta === k ? 'true' : 'false'}" data-accion="orden-ruta" data-orden="${k}">${t}</button>`)}</div>
+      <div class="in-chips" role="group" aria-label="Ordenar por">${[['mia', 'Mi ruta'], ['atraso', 'Atraso'], ['nombre', 'Nombre'], ['barrio', 'Barrio']].map(([k, t]) => html`<button type="button" class="in-chip${ordenRuta === k ? ' in-chip--on' : ''}" aria-pressed="${ordenRuta === k ? 'true' : 'false'}" data-accion="orden-ruta" data-orden="${k}">${t}</button>`)}</div>
+      ${ordenRuta === 'mia' ? boton('Ordenar mi ruta', { variante: 'texto', chico: true, attrs: { 'data-accion': 'orden-ruta', 'data-orden': 'editar' } }) : ''}
     </div>` : '';
   return html`
     <section class="pila pila--chica n-hoy" aria-label="Hoy">
-      <h2 class="seccion-titulo">${ruta && nCobros > 0 ? `Hoy · ${nCobros} por cobrar` : 'Hoy'}</h2>
-      ${candidatos.length >= 2 && !varios ? boton('Marcar varios', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'varios-entrar' } }) : ''}
+      <div class="hilera hilera--entre in-hoy-cab"><h2 class="seccion-titulo">${titulo}</h2>
+        ${candidatos.length >= 2 && !varios ? boton('Marcar varios', { variante: 'texto', chico: true, attrs: { 'data-accion': 'varios-entrar' } }) : ''}</div>
       ${controles}
       ${lista.length
         ? html`<div class="tarjeta">${lista.map((it) => (esRuta(it) ? filaRuta(it, h, { varios }) : itemHoy(it, h, { varios })))}</div>`
         : html`<p class="in-nada">Nada pendiente hoy</p>`}
+      ${quedaron.length ? html`<details class="in-hecho" data-pliegue="promesas" ${abiertos.has('promesas') ? 'open' : ''}><summary>Quedaron de pagar (${quedaron.length}) ›</summary><div class="tarjeta">${quedaron.map(({ prestamo: p, promesa, est }) => {
+        const n = store.obtener('clientes', p.clienteId)?.nombre || 'Cliente';
+        return html`<div class="in-ruta" data-nombre="${sinTildes(n)}"><a class="in-ruta__nombre rc2-enlace" href="#/prestamo?id=${p.id}"><span class="in-ruta__titulo">${n}</span><span class="rc2-nota">${textoPromesa(promesa, h)} · debe ${$p(est.saldo)}</span></a></div>`;
+      })}</div></details>` : ''}
       ${varios ? html`<div class="in-varios" role="region" aria-label="Marcar varios">
         ${boton(`Pagó a los seleccionados (${[...seleccion].filter((k) => candidatos.some((x) => x.clave === k)).length}) · ${formatoPesos(suma)}`, { attrs: { 'data-accion': 'varios-pagar', id: 'in-varios-pagar' } })}
         ${boton('Cancelar', { variante: 'secundario', attrs: { 'data-accion': 'varios-cancelar' } })}
@@ -372,24 +420,34 @@ function seccionHecho(hoyItems, h, perfil, d) {
   const parciales = hoyItems.filter((it) => !it.marca && it.extra?.pagadoHoy > 0); // los abonos parciales también suman: cuadra con «Cobrado hoy»
   const r = resumenHechoDetalle([...hechos, ...parciales]);
   const act = actividadHoy(d, h, [...hechos, ...parciales]); // gastos, ingresos, préstamos entregados, tarjetas y ventas anotados hoy
-  if (!r.n && !act.filas.length) return '';
+  const movimientos = html`<a class="btn btn--texto" href="#/movimientos">Ver todos mis movimientos ›</a>`;
+  const cerrar = boton(cierreDe(d, h) ? 'Día cerrado ✓' : 'Cerrar el día', { variante: 'texto', attrs: { 'data-accion': 'cerrar-dia' } });
+  if (!r.n && !act.filas.length) return html`<div class="in-dia"><p class="in-nada">${d.actividad.some((a) => a.id === h && !a.deleted) ? 'Hoy no se ha movido plata' : 'Hoy no has anotado nada'}</p>${cerrar}${movimientos}</div>`;
+  const salioMas = act.salio > act.entro;
+  const enCuentas = salioMas ? saldosCuentas(d).reduce((s, x) => s + x.saldo, 0) : 0;
   const noPago = hoyItems.filter((it) => it.extra?.noPago && it.marca).length;
   const soloCobros = perfil === 'prestamista' && !act.filas.length && r.n === r.cobros;
   const partes = soloCobros
     ? [`${r.cobros} ${r.cobros === 1 ? 'cobro' : 'cobros'}`, r.cobrado ? $p(r.cobrado) : '', noPago ? `${noPago} no pagó` : '']
-    : [String(r.n + act.filas.length), act.entro ? `entró ${$p(act.entro)}` : '', act.salio ? `salió ${$p(act.salio)}` : '', noPago ? `${noPago} no pagó` : ''];
-  return html`<details class="in-hecho" ${hechoAbierto ? 'open' : ''}><summary>${soloCobros ? 'Ya cobré hoy' : 'Hecho hoy'}: ${partes.filter(Boolean).join(' · ')} ›</summary><div class="tarjeta">${hechos.map((it) => (esRuta(it) && !it.marca ? filaRuta(it, h) : itemHoy(it, h)))}${act.filas.map(filaSuelta)}</div></details>`;
+    : [act.entro ? `entró ${$p(act.entro)}` : '', act.salio ? `salió ${$p(act.salio)}` : '', act.entro && salioMas ? 'hoy salió más de lo que entró' : '',noPago ? `${noPago} no pagó` : ''];
+  return html`<div class="in-dia"><details class="in-hecho" data-pliegue="hecho" ${abiertos.has('hecho') ? 'open' : ''}><summary>${soloCobros ? 'Ya cobré hoy' : 'Hoy'}: ${partes.filter(Boolean).join(' · ') || 'nada movió plata'} ›</summary><div class="tarjeta">${hechos.map((it) => (esRuta(it) && !it.marca ? filaRuta(it, h) : itemHoy(it, h)))}${act.filas.map(filaSuelta)}</div>${salioMas ? html`<p class="in-dato__sub">En tus cuentas hay ${$p(enCuentas)}</p>` : ''}</details>${cerrar}${movimientos}</div>`;
 }
 
 const textoTarjeta = (t) => tarjetasMod.textoProximoPago?.(t) || `${t.nombre} · paga antes del ${formatoCorto(t.fecha)} · mínimo ${formatoPesos(t.minimo)}${t.estimado ? ' (aprox.)' : ''}`;
 
-function seccionSemana(items, h, todas) {
+function seccionSemana(items, h, todas, debeHoy = false) {
   const tarjetas = todas.filter((t) => t.fecha <= sumarDias(h, 7));
   const lejana = todas.find((t) => t.fecha > sumarDias(h, 7)); // la de más adelante no es «de esta semana»
+  const masAdelante = lejana ? html`<p class="texto-2 in-lejana">${lejana.cubierto ? '💳 ' : 'Próximo pago de tarjeta: '}${textoTarjeta(lejana)}</p>` : '';
+  if (!items.length && !tarjetas.length) return html`<section aria-label="Esta semana">${debeHoy ? '' : html`<p class="in-nada">Esta semana no vence nada.</p>`}${masAdelante}</section>`; // con algo de hoy sin pagar, no es verdad
+  const suma = (tipo) => { const l = items.filter((it) => it.tipo === tipo); return l.length ? `${l.length} ${tipo}${l.length === 1 ? '' : 's'} por ${$p(l.reduce((s, it) => s + (it.monto || 0), 0))}` : ''; };
+  const resumen = items.length === 1 && !tarjetas.length
+    ? `${items[0].titulo.replace(/^Pagar tarjeta: (Tarjeta )?/, 'Tarjeta ')} · ${formatoCorto(items[0].fecha)}${items[0].titulo.includes($p(items[0].monto)) ? '' : ` · ${$p(items[0].monto)}`}`
+    : [suma('pago'), suma('cobro'), tarjetas.length ? `${tarjetas.length} de tarjeta` : ''].filter(Boolean).join(' · ');
   return html`
-    <section class="pila pila--chica" aria-label="Esta semana">
-      <h2 class="seccion-titulo">Esta semana</h2>
-      ${items.length || tarjetas.length ? html`<div class="tarjeta">${items.map((it) => {
+    <section aria-label="Esta semana">
+      <details class="in-hecho in-semana" data-pliegue="semana" ${abiertos.has('semana') ? 'open' : ''}><summary><span><strong>Esta semana:</strong> ${resumen} ›</span></summary>
+      <div class="tarjeta">${items.map((it) => {
         const a = !it.marca && it.acciones?.[0];
         const cuerpo = html`
           <span class="n-item__emoji" aria-hidden="true">${it.tipo === 'cobro' ? '💰' : '💸'}</span>
@@ -403,9 +461,7 @@ function seccionSemana(items, h, todas) {
         <div class="cobro n-item"><div class="in-fila"><a class="cobro__cabeza" href="#/tarjeta?id=${encodeURIComponent(t.tarjetaId)}">
           <span class="n-item__emoji" aria-hidden="true">💳</span>
           <div class="fila__cuerpo"><div class="fila__titulo in-completo">${textoTarjeta(t)}</div></div>
-        </a></div></div>`)}</div>`
-        : html`<div class="tarjeta"><p class="texto-2 centro">Nada vence en los próximos 7 días.</p></div>`}
-      ${lejana ? html`<p class="texto-2">${lejana.cubierto ? '💳 ' : 'Próximo pago de tarjeta: '}${textoTarjeta(lejana)}</p>` : ''}
+        </a></div></div>`)}</div>${masAdelante}</details>
     </section>`;
 }
 
@@ -471,17 +527,32 @@ registrarPantalla('inicio', {
       const patrimonio = patrimonioNeto(d, h, aportesPatrimonio(d, h));
       const hoyItems = itemsFecha(d, { desde: null, hasta: h, hoy: h });
       const proximos = agruparDiarias(itemsFecha(d, { desde: sumarDias(h, 1), hasta: sumarDias(h, 7), hoy: h }), d, h);
+      const vienen = seguro('lo que viene', () => itemsFecha(d, { desde: sumarDias(h, 1), hasta: sumarDias(h, 45), hoy: h })) || [];
       for (const it of [...hoyItems, ...proximos]) items.set(it.clave, it);
-      for (const it of hoyItems) if (!it.marca) pendientesVisita.add(it.clave);
+      for (const it of hoyItems) if (!it.marca) pendientesVisita.add(claveFila(it));
       const estado = {};
       let tarjetas = [];
       try { tarjetas = tarjetasAparte(d, h, [...hoyItems, ...proximos]); } catch (e) { console.error('Tarjetas:', e?.message); }
-      const primeraHora = horasDeAviso(aj)[0];
-      const recordar = !!primeraHora && horaBogota() >= primeraHora && !racha.hoyRegistrado;
+      const avisos = horasDeAviso(aj);
+      const primeraHora = avisos[0];
+      const cerrarYa = tocaCerrar({ hora: horaBogota(), avisos, cerrado: !!cierreDe(d, h) });
+      const recordar = !cerrarYa && !!primeraHora && horaBogota() >= primeraHora && !racha.hoyRegistrado;
+      const nadaHoy = boton('Hoy no gasté nada', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'nada-hoy' } });
+      const porRepartir = seguro('repartir', () => ingresoPorRepartir(d, h)) || null;
+      const mods = modulosEfectivos(aj, d);
+      const rapidos = [
+        mods.has('compraventa') ? ['Vendí', 'venta'] : null,
+        mods.has('servicios') && ((aj.tiposNegocio || []).includes('peluqueria') || [...(d.servicios || []), ...(d.equipo || [])].some((x) => !x.deleted && !x.archivado)) ? ['Hice un servicio', 'servicio'] : null,
+      ].filter(Boolean);
       bloques = bloquesInicio(d);
       const perfil = perfilInicio({ explicitos: modulosEfectivos(aj, d), ajustes: aj, negocios: d.negocios });
       const bloque = (id) => seguro(`bloque ${id}`, () => bloques.find((b) => b.id === id)?.pintar(ctx));
-      const plan = seguro('plan', () => bloque('plan-deudas') || bloque('plan-tarjetas')); // Plan 3: deudas y tarjetas que acompañan
+      // La franja va primero: si «Te faltan», el plan de deudas no pide abonar de más.
+      const cifras = seguro('franja', () => franja(perfil, { d, h, p: patrimonio, hoyItems, proximos, vienen, estado }));
+      if (estado.falta) ctx = { ...ctx, datos: { ...d, sinExtra: true } };
+      // Una sola tarjeta: los lunes, el resumen de la semana; los demás días se turnan la meta y el plan de deudas.
+      const tarjeta =(diaSemana(h) === 1 && bloque('resumen-lunes'))
+        || turnoDelDia([bloque('meta-destacada'), bloque('plan-deudas') || bloque('plan-tarjetas')].filter((x) => x && String(x)), h) || '';
 
       montar(cont, html`
         <div class="pila pila--grande">
@@ -491,25 +562,33 @@ registrarPantalla('inicio', {
               <span class="hilera">${boton('Empezar', { chico: true, attrs: { 'data-accion': 'guia' } })}${boton('No, gracias', { variante: 'texto', chico: true, attrs: { 'data-accion': 'guia-no' } })}</span>
             </div>` : ''}
           ${recordar ? html`
-            <div class="banner banner--info" role="status">
-              <span class="banner__texto"><strong>¿Ya anotaste lo de hoy?</strong><br>Anota tus gastos y cobros de hoy.</span>
-              ${boton('Anotar', { chico: true, attrs: { 'data-accion': 'registrar' } })}
+            <div class="banner banner--info n-banner-guia" role="status">
+              <span class="banner__texto"><strong>¿Ya anotaste lo de hoy?</strong><br>Anota lo que gastaste y lo que te entró.</span>
+              <span class="hilera in-banner-botones">${boton('Anotar', { chico: true, attrs: { 'data-accion': 'registrar' } })}${nadaHoy}</span>
             </div>` : ''}
-          ${mostrarVender(modulosEfectivos(aj, d)) ? html`<div class="in-vender">${boton('Vender', { bloque: true, attrs: { 'data-accion': 'vender' } })}</div>` : ''}
+          ${cerrarYa ? html`
+            <section class="tarjeta in-cerrar" aria-label="Cerrar el día">
+              <h2 class="seccion-titulo">Cerrar el día</h2>
+              <p class="texto-2">Cuenta tu plata y queda cuadrado en un minuto.</p>
+              <div class="hilera in-banner-botones">${boton('Cerrar', { attrs: { 'data-accion': 'cerrar-dia' } })}${racha.hoyRegistrado ? '' : nadaHoy}</div>
+            </section>` : ''}
+          ${porRepartir ? html`
+            <section class="tarjeta in-cerrar" aria-label="Repartir">
+              <h2 class="seccion-titulo">Te entraron ${$p(porRepartir.valor)}</h2>
+              ${porRepartir.texto || porRepartir.otros ? html`<p class="texto-2">${[porRepartir.texto, porRepartir.otros ? `${porRepartir.otros === 1 ? 'hay otro cobro' : `hay otros ${porRepartir.otros} cobros`} por repartir` : ''].filter(Boolean).join(' · ')}</p>` : ''}
+              <div class="hilera in-banner-botones">${boton('Repartir', { attrs: { 'data-accion': 'repartir' } })}${boton('Ahora no', { variante: 'texto', attrs: { 'data-accion': 'repartir-no' } })}</div>
+            </section>` : ''}
+          ${rapidos.length ? html`<div class="in-vender${rapidos.length > 1 ? ' in-vender--2' : ''}">${rapidos.map(([t, modo], i) => boton(t, { variante: i ? 'secundario' : 'primario', bloque: true, attrs: { 'data-accion': 'rapida', 'data-modo': modo } }))}</div>` : ''}
           <div class="in-columnas">
             <div class="in-col pila pila--grande">
-              ${seguro('franja', () => franja(perfil, { d, h, p: patrimonio, hoyItems, proximos, tarjetas, estado }))}
+              ${cifras}
               ${seguro('rojas', () => lineasRojas(d))}
-              ${perfil === 'prestamista' ? '' : plan}
               ${seguro('hoy', () => seccionHoy(hoyItems, h, perfil))}
               ${seguro('hecho', () => seccionHecho(hoyItems, h, perfil, d))}
-              <a class="btn btn--texto" href="#/movimientos">Ver todos mis movimientos ›</a>
             </div>
             <div class="in-col pila pila--grande">
-              ${perfil === 'prestamista' ? plan : ''}
-              ${seguro('semana', () => seccionSemana(proximos, h, tarjetas))}
-              ${bloque('meta-destacada')}
-              ${bloque('resumen-lunes')}
+              ${seguro('semana', () => seccionSemana(proximos, h, tarjetas, hoyItems.some((it) => it.tipo === 'pago' && !it.marca)))}
+              ${tarjeta}
               ${mostrarRacha(aj, perfil) ? seguro('racha', () => lineaRacha(d, h)) : ''}
             </div>
           </div>
@@ -517,6 +596,8 @@ registrarPantalla('inicio', {
 
       guardarHistorial(d, h, patrimonio);
       desgloseLibre = estado.desglose || null;
+      tituloLibre = estado.falta ? 'Cómo sale lo que te falta' : 'Cómo sale lo que puedes gastar';
+      porRepartirId = porRepartir?.origen || null;
     }
 
     // Buscador de la ruta: oculta filas sin repintar (la búsqueda queda guardada y se aplica tras cada pintado).
@@ -544,7 +625,7 @@ registrarPantalla('inicio', {
       actualizarBarra();
     };
     cont.addEventListener('change', onCambio);
-    const onToggle = (ev) => { if (ev.target?.classList?.contains('in-hecho')) hechoAbierto = ev.target.open; };
+    const onToggle = (ev) => { const k = ev.target?.dataset?.pliegue; if (k) abiertos[ev.target.open ? 'add' : 'delete'](k); };
     cont.addEventListener('toggle', onToggle, true);
 
     // Mantener presionado el botón de pago = «Otro valor» (pago parcial).
@@ -583,7 +664,11 @@ registrarPantalla('inicio', {
         catch (e) { console.error('Atajo:', e?.message); try { await m?.abrirRegistrar(); } catch { /* ya se avisó */ } }
         return;
       }
-      if (accion === 'orden-ruta') { ordenRuta = ['atraso', 'nombre', 'barrio'].includes(el.dataset.orden) ? el.dataset.orden : 'atraso'; repintar(); return; }
+      if (accion === 'orden-ruta') {
+        if (el.dataset.orden === 'editar') { (await de('clientes'))?.abrirOrdenarRuta(); return; }
+        localStorage.setItem('luka.ordenRuta', ['mia', 'atraso', 'nombre', 'barrio'].includes(el.dataset.orden) ? el.dataset.orden : 'atraso');
+        repintar(); return;
+      }
       if (accion === 'tope-hormiga') {
         abrirHoja({
           titulo: 'Tope de gastos hormiga',
@@ -601,9 +686,21 @@ registrarPantalla('inicio', {
         });
         return;
       }
-      if (accion === 'desglose-libre') { if (desgloseLibre) abrirHoja({ titulo: 'Cómo sale lo que puedes gastar', ancho: 'ancho', contenido: desgloseLibre }); return; }
+      if (accion === 'desglose-libre') { if (desgloseLibre) abrirHoja({ titulo: tituloLibre, ancho: 'ancho', contenido: desgloseLibre }); return; }
+      if (accion === 'cerrar-dia') { await (await de('cierre'))?.abrirCierre(); return; }
+      if (accion === 'rapida') { await (await de('rapido'))?.abrirRapido({ modo: el.dataset.modo }); return; }
+      if (accion === 'repartir') { if (porRepartirId) await (await de('repartir'))?.abrirRepartir({ origen: porRepartirId }); return; }
+      if (accion === 'repartir-no') {
+        if (porRepartirId) await store.guardarAjustes({ repartidos: [...(store.ajustes().repartidos || []), porRepartirId.id].slice(-60) });
+        repintar(); return;
+      }
+      if (accion === 'nada-hoy') {
+        el.disabled = true;
+        try { await store.registrarActividad(); toast('Anotado: hoy no gastaste nada', { tipo: 'ok' }); repintar(); }
+        catch (e) { console.error('Sin gastos:', e?.message); el.disabled = false; toast('No se pudo guardar. Intenta de nuevo', { tipo: 'error' }); }
+        return;
+      }
       if (accion === 'registrar') { (await de('registrar'))?.abrirRegistrar(); return; }
-      if (accion === 'vender') { (await de('inventario'))?.abrirVenta({}); return; }
       if (accion === 'importar') { ir('importar'); return; }
       if (accion === 'guia') { ir('guia'); return; }
       if (accion === 'primera-cuenta') { (await de('cuentas'))?.abrirFormCuenta(); return; }
@@ -628,7 +725,7 @@ registrarPantalla('inicio', {
       if (accion === 'hoy') {
         if (Date.now() < suprimirHasta) return; // el clic que sigue a un «mantener presionado»
         const item = items.get(el.dataset.item);
-        if (!item || el.disabled) return;
+        if (!item || el.disabled || (el.dataset.hoy !== 'otro' && toqueRepetido(ev))) return;
         el.disabled = true; // evita doble toque mientras se guarda
         try {
           if (el.dataset.hoy === 'deshacer' && item.modulo === 'prestamos' && item.extra?.prestamoId && !item.extra.noPago) await deshacerCobrosDeHoy(item.extra.prestamoId);

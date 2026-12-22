@@ -109,13 +109,62 @@ export function puedesGastar({ datos, hoy, items, tarjetas, apartado = 0 }) {
 }
 
 // X32: cuando no alcanza, la frase dice la causa de verdad: metas, cuentas en negativo o pagos.
+// Devuelve la cifra que se muestra grande (`falta`, 0 si no hace falta plata para pagos) y su frase.
 export function textoFalta({ libre, apartado = 0, descontado = 0, hz }) {
-  if (!(libre < 0)) return '';
+  if (!(libre < 0)) return { falta: 0, texto: '' };
   const falta = -(libre + apartado); // sin contar las metas
-  if (falta <= 0) return `Apartaste en metas ${formatoPesos(-libre)} más de lo que tienes libre`;
-  if (!(descontado > 0)) return `Tus cuentas están ${formatoPesos(falta)} por debajo de cero`;
-  return `Te faltan ${formatoPesos(falta)} para cubrir lo que vence antes ${hz?.ingreso ? 'de tu próximo ingreso' : `del ${formatoCorto(hz.hasta)}`}${apartado > 0 ? ', sin contar lo apartado en metas' : ''}`;
+  if (falta <= 0) return { falta: 0, texto: `Apartaste en metas ${formatoPesos(-libre)} más de lo que tienes libre` };
+  if (!(descontado > 0)) return { falta: 0, texto: `Tus cuentas están ${formatoPesos(falta)} por debajo de cero` };
+  return { falta, texto: `para cubrir lo que vence antes ${hz?.ingreso ? 'de tu próximo ingreso' : `del ${formatoCorto(hz.hasta)}`}${apartado > 0 ? ', sin contar lo apartado en metas' : ''}` };
 }
+
+// Un sueldo, pensión o mesada «te llega»: nadie te lo está debiendo.
+const RE_SUELDO = /sueldo|salario|pensi[oó]n|mesada|n[oó]mina|quincena/i;
+const esSueldo = (it, recurrentes) => {
+  const r = vivos(recurrentes).find((x) => x.id === it.extra?.recId);
+  return !!r && (NO_DEL_DIA.has(r.categoriaId) || RE_SUELDO.test(r.nombre || ''));
+};
+export function fraseCobro(cuando, items, recurrentes) {
+  const monto = items.reduce((s, it) => s + it.monto, 0);
+  return `${cuando} ${items.every((it) => esSueldo(it, recurrentes)) ? 'te llega' : 'te deben pagar'} ${formatoPesos(monto)}.`;
+}
+
+// Lo que se cobra hoy manda sobre lo que viene.
+export function fraseCobros(hoyItems, vienen, hoy, recurrentes) {
+  const deHoy = (hoyItems || []).filter((it) => it.tipo === 'cobro' && !it.marca && it.monto > 0);
+  if (deHoy.length) return fraseCobro('Hoy', deHoy, recurrentes);
+  const c = proximoCobro(vienen, hoy);
+  return c ? fraseCobro(`El ${formatoCorto(c.fecha)}`, c.items, recurrentes) : '';
+}
+
+// Lo primero que te van a pagar: todo lo que se cobra ese mismo día.
+export function proximoCobro(items, hoy) {
+  const cobros = (items || []).filter((it) => it.tipo === 'cobro' && !it.marca && it.fecha > hoy && it.monto > 0);
+  if (!cobros.length) return null;
+  const fecha = cobros.reduce((f, it) => (it.fecha < f ? it.fecha : f), cobros[0].fecha);
+  const del = cobros.filter((it) => it.fecha === fecha);
+  return { fecha, monto: del.reduce((s, it) => s + it.monto, 0), items: del };
+}
+
+// Una línea útil arriba de Inicio: lo atrasado manda; lo demás se turna de un día a otro. `items`: lo de hoy y lo que viene.
+export function fraseDelDia({ hoy, items = [], movimientos = [], recurrentes = [], falta = false, consejoDeuda = null }) {
+  const pagos = items.filter((it) => it.tipo === 'pago' && !it.marca && it.monto > 0);
+  const atrasados = pagos.filter((it) => it.vencido);
+  if (atrasados.length) return `Tienes ${atrasados.length === 1 ? 'un pago atrasado' : `${atrasados.length} pagos atrasados`} por ${formatoPesos(atrasados.reduce((s, it) => s + it.monto, 0))}.`;
+  const frases = [];
+  const cobro = falta ? null : proximoCobro(items, hoy); // con plata faltante, ese dato ya va junto a la cifra
+  if (cobro) frases.push(fraseCobro(`El ${formatoCorto(cobro.fecha)}`, cobro.items, recurrentes));
+  const sigue = pagos.filter((it) => it.fecha > hoy).sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
+  if (sigue && diasEntre(hoy, sigue.fecha) > 7) frases.push(`Lo próximo que vence es el ${formatoCorto(sigue.fecha)}: ${sigue.titulo.replace(/^Pagar( tarjeta)?: /, '')}, ${formatoPesos(sigue.monto)}.`);
+  const gastado = (desde, hasta) => vivos(movimientos).filter((m) => m.tipo === 'gasto' && m.fecha >= desde && m.fecha <= hasta).reduce((s, m) => s + (m.valor || 0), 0);
+  const ahora = gastado(sumarDias(hoy, -6), hoy), antes = gastado(sumarDias(hoy, -13), sumarDias(hoy, -7));
+  if (ahora > 0 && antes > 0) frases.push(`En los últimos 7 días gastaste ${formatoPesos(ahora)}${ahora === antes ? ', igual que' : `: ${formatoPesos(Math.abs(ahora - antes))} ${ahora < antes ? 'menos' : 'más'} que`} en los 7 anteriores.`);
+  if (consejoDeuda) frases.push(consejoDeuda);
+  return turnoDelDia(frases, hoy) || '';
+}
+
+// Una sola cosa por día, por turnos.
+export const turnoDelDia = (lista, hoy) => (lista.length ? lista[diasEntre('2026-01-01', hoy) % lista.length] : null);
 
 // V24: lo hecho hoy separado: cobros, «No pagó», lo que entró y lo que salió.
 export function resumenHechoDetalle(items) {
@@ -210,18 +259,23 @@ export function apartarPorDia({ cuota, llevasAyer, fecha, hoy }) {
   return Math.ceil(falta / dias / 1000) * 1000;
 }
 
-// Ventas de hoy: de contado o a crédito, más el fiado rápido (vendido, pero sin ganancia: no tiene costo anotado).
+// Ventas de hoy: de contado o a crédito, más el fiado rápido y los ingresos de un negocio o de «Ventas» (igual que
+// «Vendiste» en Reportes). Lo que no tiene costo anotado se vende, pero no se cuenta como ganancia: va en `sinCosto`.
 export function ventasDeHoy(datos, hoy) {
-  let vendido = 0, ganancia = 0;
+  let vendido = 0, ganancia = 0, sinCosto = 0;
   for (const p of vivos(datos.productos)) {
     for (const v of estadoProducto(p, datos.movInventario || []).ventas) {
       if (v.fecha === hoy) { vendido += v.valor; ganancia += v.ganancia; }
     }
   }
   for (const pr of vivos(datos.prestamos)) {
-    if (pr.fiado === true && !pr.ventaId && pr.fechaInicio === hoy) { vendido += pr.totalDevolver || 0; } // sin costo anotado: se vende, pero no se cuenta como ganancia
+    if (pr.fiado === true && !pr.ventaId && pr.fechaInicio === hoy) sinCosto += pr.totalDevolver || 0;
   }
-  return { vendido, ganancia };
+  for (const m of vivos(datos.movimientos)) {
+    if (m.tipo !== 'ingreso' || m.fecha !== hoy || m.categoriaId === 'cat-intereses') continue;
+    if (m.categoriaId === 'cat-ventas' || (m.negocioId && m.negocioId !== 'neg-personal')) sinCosto += m.valor || 0;
+  }
+  return { vendido: vendido + sinCosto, ganancia, sinCosto };
 }
 
 export function porAcabarse(datos, limite = 3) {
@@ -276,15 +330,22 @@ export function cuentasNegativas(saldos) {
   return (saldos || []).filter((s) => !s.cuenta.archivada && s.saldo < 0).map((s) => ({ id: s.cuenta.id, nombre: s.cuenta.nombre, saldo: s.saldo }));
 }
 
+// Al pagar, la fila cambia de cuota o de fecha: se reconoce por su préstamo, gasto fijo, tarjeta o deuda, para que no cambie de lugar.
+export const claveFila = (it) => {
+  const x = it.extra || {};
+  const id = x.prestamoId || x.recId || x.tarjetaId || x.deudaId;
+  return id ? `${it.modulo || ''}:${id}` : it.clave;
+};
+
 // Las filas conocidas conservan su lugar (marcar no mueve nada, T18); las nuevas van después: vencidas, fecha, título.
 export function ordenarHoy(items, orden) {
   const previo = orden instanceof Map ? orden : new Map();
-  const conocidos = items.filter((i) => previo.has(i.clave)).sort((a, b) => previo.get(a.clave) - previo.get(b.clave));
-  const nuevos = items.filter((i) => !previo.has(i.clave)).sort((a, b) =>
+  const conocidos = items.filter((i) => previo.has(claveFila(i))).sort((a, b) => previo.get(claveFila(a)) - previo.get(claveFila(b)));
+  const nuevos = items.filter((i) => !previo.has(claveFila(i))).sort((a, b) =>
     (!!b.vencido - !!a.vencido) || String(a.fecha).localeCompare(String(b.fecha)) || String(a.titulo).localeCompare(String(b.titulo), 'es'));
   const nuevo = new Map(previo);
   let n = previo.size ? Math.max(...previo.values()) + 1 : 0;
-  for (const i of nuevos) nuevo.set(i.clave, n++);
+  for (const i of nuevos) nuevo.set(claveFila(i), n++);
   return { lista: [...conocidos, ...nuevos], orden: nuevo };
 }
 

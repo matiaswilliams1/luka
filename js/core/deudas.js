@@ -598,7 +598,7 @@ export function itemsPlan(datos, hoy) {
     const est = estadoTarjeta(t, datos.comprasTarjeta, datos.pagosTarjeta, datos.ajustesExtracto, hoy, { proyectarHasta: sumarMeses(hoy, 38) });
     if (!(est.saldo > 0)) continue;
     const cuotas = cuotasTarjeta(est, pagaTodo(datos, t));
-    const x = { id: t.id, tipo: 'tarjeta', nombre: t.nombre, saldo: est.saldo, tasaMensual: (t.tasaMensual || 0) / 100, minimo: Math.round(est.saldo * 0.05), primeraFecha: cuotas[0]?.fecha || null };
+    const x = { id: t.id, tipo: 'tarjeta', nombre: t.nombre, saldo: est.saldo, tasaMensual: (t.tasaMensual || 0) / 100, sinTasa: t.tasaMensual == null, minimo: Math.round(est.saldo * 0.05), primeraFecha: cuotas[0]?.fecha || null };
     if (cuotas.length) {
       // El mínimo es el mes más alto pagando cada extracto a tiempo: el pendiente o el que sigue.
       x.cuotas = cuotas; x.minimo = 0;
@@ -699,7 +699,9 @@ function pagarExtra(x, disponible, fecha) {
 /* Simula mes a mes: cada deuda paga lo que le toca y, con `extra`, lo que queda del presupuesto va a la primera de la lista.
    Lo que no es de cada mes sale aparte del presupuesto. `alcanza` false: lo de cada mes se paga hasta donde dé el presupuesto. */
 function simular(items, presupuesto, estrategia, hoy, { extra = true, alcanza = true } = {}) {
-  const cara = (a, b) => b.tasaMensual - a.tasaMensual || a.saldo0 - b.saldo0;
+  // Una tarjeta sin tasa anotada sí cobra intereses: va antes que una deuda sin interés (con la familia).
+  const peso = (x) => x.tasaMensual || (x.sinTasa ? 1e-9 : 0);
+  const cara = (a, b) => peso(b) - peso(a) || a.saldo0 - b.saldo0;
   const pequena = (a, b) => a.saldo0 - b.saldo0 || b.tasaMensual - a.tasaMensual;
   const est = items.map((x) => ({
     ...x, saldo0: x.saldo, minimo: Math.min(x.minimo, x.saldo), cuotas: x.cuotas?.map((c) => ({ ...c })), pagado: 0, mesPago: null, pagoPrimerMes: 0, mesLibre: null,
@@ -827,8 +829,10 @@ const detalleCuota = (texto, abonado, falta) => (abonado > 0 ? `Pagaste ${format
 export function fechasDeudas(datos, { desde = null, hasta, hoy }) {
   const items = [];
   const pagos = datos.pagosDeuda || [];
-  const cuenta = cuentaDePago(datos).nombre;
-  const cuentaTexto = cuenta ? `de ${cuenta}` : undefined;
+  const cuentaTexto = (valor) => {
+    const { nombre } = cuentaDePago(datos, valor);
+    return nombre ? `de ${nombre}` : undefined;
+  };
   for (const d of activas(datos)) {
     const est = estadoDeuda(d, pagos, hoy);
     const diaria = d.frecuencia === 'diaria';
@@ -845,7 +849,7 @@ export function fechasDeudas(datos, { desde = null, hasta, hoy }) {
         items.push({
           ...base, clave: `deuda:${d.id}:${primera.n}`, fecha: primera.fecha,
           detalle: detalleCuota(pendientes.length > 1 ? `${pendientes.length} cuotas${pendientes[pendientes.length - 1].fecha <= hoy ? ' atrasadas' : ''}` : `Cuota ${primera.n} de ${total}`, pendientes.reduce((s, c) => s + (c.abonado || 0), 0), monto),
-          monto, vencido: primera.fecha < hoy, cuentaTexto,
+          monto, vencido: primera.fecha < hoy, cuentaTexto: cuentaTexto(monto),
           acciones: [{ clave: 'pague', texto: `Pagar ${formatoPesos(monto)}`, variante: 'primario' }],
           extra: { deudaId: d.id },
         });
@@ -869,7 +873,7 @@ export function fechasDeudas(datos, { desde = null, hasta, hoy }) {
       if (c.faltante <= 0 || c.fecha < desde || c.fecha > hasta) continue;
       items.push({
         ...base, clave: `deuda:${d.id}:${c.n}`, fecha: c.fecha, detalle: detalleCuota(`Cuota ${c.n} de ${total}`, c.abonado || 0, c.faltante),
-        monto: c.faltante, vencido: c.fecha < hoy, cuentaTexto,
+        monto: c.faltante, vencido: c.fecha < hoy, cuentaTexto: cuentaTexto(c.faltante),
         acciones: [{ clave: 'pague', texto: `Pagar ${formatoPesos(c.faltante)}`, variante: 'primario' }],
         extra: { deudaId: d.id },
       });
@@ -932,14 +936,16 @@ export function resumenDeudasInicio(datos, hoy, { presupuesto } = {}) {
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
   // W18: primero lo que vence en 7 días o está atrasado; si no hay nada urgente, el extra va a la 1.ª del plan.
   const c = candidatos.find((i) => i.fecha <= sumarDias(hoy, 7));
-  const p1 = plan.orden?.[0];
+  // «Abona extra» no sirve en una tarjeta que se paga completa; y si la plata no alcanza (sinExtra), no se sugiere abonar de más.
+  const completa = (id) => { const t = nombreDe('tarjetas', id); return !!t && pagaTodo(datos, t); };
+  const p1 = datos.sinExtra ? null : plan.orden?.find((x) => !completa(x.id));
   const siguiente = !c ? (p1 ? { tipo: items.find((x) => x.id === p1.id)?.tipo === 'tarjeta' ? 'tarjeta' : 'deuda', id: p1.id, nombre: p1.nombre, extra: true, valor: 0, fecha: null, vencido: false } : null) : (c.modulo === 'tarjetas'
     ? { tipo: 'tarjeta', id: c.extra.tarjetaId, nombre: nombreDe('tarjetas', c.extra.tarjetaId)?.nombre || c.titulo, valor: c.monto, fecha: c.fecha, vencido: c.fecha < hoy, cuentaTexto: c.cuentaTexto }
     : { tipo: 'deuda', id: c.extra.deudaId, nombre: nombreDe('deudas', c.extra.deudaId)?.acreedor || c.titulo, valor: c.monto, fecha: c.fecha, vencido: c.fecha < hoy, cuentaTexto: c.cuentaTexto });
 
   const mes = pagosDelMes(datos, hoy);
   const mejor = planDePago(items, pres + 100000, 'cara', hoy).mesLibre;
-  const consejo = mejor && (!mesLibre || mejor < mesLibre) ? { extra: 100000, mesLibre: mejor } : null;
+  const consejo = !datos.sinExtra && mejor && (!mesLibre || mejor < mesLibre) ? { extra: 100000, mesLibre: mejor } : null;
   return { hay: true, mesLibre, bajado: pt.bajado, debes: pt.debes, pct: pt.pct, bajasteMes, siguiente, totalMes: mes.total, tarjetasMes: mes.tarjetas.reduce((s, x) => s + x.valor, 0), consejo };
 }
 

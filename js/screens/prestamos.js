@@ -12,7 +12,8 @@ import { palabrasCredito } from '../core/perfil.js';
 import { pintar, iniciales, pausa } from './cuentas.js';
 import { enlaceWhatsApp, textoRecordatorio, fechaDeCobro } from './clientes.js';
 import { abrirFormPrestamo } from './prestamo-form.js';
-import { abrirPagar, noPago, abrirDescuento, abrirPerdida } from './prestamo-acciones.js';
+import { abrirPagar, noPago, abrirDescuento, abrirPerdida, abrirPromesa } from './prestamo-acciones.js';
+import { promesaVigente, textoPromesa } from '../core/promesa.js';
 
 const ESTADOS = {
   'al-dia': ['Al día', 'ok'],
@@ -182,9 +183,12 @@ function renderDetalle(cont, { id } = {}) {
           ${boton('Completar datos', { chico: true, attrs: { 'data-accion': 'editar' } })}
         </div>` : ''}
 
+      ${!cerrado && promesaVigente(p, pagos, hoyF) ? html`<div class="banner banner--info" role="status">${textoPromesa(promesaVigente(p, pagos, hoyF), hoyF)}.</div>` : ''}
+
       ${!cerrado ? html`<div class="hilera hilera--envolver">
         ${boton('Registrar pago', { attrs: { 'data-accion': 'pagar' } })}
         ${puedeMarcarNoPago(p, hoyF) ? boton('No pagó', { variante: 'secundario', attrs: { 'data-accion': 'nopago' } }) : ''}
+        ${p.estado === 'activo' ? boton('Quedó de pagar', { variante: 'secundario', attrs: { 'data-accion': 'promesa' } }) : ''}
         ${wa ? html`<a class="btn btn--secundario" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
       </div>` : ''}
 
@@ -243,6 +247,7 @@ function renderDetalle(cont, { id } = {}) {
     </div>`, {
     pagar: () => abrirPagar(id),
     nopago: () => noPago(id),
+    promesa: () => abrirPromesa([id]),
     editar: () => (store.obtener('prestamos', id)?.estado === 'renovado' ? toast('Este préstamo ya se renovó: para cambiarlo, borra primero el préstamo nuevo.', { tipo: 'info', duracion: 5000 }) : abrirFormPrestamo({ id })),
     renovar: () => abrirFormPrestamo({ renovarDe: id }),
     descuento: () => abrirDescuento(id),

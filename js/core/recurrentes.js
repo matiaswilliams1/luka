@@ -1,6 +1,7 @@
 // Gastos e ingresos que se repiten (arriendo, Netflix, honorarios fijos…). Módulo puro.
 import { sumarDias, sumarMeses, diasEntre, esFechaValida, formatoCorto } from './fechas.js';
 import { formatoPesos } from './dinero.js';
+import { cuentaQueAlcance } from './capital.js';
 
 export const FRECUENCIAS_REC = ['semanal', 'quincenal', 'mensual', 'anual', 'cada-n'];
 
@@ -157,10 +158,12 @@ export function categoriaPorNombre(nombre, categorias) {
   return null;
 }
 
-// Nombre de la cuenta con que se marcaría el fijo: la suya o, si no tiene, efectivo.
-function cuentaNombreDe(datos, r) {
+// Cuenta con que se marcaría el fijo: la que escogió la persona, siempre; si no, efectivo o la primera (en un gasto, una que alcance).
+export function cuentaDelFijo(datos, r) {
   const act = (datos.cuentas || []).filter((c) => !c.deleted && !c.archivada);
-  return (act.find((c) => c.id === r.cuentaId) || act.find((c) => c.tipo === 'efectivo') || act[0])?.nombre || '';
+  if (act.some((c) => c.id === r.cuentaId)) return r.cuentaId;
+  const id = (act.find((c) => c.tipo === 'efectivo') || act[0])?.id || null;
+  return r.tipo === 'gasto' ? cuentaQueAlcance(datos, id, r.valor) : id;
 }
 
 // Ítems para Hoy, Próximos, Agenda y Calendar. Sin `desde`: solo la próxima fecha si ya llegó. Con `desde`: todas las del rango.
@@ -201,7 +204,7 @@ export function fechasRecurrentes(datos, { desde, hasta, hoy }) {
         extra: { recId: r.id },
       });
     }
-    const cn = cuentaNombreDe(datos, r);
+    const cn = (datos.cuentas || []).find((c) => c.id === cuentaDelFijo(datos, r))?.nombre;
     for (const f of fechas) {
       out.push({
         clave: `rec:${r.id}:${f}`, modulo: 'personal', tipo: gasto ? 'pago' : 'cobro', fecha: f,

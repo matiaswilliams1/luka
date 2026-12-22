@@ -3,6 +3,7 @@
 import { esFechaValida, diasEntre, sumarDias, sumarMeses, formatoCorto } from './fechas.js';
 import { formatoPesos } from './dinero.js';
 import * as anotar from './anotar.js';
+import { cuentaQueAlcance } from './capital.js';
 
 // V1/V6: toda pantalla proyecta igual de lejos, así el mínimo y la fecha son los mismos en Pagar, Inicio y Agenda.
 export const HORIZONTE_DIAS = 400;
@@ -395,27 +396,27 @@ export const pagaTodo = (datos, t) => t.pagaTotal ?? vivos(datos.comprasTarjeta)
 export const movimientoDeCompra = (datos, c) => (c?.movInventarioId && vivos(datos.movInventario).find((m) => m.id === c.movInventarioId && m.compraTarjetaId === c.id)) || null;
 
 // Cuenta de la que se paga: la del último pago de deuda o tarjeta, si no la última usada, con respaldo a efectivo o la primera viva.
-export function cuentaDePago(datos) {
+// Con `valor`, si esa no alcanza se propone otra que sí.
+export function cuentaDePago(datos, valor) {
   const vivas = (datos.cuentas || []).filter((c) => c && !c.deleted && !c.archivada);
   // Primero la del último pago a una deuda o tarjeta; el tinto de la mañana no cambia de dónde se pagan las cuotas.
   const ult = [...vivos(datos.pagosDeuda), ...vivos(datos.pagosTarjeta)].filter((x) => x.cuentaId && vivas.some((c) => c.id === x.cuentaId))
     .sort((a, b) => String(b.createdAt || b.fecha || '').localeCompare(String(a.createdAt || a.fecha || '')))[0];
-  const id = ult?.cuentaId || anotar.cuentaReciente?.(datos, 'sale') || (vivas.find((c) => c.tipo === 'efectivo') || vivas[0])?.id || '';
+  const id = cuentaQueAlcance(datos, ult?.cuentaId || anotar.cuentaReciente?.(datos, 'sale') || (vivas.find((c) => c.tipo === 'efectivo') || vivas[0])?.id || '', valor);
   return { id, nombre: vivas.find((c) => c.id === id)?.nombre || '' };
 }
 
 export function fechasTarjetas(datos, { desde = null, hasta, hoy }) {
   const dentro = (f) => f <= hasta && (desde === null || f >= desde);
   const items = [];
-  const cuenta = cuentaDePago(datos);
-  const cuentaTexto = cuenta.nombre ? `de ${cuenta.nombre}` : undefined;
   for (const t of tarjetasActivas(datos)) {
     const est = estadoDe(datos, t, hoy, { proyectarHasta: sumarDias(hoy, HORIZONTE_DIAS) });
-    const base = { modulo: 'tarjetas', tipo: 'pago', titulo: `Pagar tarjeta: ${t.nombre}`, ruta: `tarjeta?id=${t.id}`, enCalendario: true, marca: null, cuentaTexto };
+    const base = { modulo: 'tarjetas', tipo: 'pago', titulo: `Pagar tarjeta: ${t.nombre}`, ruta: `tarjeta?id=${t.id}`, enCalendario: true, marca: null };
     const pagar = (monto) => [{ clave: 'pagar', texto: `Pagar ${formatoPesos(monto)}`, variante: 'primario' }];
     for (const p of pagosPedidos(est, pagaTodo(datos, t))) {
       if (!dentro(p.fechaLimite)) continue;
-      items.push({ ...base, clave: `tarjeta:${t.id}:${p.fechaCorte}`, fecha: p.fechaLimite, detalle: `Pago total ${formatoPesos(p.total)}${p.anteriores > 0 ? ` · incluye ${formatoPesos(p.anteriores)} de extractos anteriores` : ''}`, monto: p.valor, acciones: pagar(p.valor), vencido: p.fechaLimite < hoy, extra: { tarjetaId: t.id, fechaCorte: p.fechaCorte } });
+      const cuenta = cuentaDePago(datos, Math.min(p.valor, est.saldo)); // el mismo valor que paga el botón
+      items.push({ ...base, cuentaTexto: cuenta.nombre ? `de ${cuenta.nombre}` : undefined, clave: `tarjeta:${t.id}:${p.fechaCorte}`, fecha: p.fechaLimite, detalle: `Pago total ${formatoPesos(p.total)}${p.anteriores > 0 ? ` · incluye ${formatoPesos(p.anteriores)} de extractos anteriores` : ''}`, monto: p.valor, acciones: pagar(p.valor), vencido: p.fechaLimite < hoy, extra: { tarjetaId: t.id, fechaCorte: p.fechaCorte } });
     }
   }
   return items.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.titulo.localeCompare(b.titulo, 'es'));
@@ -487,9 +488,4 @@ export function alertasTarjetas(datos, hoy) {
     }
   }
   return out;
-}
-
-// Logro «tarjeta-total»: algún extracto cerrado y pagado por completo.
-export function tarjetaPagadaTotal(datos, hoy) {
-  return tarjetasActivas(datos).some((t) => estadoDe(datos, t, hoy).extractos.some((x) => !x.proyectado && x.estado === 'pagado-total' && (x.pagoTotal > 0 || x.abonado > 0)));
 }

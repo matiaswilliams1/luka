@@ -1,19 +1,24 @@
 // Servicios: lo que hago por mis clientes, lo que me deben por eso y las igualas (cobros fijos por cliente).
 import * as store from '../data/store.js';
 import {
-  html, $, toast, confirmar, celebrar, boton, cifra, etiqueta, fila, listaVacia,
+  html, $, toast, confirmar, celebrar, abrirHoja, boton, cifra, etiqueta, fila, listaVacia,
   campoTexto, campoDinero, campoFecha, selector, segmentado,
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { ayuda } from '../ui/ayuda.js';
 import { formatoPesos } from '../core/dinero.js';
 import { esFechaValida, formatoCorto, formatoFecha, diasEntre, hoy, sumarDias, formatoRelativo } from '../core/fechas.js';
-import { normalizarRecurrente, siguienteFecha } from '../core/recurrentes.js';
-import { validarServicioPrestado, abonarServicio, porCobrar, generarDesdeRecurrente, negocioDeIguala } from '../core/servicios.js';
+import { normalizarRecurrente, siguienteFecha, pedirAdelanto, textoAdelantado } from '../core/recurrentes.js';
+import { validarServicioPrestado, abonarServicio, porCobrar, generarDesdeRecurrente, negocioDeIguala, cuentaIguala } from '../core/servicios.js';
 import { enlaceWhatsApp, textoCobroServicio, quienMeDebe } from '../core/clientes.js';
 import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import { pintar, hojaForm, alEnviar, pausa, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { cuentaPorDefecto, opcionesClientes, conectarNuevoCliente } from './inventario.js';
+import { cuentasDeDiario } from '../core/anotar.js';
+import { valorParte } from '../core/equipo.js';
+import { enPagos } from '../core/repartir.js';
+import { seccionPartes, conectarPartes } from './equipo.js';
+import { avisarCobro } from './repartir.js';
 
 const NOMBRE_FREC = { semanal: 'Semanal', quincenal: 'Quincenal', mensual: 'Mensual', anual: 'Anual', 'cada-n': 'Cada cierto número de días' };
 const textoFrec = (r) => (r.frecuencia === 'cada-n' ? `Cada ${r.cadaDias} días` : NOMBRE_FREC[r.frecuencia] || r.frecuencia);
@@ -31,6 +36,9 @@ const negocioNuevaIguala = (d) => negocioDeIguala(d.negocios) || negocioIni(d);
 const opcionesNegocios = (d) => d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
 
 // ---------- Pantalla ----------
+
+// «Tu parte $4.000.000» cuando otros tienen parte.
+const tuParte = (s) => (s.partes?.length ? `Tu parte ${formatoPesos(s.valor - s.partes.reduce((n, p) => n + valorParte(s.valor, p.porcentaje), 0))}` : '');
 
 function textoVence(s, hoyF) {
   if (!s.fechaVence) return 'Sin fecha de cobro';
@@ -67,7 +75,7 @@ function renderServicios(cont) {
         ${pc.vencido > 0 ? html`<div class="ng-hero-aviso">${formatoPesos(pc.vencido)} ya venció. ¡Es hora de cobrar!</div>` : ''}
         <div class="ng-stats">
           <div class="ng-stat"><div class="ng-stat__valor">${pc.lista.length}</div><div class="ng-stat__rotulo">por cobrar</div></div>
-          <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(totalMes)}</div><div class="ng-stat__rotulo">honorarios de este mes</div></div>
+          <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(totalMes)}</div><div class="ng-stat__rotulo">hecho este mes</div></div>
           <div class="ng-stat"><div class="ng-stat__valor">${igualas.filter((r) => r.activo).length}</div><div class="ng-stat__rotulo">servicios mensuales activos</div></div>
         </div>
       </div>
@@ -80,7 +88,7 @@ function renderServicios(cont) {
           return html`<div class="ng-item${venc ? ' ng-item--vencido' : ''}">
             <div class="ng-item__cuerpo" role="button" tabindex="0" data-accion="editar" data-id="${s.id}">
               <div class="ng-item__titulo">${clientes.get(s.clienteId) || s.descripcion || 'Servicio'}</div>
-              <div class="ng-item__sub">${s.clienteId ? `${s.descripcion} · ` : ''}${s.valorOriginal > s.valor ? `Abonó ${formatoPesos(s.valorOriginal - s.valor)} de ${formatoPesos(s.valorOriginal)} · ` : ''}<span class="${venc ? 'ng-item__sub--rojo' : ''}">${textoVence(s, hoyF)}</span></div>
+              <div class="ng-item__sub">${s.clienteId ? `${s.descripcion} · ` : ''}${s.valorOriginal > s.valor ? `Abonó ${formatoPesos(s.valorOriginal - s.valor)} de ${formatoPesos(s.valorOriginal)} · ` : ''}<span class="${venc ? 'ng-item__sub--rojo' : ''}">${textoVence(s, hoyF)}</span>${tuParte(s) ? ` · ${tuParte(s)}` : ''}</div>
             </div>
             <div class="ng-item__der">${cifra(s.valor, { tam: 's' })}${boton('Cobrar', { chico: true, attrs: { 'data-accion': 'cobrado', 'data-id': s.id } })}${contactos(telefonos.get(s.clienteId), clientes.get(s.clienteId), s, hoyF)}</div>
           </div>`;
@@ -108,7 +116,7 @@ function renderServicios(cont) {
         <div class="seccion-titulo">Este mes</div>
         ${delMes.length ? html`<div class="lista">${delMes.map((s) => fila({
           titulo: s.abonoDe ? `Abono · ${s.descripcion || 'Servicio'}` : (s.descripcion || 'Servicio'),
-          subtitulo: [clientes.get(s.clienteId), formatoFecha(s.fecha)].filter(Boolean).join(' · '),
+          subtitulo: [clientes.get(s.clienteId), formatoFecha(s.fecha), tuParte(s)].filter(Boolean).join(' · '),
           derecha: html`<div class="derecha">${cifra(s.valor, { tam: 's' })}<div>${s.estado === 'cobrado' ? etiqueta('Cobrado', 'ok') : etiqueta('Por cobrar', 'alerta')}</div></div>`,
           avatar: s.estado === 'cobrado' ? '✅' : '⏳', attrs: { 'data-accion': 'editar', 'data-id': s.id },
         }))}</div>` : html`<p class="ng-historial-vacio">Todavía no has registrado servicios este mes.</p>`}
@@ -162,35 +170,65 @@ export async function abrirCobroServicio(id) {
       if (!esFechaValida(v.fecha) || v.fecha > hoyF) errores.fecha = 'Elige una fecha válida, que no sea futura';
       mostrarErroresSeguro(form, errores);
       if (Object.keys(errores).length) return;
+      const antes = { estado: s.estado, valor: s.valor, valorOriginal: s.valorOriginal, cuentaId: s.cuentaId, fechaCobro: s.fechaCobro }; // actualizar cambia `s`
       const { abono, cambios } = abonarServicio(s, { valor, cuentaId: v.cuentaId, fecha: v.fecha });
       let idCobrado = id;
       if (abono) idCobrado = (await store.crear('serviciosPrestados', abono)).id;
       await store.actualizar('serviciosPrestados', id, cambios);
-      if (abono) toast(`Abono guardado. Faltan ${formatoPesos(cambios.valor)}`, { tipo: 'ok' });
-      else celebrar(`¡Cobrado! ${formatoPesos(valor)}`);
+      avisarCobro({
+        mensaje: abono ? `Abono guardado. Faltan ${formatoPesos(cambios.valor)}` : `¡Cobrado! ${formatoPesos(valor)}`,
+        origen: { col: 'serviciosPrestados', id: idCobrado },
+        deshacer: async () => {
+          if (abono) await store.borrar('serviciosPrestados', idCobrado);
+          await store.actualizar('serviciosPrestados', id, antes);
+        },
+      });
       cerrar(idCobrado);
     });
   });
+}
+
+/** Hoja corta para escoger a cuál cuenta entró. Devuelve el id o null. */
+async function preguntarCuenta(cuentas) {
+  let elegida = null;
+  const { cerrada } = abrirHoja({
+    titulo: '¿A cuál cuenta entró?',
+    contenido: html`<div class="pila pila--chica">${cuentas.map((c) => boton(c.nombre, { variante: 'secundario', bloque: true, attrs: { 'data-cuenta': c.id } }))}</div>`,
+    alAbrir: (el, cerrar) => el.querySelectorAll('[data-cuenta]').forEach((b) => b.addEventListener('click', () => { elegida = b.dataset.cuenta; cerrar(); })),
+  });
+  await cerrada;
+  return elegida;
 }
 
 /** Acciones de una iguala en «Hoy»: 'recibido' | 'por-cobrar' | 'omitir'. */
 export async function accionIguala(accion, recId, fecha) {
   const rec = store.obtener('recurrentes', recId);
   if (!rec) { toast('No encontramos ese servicio mensual', { tipo: 'error' }); return null; }
+  const previa = rec.proximaFecha; // actualizar cambia este mismo objeto
+  const volver = () => store.actualizar('recurrentes', recId, { proximaFecha: previa });
   if (accion === 'omitir') {
     await store.actualizar('recurrentes', recId, { proximaFecha: siguienteFecha(rec, rec.proximaFecha) });
-    toast('Listo: no aplica este mes', { tipo: 'info' });
+    avisarCobro({ mensaje: 'Listo: no aplica este mes', deshacer: volver });
     return null;
   }
   const cobrado = accion === 'recibido';
   let cuentaId = null;
-  if (cobrado) { cuentaId = await cuentaParaCobrar(); if (!cuentaId) return null; }
+  if (cobrado) {
+    if (pedirAdelanto(fecha, hoy()) && !(await confirmar({ titulo: '¿Ya te pagaron por adelantado?', mensaje: textoAdelantado({ tipo: 'ingreso', nombre: rec.nombre }, fecha), aceptar: 'Sí, ya me pagaron' }))) return null;
+    if (!(await cuentaParaCobrar())) return null;
+    const d = store.datos();
+    cuentaId = cuentaIguala(d, rec) || await preguntarCuenta(cuentasDeDiario(d.cuentas.filter((c) => !c.archivada)));
+    if (!cuentaId) return null;
+  }
   const { prestado, cambiosRecurrente } = generarDesdeRecurrente(rec, fecha, { cobrado, cuentaId, hoy: hoy() });
   const s = await store.crear('serviciosPrestados', prestado);
   await store.actualizar('recurrentes', recId, cambiosRecurrente);
-  // V12: dice a qué cuenta entró y deja cambiarla con un toque.
   const nombreCuenta = cobrado ? store.obtener('cuentas', cuentaId)?.nombre : '';
-  toast(cobrado ? `Cobrado ${formatoPesos(rec.valor)}${nombreCuenta ? ` · a ${nombreCuenta}` : ''}` : 'Quedó por cobrar', { tipo: 'ok', accion: { texto: cobrado ? 'Cambiar cuenta' : 'Editar', alTocar: () => abrirServicioPrestado({ id: s.id }) } });
+  avisarCobro({
+    mensaje: cobrado ? `Cobrado ${formatoPesos(rec.valor)}${nombreCuenta ? ` · a ${nombreCuenta}` : ''}` : 'Quedó por cobrar',
+    origen: cobrado ? { col: 'serviciosPrestados', id: s.id } : null,
+    deshacer: async () => { await store.borrar('serviciosPrestados', s.id); await volver(); },
+  });
   return s.id;
 }
 
@@ -209,6 +247,8 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
   const original = existente?.abonoDe ? store.obtener('serviciosPrestados', existente.abonoDe) : null;
   const esAbono = !!(original && existente.estado === 'cobrado');
   const maxAbono = original?.estado === 'por-cobrar' ? original.valor + existente.valor : existente?.valor;
+  // Las partes son sobre todo el trabajo: lo que falta más lo que ya abonaron.
+  const abonado = existente?.valorOriginal > existente?.valor ? existente.valorOriginal - existente.valor : 0;
 
   return hojaForm({
     titulo: esAbono ? 'Editar abono' : existente ? 'Editar servicio prestado' : 'Servicio prestado',
@@ -239,7 +279,11 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
         <div class="ng-plan" data-solo="por-cobrar" hidden>
           ${campoFecha({ nombre: 'fechaVence', etiqueta: 'Cuándo esperas cobrar (opcional)', valor: existente ? (existente.fechaVence || '') : sumarDias(hoyF, 15) })}
           <p class="texto-3">Con fecha, te aparece en «Hoy» y en tu calendario el día del cobro.</p>
+          ${existente ? '' : campoTexto({ nombre: 'pagos', etiqueta: '¿En cuántos pagos?', tipo: 'number', valor: '1', ayuda: 'Más de 1: un cobro cada mes, desde el día en que esperas cobrar.', attrs: { min: '1', max: '36', inputmode: 'numeric' } })}
         </div>
+        <details class="detalles" ${existente?.partes?.length || d.equipo.some((p) => !p.archivado) ? 'open' : ''}>
+          <summary>¿Alguien más tiene parte?</summary>
+          ${seccionPartes(d, existente?.partes, (existente?.valor || cat0?.precio || 0) + abonado)}
         <details class="detalles">
           <summary>Más opciones</summary>
           <div class="pila">
@@ -270,6 +314,8 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
     });
     alternar();
     conectarNuevoCliente(form);
+    const partes = esAbono ? null : conectarPartes(form, () => (Number(String(F('valor').value).replace(/\D/g, '')) || 0) + abonado);
+    form.addEventListener('change', (ev) => { if (ev.target.name === 'servicioId') partes?.pintar(); });
     $('[data-ver-servicio]', form)?.addEventListener('click', async () => { cerrar(null); await pausa(); abrirServicioPrestado({ id: original.id }); });
 
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
@@ -335,14 +381,29 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
         nota: v.nota || '',
       };
       const val = validarServicioPrestado(candidato);
+      const p = partes.leer();
+      const n = !existente && estado === 'por-cobrar' ? Number(v.pagos || 1) : 1;
+      if (p.error) val.errores.partes = p.error;
+      if (!Number.isInteger(n) || n < 1 || n > 36 || n > candidato.valor) val.errores.pagos = 'Escribe de 1 a 36 pagos';
+      else if (n > 1 && !candidato.fechaVence) val.errores.fechaVence = 'Pon cuándo esperas el primer pago';
       mostrarErroresSeguro(form, val.errores);
-      if (!val.ok) return;
-      if (existente) { await store.actualizar('serviciosPrestados', id, candidato); toast('Cambios guardados', { tipo: 'ok' }); cerrar(id); }
-      else {
-        const s = await store.crear('serviciosPrestados', candidato);
-        celebrar(estado === 'cobrado' ? '¡Servicio cobrado!' : '¡Servicio registrado!');
-        cerrar(s.id);
+      if (Object.keys(val.errores).length) return;
+      if (p.partes.length || existente?.partes?.length) candidato.partes = p.partes;
+      if (existente) {
+        await store.actualizar('serviciosPrestados', id, candidato);
+        if (candidato.partes) for (const a of store.datos().serviciosPrestados.filter((x) => x.abonoDe === id)) await store.actualizar('serviciosPrestados', a.id, { partes: p.partes });
+        toast('Cambios guardados', { tipo: 'ok' }); cerrar(id);
+        return;
       }
+      if (!candidato.descripcion) candidato.descripcion = 'Servicio';
+      const ids = [];
+      for (const x of n > 1 ? enPagos(candidato, n) : [candidato]) ids.push((await store.crear('serviciosPrestados', x)).id);
+      avisarCobro({
+        mensaje: estado === 'cobrado' ? '¡Servicio cobrado!' : n > 1 ? `Quedaron ${n} pagos por cobrar` : '¡Servicio registrado!',
+        origen: estado === 'cobrado' ? { col: 'serviciosPrestados', id: ids[0] } : null,
+        deshacer: async () => { for (const x of ids) await store.borrar('serviciosPrestados', x); },
+      });
+      cerrar(ids[0]);
     });
   });
 }

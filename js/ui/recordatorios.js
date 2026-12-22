@@ -3,7 +3,7 @@ import * as store from '../data/store.js';
 import { abrirHoja, html, boton, campoTexto, toast, $ } from './ui.js';
 import { itemsFecha } from '../modulos/registro.js';
 import { hoy, sumarDias } from '../core/fechas.js';
-import { generarRecordatoriosICS } from '../core/ics.js';
+import { generarICS, generarRecordatoriosICS, horasDeAviso } from '../core/ics.js';
 
 export function descargarArchivo(nombre, contenido, mime) {
   const url = URL.createObjectURL(new Blob([contenido], { type: mime }));
@@ -50,4 +50,35 @@ export async function descargarRecordatorios() {
     console.error('Recordatorios:', e?.message);
     toast('No se pudo preparar los recordatorios', { tipo: 'error' });
   }
+}
+
+/** Al terminar la guía: el aviso diario para anotar, en el calendario del celular. */
+export async function ofrecerRecordatorio() {
+  const { cerrada } = abrirHoja({
+    titulo: '¿Te recordamos anotar?',
+    contenido: html`<form class="pila" novalidate>
+      <p class="texto-2">Un aviso cada día en el calendario de tu celular.</p>
+      ${campoTexto({ nombre: 'hora', etiqueta: '¿A qué hora?', tipo: 'time', valor: store.ajustes().horaRecordatorio || '20:00' })}
+      <div class="rc-botones">
+        ${boton('Agregar a mi calendario', { tipo: 'submit', bloque: true })}
+        ${boton('Ahora no', { variante: 'texto', bloque: true, attrs: { 'data-cerrar': true } })}
+      </div>
+    </form>`,
+    alAbrir: (el, cerrar) => {
+      const form = $('form', el);
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const hora = form.elements.hora.value;
+        if (!hora) { toast('Elige la hora del aviso', { tipo: 'error' }); return; }
+        try {
+          const horas = [hora, ...horasDeAviso(store.ajustes()).filter((x) => x !== hora)];
+          descargarArchivo('luka-recordatorio.ics', generarICS(horas, hoy()), 'text/calendar;charset=utf-8');
+          await store.guardarAjustes({ horaRecordatorio: hora });
+          toast('Abre el archivo para agregarlo a tu calendario', { tipo: 'ok' });
+          cerrar();
+        } catch (e) { console.error('Recordatorios:', e?.message); toast('No se pudo crear el archivo. Intenta de nuevo', { tipo: 'error' }); }
+      });
+    },
+  });
+  await cerrada;
 }

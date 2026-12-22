@@ -21,7 +21,7 @@ globalThis.addEventListener?.('hashchange', ({ oldURL, newURL }) => {
   limite = PASO;
 });
 
-registrarPantalla('movimientos', { titulo: 'Movimientos', pestaña: 'mas', atras: 'mas', render });
+registrarPantalla('movimientos', { titulo: 'Movimientos', pestaña: 'movimientos', render });
 
 const mesTexto = (m) => `${MESES_CORTOS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
 function diaTexto(f, hoyF) {

@@ -71,6 +71,17 @@ function capaToasts() {
   return c;
 }
 
+// Al marcar algo, la lista puede subir y un segundo toque en el mismo sitio caería sobre otra persona: ese toque no cuenta.
+let ultimoToque = null;
+export function toqueRepetido(ev, ahora = Date.now()) {
+  if (!ev?.detail) return false; // teclado o lector de pantalla: no hay sitio
+  const y = window.scrollY, u = ultimoToque;
+  const rep = !!u && ahora - u.t < 2500 && Math.abs(y - u.y) < 20 && Math.hypot(ev.clientX - u.cx, ev.clientY - u.cy) < 48;
+  ultimoToque = rep ? null : { t: ahora, y, cx: ev.clientX, cy: ev.clientY };
+  if (rep) toast('Acabas de tocar aquí. Si es otro cobro o pago, toca otra vez', { duracion: 4000 });
+  return rep;
+}
+
 export function toast(mensaje, { tipo = 'info', duracion = 3000, accion } = {}) {
   const t = document.createElement('div');
   t.className = `toast toast--${tipo}`;
@@ -372,7 +383,6 @@ const ICONOS = {
   camara: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   nube: '<path d="M7 18a4 4 0 010-8 5.5 5.5 0 0110.7 1.3A3.4 3.4 0 0117 18H7z"/>',
   'sin-red': '<path d="M2 8.8a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0M12 19.5h.01M3 3l18 18"/>',
-  fuego: '<path fill="currentColor" d="M12 3c1 3.5 5 5.5 5 10a5 5 0 01-10 0c0-2 1-3.2 2-4 0 1.5.8 2.5 1.8 2.5C11 9.5 11.5 6 12 3z"/>',
   flecha: '<path d="M9 5l7 7-7 7"/>',
   // v2: módulos
   negocio: '<path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a2.7 2.7 0 005.3 0 2.7 2.7 0 005.4 0A2.7 2.7 0 0020 9"/><path d="M5 12v8h14v-8"/><path d="M10 20v-4h4v4"/>',
@@ -383,7 +393,6 @@ const ICONOS = {
   reportes: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   calendario: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
   menu: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>',
-  medalla: '<circle cx="12" cy="9" r="5.5"/><path d="M8.5 13.5L7 21l5-2.8 5 2.8-1.5-7.5"/>',
 };
 
 export function icono(nombre, { tam = 24 } = {}) {

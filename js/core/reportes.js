@@ -8,6 +8,7 @@ const otroNegocio = (id) => (Object.values(NEGOCIOS_GUIA).find(([x]) => x === id
 export { capitalSinVolver };
 import { estadoProducto } from './inventario.js';
 import { movimientoDeCompra } from './tarjetas.js';
+import { esTienda } from './perfil.js';
 import { estadoPrestamo } from './prestamos.js';
 
 export const PERIODOS = [
@@ -78,15 +79,15 @@ export function porMes(trans, desde, hasta) {
 // flujos = capital.flujosCaja; transacciones = registro.transacciones del mismo periodo.
 const esCompraTarjeta = (t) => t.origen === 'comprasTarjeta';
 // X18: «¿En qué se va la plata?» son los gastos anotados y las compras con tarjeta; intereses y mercancía van aparte.
-const FUERA_DE_CATEGORIAS = new Set(['pagosDeuda', 'tarjetas', 'movInventario']);
+const FUERA_DE_CATEGORIAS = new Set(['pagosDeuda', 'tarjetas', 'movInventario', 'equipo']);
 
 export function balance({ flujos = [], transacciones = [] } = {}) {
   const entroPor = { ingresos: 0, cobros: 0, ventas: 0, servicios: 0, comisiones: 0, otros: 0 };
   const clave = { movimientos: 'ingresos', pagos: 'cobros', movInventario: 'ventas', serviciosPrestados: 'servicios', comisiones: 'comisiones' };
   const otros = { prestaste: 0, abonosDeudas: 0, pagosTarjeta: 0, mercancia: 0, teprestaron: 0 };
   let entro = 0, pagadoDeudas = 0, cambio = 0, entroTodo = 0;
-  const salioPor = { gastos: 0, mercancia: 0, prestaste: 0, deudas: 0, tarjetas: 0, otros: 0 };
-  const claveSalio = { movimientos: 'gastos', movInventario: 'mercancia', prestamos: 'prestaste', pagosDeuda: 'deudas', pagosTarjeta: 'tarjetas' };
+  const salioPor = { gastos: 0, mercancia: 0, prestaste: 0, deudas: 0, tarjetas: 0, equipo: 0, otros: 0 };
+  const claveSalio = { movimientos: 'gastos', movInventario: 'mercancia', prestamos: 'prestaste', pagosDeuda: 'deudas', pagosTarjeta: 'tarjetas', pagosEquipo: 'equipo' };
   for (const f of flujos) {
     const col = f.ref && f.ref.col, v = f.valor;
     cambio += v;
@@ -189,7 +190,7 @@ export function gananciaNegocios({ datos, transacciones = [], desde, hasta, hoy,
   const filas = new Map();
   const fila = (id) => {
     const k = id || 'neg-personal';
-    if (!filas.has(k)) filas.set(k, { negocioId: k, vendiste: 0, intereses: 0, costo: 0, perdido: 0, gastos: 0, conTarjeta: 0, noPagaron: 0, ventaNoPagada: 0, sinCobrar: 0, fiadoSinCosto: 0, conVentas: false });
+    if (!filas.has(k)) filas.set(k, { negocioId: k, vendiste: 0, intereses: 0, costo: 0, perdido: 0, gastos: 0, equipo: 0, conTarjeta: 0, noPagaron: 0, ventaNoPagada: 0, sinCobrar: 0, fiadoSinCosto: 0, conVentas: false });
     return filas.get(k);
   };
   for (const v of ventasInventario(datos, desde, hasta)) {
@@ -197,14 +198,22 @@ export function gananciaNegocios({ datos, transacciones = [], desde, hasta, hoy,
     f.vendiste += v.vendido; f.costo += v.costo;
     if (v.perdida) f.perdido += v.costo; else f.conVentas = true;
   }
+  // Donde hay mercancía, una venta suelta no trae costo: se vende, pero no se cuenta como ganancia (igual que en Inicio).
+  const conMercancia = new Set(vivos(datos.productos).map((p) => p.negocioId || 'neg-personal'));
+  const vendeMercancia = (id) => id === 'neg-compraventa' || conMercancia.has(id) || esTienda({ negocios: vivos(datos.negocios).filter((n) => n.id === id) });
   for (const t of transacciones) {
     if (!t || t.origen === 'movInventario' || !enRango(t.fecha, desde, hasta)) continue;
     const id = t.negocioId || 'neg-personal';
+    if (t.origen === 'equipo') { fila(id).equipo += t.valor; continue; }
     if (esCompraTarjeta(t)) { if (id !== 'neg-personal') fila(id).conTarjeta += t.valor; continue; }
     if (t.sinCosto) { fila(id).fiadoSinCosto += t.valor; continue; } // fiado rápido: sin producto ni costo, no entra en la ganancia
     // shortcut: sueldos e ingresos sueltos de la casa no son «ventas»; solo los de un negocio (o de servicios/intereses) cuentan.
     if (t.tipo === 'ingreso' && t.categoriaId === 'cat-intereses') fila(id).intereses += t.valor; // C15: aparte de lo vendido
-    else if (t.tipo === 'ingreso' && !(id === 'neg-personal' && t.origen === 'movimientos' && t.categoriaId !== 'cat-ventas')) fila(id).vendiste += t.valor;
+    else if (t.tipo === 'ingreso' && !(id === 'neg-personal' && t.origen === 'movimientos' && t.categoriaId !== 'cat-ventas')) {
+      const f = fila(id);
+      f.vendiste += t.valor;
+      if (t.origen === 'movimientos' && (t.categoriaId === 'cat-ventas' || id !== 'neg-personal') && vendeMercancia(id)) f.sueltoSinCosto = (f.sueltoSinCosto || 0) + t.valor;
+    }
     else if (t.tipo === 'gasto' && id !== 'neg-personal') fila(id).gastos += t.valor;
   }
   for (const s of vivos(datos.serviciosPrestados)) {
@@ -215,8 +224,9 @@ export function gananciaNegocios({ datos, transacciones = [], desde, hasta, hoy,
   }
   for (const p of vivos(datos.prestamos)) {
     const perdida = p.estado === 'perdida';
-    // El fiado rápido nunca sumó a la ganancia: perderlo tampoco resta.
-    if (perdida && !(p.fiado === true && !p.ventaId)) {
+    // El fiado rápido nunca sumó a la ganancia: perderlo no resta y deberlo no es «facturado sin cobrar».
+    if (p.fiado === true && !p.ventaId) continue;
+    if (perdida) {
       const f = fila(p.negocioId || (p.origen === 'venta' ? 'neg-personal' : 'neg-prestamos')), capital = capitalSinVolver(p, datos, hoy);
       if (enRango(p.fechaEstado || '', desde, hasta)) f.noPagaron += capital;
       if (p.origen === 'venta' && enRango(p.fechaInicio, desde, hasta)) f.ventaNoPagada += capital;
@@ -230,14 +240,14 @@ export function gananciaNegocios({ datos, transacciones = [], desde, hasta, hoy,
     .filter((f) => !negocioId || f.negocioId === negocioId)
     .filter((f) => (f.fiadoSinCosto > 0 || f.noPagaron > 0 || (f.negocioId === 'neg-personal' ? f.vendiste + f.intereses > 0 : f.vendiste > 0 || f.intereses > 0 || f.costo > 0 || f.gastos > 0 || f.conTarjeta > 0 || f.sinCobrar > 0)))
     .map((f) => {
-      const base = f.vendiste + f.intereses, teDejo = base - f.costo - f.gastos - f.conTarjeta - f.noPagaron;
+      const base = f.vendiste - (f.sueltoSinCosto || 0) + f.intereses, teDejo = base - f.costo - f.gastos - f.equipo - f.conTarjeta - f.noPagaron;
       return { ...f, nombre: f.negocioId === 'neg-personal' ? 'Sin negocio asignado' : nombres.get(f.negocioId) || otroNegocio(f.negocioId),
         teDejo, porcentaje: base > 0 ? Math.round((teDejo * 100) / base) : null };
     })
     .sort((a, b) => b.teDejo - a.teDejo);
 }
 
-const TIPOS_FLUJO = { pagos: 'Cobro de préstamo', prestamos: 'Préstamo entregado', serviciosPrestados: 'Cobro de servicio', comisiones: 'Comisión cobrada', deudas: 'Te prestaron', pagosDeuda: 'Pago de deuda', pagosTarjeta: 'Pago de tarjeta' };
+const TIPOS_FLUJO = { pagos: 'Cobro de préstamo', prestamos: 'Préstamo entregado', serviciosPrestados: 'Cobro de servicio', comisiones: 'Comisión cobrada', deudas: 'Te prestaron', pagosDeuda: 'Pago de deuda', pagosTarjeta: 'Pago de tarjeta', pagosEquipo: 'Pago a equipo o socios' };
 
 export function filasExportar({ datos, desde, hasta, negocioId = null } = {}) {
   const nom = (lista, id, otro = '') => (vivos(lista).find((x) => x.id === id) || {}).nombre || otro;

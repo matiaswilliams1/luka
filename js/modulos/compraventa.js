@@ -15,6 +15,7 @@ registrarModulo({
   registrar: [
     { clave: 'venta', emoji: '🛒', texto: 'Venta', abrir: () => abrirVenta() },
     { clave: 'compra', emoji: '📦', texto: 'Compra de mercancía', abrir: () => abrirCompra() },
+    { clave: 'factura', emoji: '🚚', texto: 'Llegó surtido', abrir: () => import('../screens/factura.js').then((x) => x.abrirFactura()) },
     { clave: 'fiado-rapido', emoji: '📝', texto: 'Le fié a alguien', abrir: () => import('../screens/fiado.js').then((m) => m.abrirFiadoRapido()) },
     { clave: 'abono-fiado', emoji: '💵', texto: 'Abono a un fiado', abrir: () => import('../screens/fiado.js').then((m) => m.abrirAbonoFiado()) },
     { clave: 'producto', emoji: '🏷️', texto: 'Nuevo producto', abrir: () => abrirFormProducto() },
@@ -22,10 +23,6 @@ registrarModulo({
   patrimonio: (datos) => aportePatrimonio(datos),
   transacciones: (datos, desde, hasta) => transaccionesInventario(datos, desde, hasta),
   consejos: (datos) => alertasInventario(datos),
-  logros: [{
-    id: 'primera-venta', emoji: '🛒', nombre: 'Primera venta', descripcion: 'Registra tu primera venta de un producto',
-    cumple: (datos) => (datos.movInventario || []).some((m) => !m.deleted && m.tipo === 'venta'),
-  }],
   editar: {
     movInventario: (id) => abrirEditarMov(id),
     productos: async (id) => ir('producto', { id }),

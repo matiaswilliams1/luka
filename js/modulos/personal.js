@@ -4,19 +4,13 @@ import * as store from '../data/store.js';
 import { toast, abrirHoja, html, boton, $ } from '../ui/ui.js';
 import { hoy } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
-import { fechasRecurrentes, marcarHecho, omitir, fechaAlBorrarPago, pedirAdelanto, deshacerSalto, textoAdelantado } from '../core/recurrentes.js';
+import { fechasRecurrentes, marcarHecho, omitir, fechaAlBorrarPago, pedirAdelanto, deshacerSalto, textoAdelantado, cuentaDelFijo } from '../core/recurrentes.js';
 import { transaccionesMovimientos } from '../core/capital.js';
 import { abrirMovimiento } from '../screens/registrar.js';
 import { abrirFormRecurrente } from '../screens/recurrentes.js';
 import { elegirCuenta } from '../ui/saldo.js';
+import { ofrecerRepartir } from '../screens/repartir.js';
 import { formatoCorto } from '../core/fechas.js';
-
-// La cuenta del recurrente si aún existe; si no, efectivo o la primera cuenta activa.
-function cuentaPara(rec) {
-  const d = store.datos();
-  if (rec.cuentaId && d.cuentas.some((c) => c.id === rec.cuentaId && !c.archivada)) return rec.cuentaId;
-  return (d.cuentas.find((c) => !c.archivada && c.tipo === 'efectivo') || d.cuentas.find((c) => !c.archivada))?.id || null;
-}
 
 // C10: fecha futura → confirma el pago por adelantado y deja escoger la cuenta. Devuelve el id de cuenta o null.
 function confirmarAdelantado(rec, fecha, cuentaRec) {
@@ -42,7 +36,7 @@ function confirmarAdelantado(rec, fecha, cuentaRec) {
 }
 
 async function marcar(rec, fecha) {
-  const cuentaRec = cuentaPara(rec);
+  const cuentaRec = cuentaDelFijo(store.datos(), rec);
   if (!cuentaRec) { toast('Primero crea una cuenta para registrarlo', { tipo: 'error' }); return; }
   const gasto = rec.tipo === 'gasto';
   let cuentaSel = cuentaRec;
@@ -68,6 +62,7 @@ async function marcar(rec, fecha) {
       } catch (e) { console.error('Deshacer recurrente:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
     } },
   });
+  if (!gasto) ofrecerRepartir({ col: 'movimientos', id: m.id });
 }
 
 // C19: salta este mes y deja una marca con Deshacer.

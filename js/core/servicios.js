@@ -3,6 +3,7 @@ import { esFechaValida } from './fechas.js';
 import { siguienteFecha } from './recurrentes.js';
 import { formatoPesos } from './dinero.js';
 import { contactoCobro, textoCobroServicio, lineaAlDia } from './clientes.js';
+import { cuentasDeDiario } from './anotar.js';
 
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
 const esEntero = (n) => Number.isInteger(n);
@@ -33,7 +34,7 @@ export function abonarServicio(s, { valor, cuentaId, fecha }) {
   const abono = {
     servicioId: s.servicioId || null, descripcion: s.descripcion, clienteId: s.clienteId || null,
     negocioId: s.negocioId, categoriaId: s.categoriaId, fecha: s.fecha, valor, estado: 'cobrado',
-    cuentaId, fechaCobro: fecha, fechaVence: null, recurrenteId: null, nota: '', abonoDe: s.id,
+    cuentaId, fechaCobro: fecha, fechaVence: null, recurrenteId: null, nota: '', abonoDe: s.id, ...(s.partes?.length ? { partes: s.partes } : {}),
   };
   return { abono, cambios: { valor: s.valor - valor, valorOriginal: s.valorOriginal ?? s.valor } };
 }
@@ -50,6 +51,17 @@ export function porCobrar(datos, hoy) {
 }
 
 const nombreCliente = (datos, id) => vivos(datos.clientes).find((c) => c.id === id)?.nombre || '';
+
+/** A qué cuenta entra una iguala: la de la última vez de ese cliente; si no hay, la única de diario. null = preguntar. */
+export function cuentaIguala(datos, rec) {
+  const cuentas = vivos(datos.cuentas).filter((c) => !c.archivada);
+  const ultima = vivos(datos.serviciosPrestados)
+    .filter((s) => s.estado === 'cobrado' && (rec.clienteId ? s.clienteId === rec.clienteId : s.recurrenteId === rec.id) && cuentas.some((c) => c.id === s.cuentaId))
+    .sort((a, b) => String(b.fechaCobro).localeCompare(String(a.fechaCobro)) || String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+  if (ultima) return ultima.cuentaId;
+  const diario = cuentasDeDiario(cuentas);
+  return diario.length === 1 ? diario[0].id : null;
+}
 
 export function fechasServicios(datos, { desde, hasta, hoy, cuentaId = null }) {
   const out = [];
@@ -75,6 +87,7 @@ export function fechasServicios(datos, { desde, hasta, hoy, cuentaId = null }) {
   for (const r of vivos(datos.recurrentes)) {
     if (r.tipo !== 'servicio' || !r.activo || !r.proximaFecha) continue;
     const quien = nombreCliente(datos, r.clienteId) || r.nombre;
+    const nom = vivos(datos.cuentas).find((c) => c.id === cuentaIguala(datos, r))?.nombre;
     let f = r.proximaFecha;
     for (let k = 0; k < 400 && f <= hasta; k++) {
       if (enRango(f, desde, hasta)) {
@@ -87,7 +100,7 @@ export function fechasServicios(datos, { desde, hasta, hoy, cuentaId = null }) {
             { clave: 'por-cobrar', texto: 'Queda por cobrar', variante: 'secundario' },
             { clave: 'omitir', texto: 'No aplica este mes', variante: 'secundario' },
           ],
-          marca: null, extra: { recurrenteId: r.id }, cuentaTexto,
+          marca: null, extra: { recurrenteId: r.id }, cuentaTexto: nom ? `a ${nom}` : '',
         });
       }
       if (desde === null || desde === undefined) break;

@@ -3,6 +3,7 @@ import { estadoPrestamo, pagoSugerido } from './prestamos.js';
 import { formatoPesos } from './dinero.js';
 import { formatoCorto, diasEntre } from './fechas.js';
 import { normalizarNombre } from './nota.js';
+import { promesaVigente } from './promesa.js';
 
 const TITULOS = ['don', 'doña', 'dona', 'dr', 'dra', 'sr', 'sra', 'señor', 'señora', 'senor', 'senora'];
 /** Palabra para saludar: «Doña Rosa» si empieza por un tratamiento, si no la primera palabra. */
@@ -96,7 +97,7 @@ export function contactoCobro(telefono, texto, clienteId = null) {
 }
 
 /** Inicio muestra el botón «Vender» solo a quien vende productos (módulo compraventa activo). */
-export const mostrarVender = (modulos) => !!modulos?.has?.('compraventa');
+export const mostrarVender = (modulos, productos) => !!modulos?.has?.('compraventa') && (productos || []).some((p) => p && !p.deleted && !p.archivado);
 
 // Con trato (Don/Doña) se habla de usted; sin trato, de tú.
 export function textoRecordatorio({ nombre, trato = '', cuota, saldo, fecha, hoy: hoyF }) {
@@ -115,6 +116,42 @@ export function fechaDeCobro(est, hoyF) {
 export function fotosHuerfanas(datos, esperando = []) {
   const vivos = new Set((datos.clientes || []).map((c) => c.id));
   return (datos.fotos || []).filter((f) => f.clienteId && !vivos.has(f.clienteId) && !esperando.includes(f.clienteId)).map((f) => f.id);
+}
+
+// ---------- Mi ruta: orden propio de los clientes (ajustes.rutaOrden) ----------
+
+/** Ordena por la ruta; quien no está en ella queda al final, por nombre. */
+export function ordenarPorRuta(lista, rutaOrden, idDe = (x) => x.id, nombreDe = (x) => x.nombre) {
+  const pos = new Map((rutaOrden || []).map((id, i) => [id, i]));
+  const de = (x) => pos.get(idDe(x)) ?? Infinity;
+  return [...lista].sort((a, b) => (de(a) === de(b) ? String(nombreDe(a) || '').localeCompare(String(nombreDe(b) || ''), 'es') : de(a) - de(b)));
+}
+
+/** Clientes que hoy deben algún préstamo o venta, en el orden de la ruta. */
+export function clientesEnRuta(datos, hoy) {
+  const deben = new Set(vivos(datos.prestamos).filter((p) => (p.estado || 'activo') === 'activo' && estadoPrestamo(p, datos.pagos || [], hoy).saldo > 0).map((p) => p.clienteId));
+  return ordenarPorRuta(vivos(datos.clientes).filter((c) => deben.has(c.id)).map((c) => ({ id: c.id, nombre: c.nombre, barrio: String(c.direccion || '').trim() })), datos.ajustes?.rutaOrden);
+}
+
+export function moverEnRuta(lista, desde, hasta) {
+  const out = [...lista];
+  const [x] = out.splice(desde, 1);
+  out.splice(Math.max(0, Math.min(out.length, hasta)), 0, x);
+  return out;
+}
+
+/** Junta los del mismo barrio sin cambiar el orden entre ellos; los sin barrio van al final. */
+export function agruparPorBarrio(lista) {
+  const k = (x) => normalizarNombre(x.barrio || '');
+  return [...lista].sort((a, b) => !k(a) - !k(b) || k(a).localeCompare(k(b), 'es'));
+}
+
+/** Guarda el orden nuevo sin perder el puesto de quien hoy no debe (puede volver a deber). */
+export function unirRuta(anterior, visibles) {
+  const nuevos = new Set(visibles);
+  const cola = [...visibles];
+  const out = (anterior || []).map((id) => (nuevos.has(id) ? cola.shift() : id));
+  return [...new Set([...out, ...cola].filter(Boolean))];
 }
 
 /** Cobros pendientes de un cliente que no son préstamos: servicios por cobrar y servicios mensuales. */
@@ -160,6 +197,7 @@ export function quienMeDebe(datos, hoy) {
       fecha: abierto ? fcobro : fechaDeCobro(est, hoy), diasAtraso: abierto ? atrasoAbierto : est.diasAtraso || 0,
       vencido: abierto ? (atrasoAbierto > 0 ? est.saldo : 0) : est.vencido || 0, cuota, ruta: `prestamo?id=${p.id}`,
       noPagoHoy: !abierto && est.marcaHoy?.tipo === 'nopago' && est.vencido > 0,
+      promesa: promesaVigente(p, datos.pagos, hoy),
     });
   }
   // Cobros fijos de ingreso (honorarios, arriendos) que ya tocaba recibir y no se han marcado.

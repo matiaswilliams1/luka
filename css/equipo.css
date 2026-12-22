@@ -1,0 +1,19 @@
+/* Equipo, socios y repartir. */
+.eq-cabeza, .rp-fila { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); }
+.eq-linea { display: flex; justify-content: space-between; gap: var(--e-3); width: 100%; padding: var(--e-2) 0; font-size: var(--t-s); text-align: left; overflow-wrap: anywhere; }
+.eq-linea > :last-child { white-space: nowrap; }
+.eq-linea--boton { min-height: 44px; align-items: center; background: none; border: 0; color: inherit; font-family: inherit; cursor: pointer; text-decoration: underline; }
+.eq-parte { display: flex; flex-direction: column; gap: var(--e-2); }
+.eq-parte__cifras { display: flex; align-items: center; gap: var(--e-2); }
+.eq-parte__cifras label { display: flex; align-items: center; gap: var(--e-1); min-width: 0; flex: 1; }
+.eq-parte__cifras label:last-of-type { flex: 2; }
+.eq-parte__cifras input { min-width: 0; width: 100%; }
+.eq-parte__quitar { min-width: 44px; min-height: 44px; padding: 0; }
+.eq-ya, .rp-marca { display: flex; align-items: center; gap: var(--e-3); min-height: 44px; cursor: pointer; }
+.eq-ya input, .rp-marca input { width: 22px; height: 22px; flex: none; }
+.rp-marca { flex: 1; min-width: 0; }
+.rp-marca span { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.rp-total { font-size: var(--t-l); font-weight: 700; }
+.rp-pie { position: sticky; bottom: calc(-1 * var(--e-5)); padding: var(--e-3) 0; background: var(--superficie); border-top: 1px solid var(--luka-100); display: flex; flex-direction: column; gap: var(--e-2); }
+.rp-queda { font-weight: 700; font-size: var(--t-l); text-align: center; }
+.rp-queda--falta { color: var(--peligro); }

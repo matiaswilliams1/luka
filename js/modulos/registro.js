@@ -1,5 +1,5 @@
 // Registro de módulos (puro: no importa store ni ui). Inicio, navegación, «+ Registrar», agenda, patrimonio,
-// reportes, consejos y logros solo leen este registro; cada módulo se declara en js/modulos/<id>.js.
+// reportes y consejos solo leen este registro; cada módulo se declara en js/modulos/<id>.js.
 import { modulosEfectivos } from '../data/esquema.js';
 import { palabraClientes } from '../core/perfil.js';
 
@@ -43,16 +43,38 @@ export function pestanas(datos) {
   return out.sort((a, b) => a.orden - b.orden);
 }
 
+// Los botones fijos de abajo (Anotar va aparte, al centro). Cada uno reúne pantallas que se cambian con pestañas.
+export function secciones(datos) {
+  const p = pestanas(datos);
+  // Clientes va de última: el negocio abre en lo suyo.
+  const negocio = p.filter((x) => x.id !== 'deudas' && x.id !== 'metas').sort((a, b) => (a.id === 'clientes') - (b.id === 'clientes'));
+  // Quien presta servicios y no tiene productos no abre en un inventario vacío.
+  if (!(datos.productos || []).some((x) => !x.deleted)) negocio.sort((a, b) => (b.id === 'servicios') - (a.id === 'servicios'));
+  const soloPresta = negocio[0]?.id === 'prestamos' && negocio.every((x) => x.id === 'prestamos' || x.id === 'clientes');
+  // A quien solo lleva lo personal nadie le debe: «Me deben» aparece cuando hay negocio, préstamos o servicios.
+  const leDeben = negocio.length > 0 || ['prestamos', 'serviciosPrestados', 'comisiones'].some((c) => (datos[c] || []).some((x) => !x.deleted));
+  return [
+    { id: 'inicio', texto: 'Inicio', icono: 'inicio', ruta: 'inicio', tabs: [] },
+    { id: 'pendientes', texto: 'Pendientes', icono: 'calendario', ruta: 'agenda', tabs: [{ id: 'agenda', texto: 'Por pagar', ruta: 'agenda' }, ...(leDeben ? [{ id: 'quien-debe', texto: 'Me deben', ruta: 'quien-debe' }] : [])] },
+    { id: 'plata', texto: 'Mi plata', icono: 'cuentas', ruta: 'cuentas', tabs: [
+      { id: 'cuentas', texto: 'Cuentas', ruta: 'cuentas' }, { id: 'movimientos', texto: 'Movimientos', ruta: 'movimientos' },
+      ...p.filter((x) => x.id === 'deudas'), { id: 'reportes', texto: 'Reportes', ruta: 'reportes' }] },
+    negocio.length
+      ? { id: 'negocio', texto: soloPresta ? 'Préstamos' : 'Mi negocio', icono: soloPresta ? 'prestamos' : 'negocio', ruta: negocio[0].ruta, tabs: negocio }
+      : { id: 'metas', texto: 'Metas', icono: 'metas', ruta: 'metas', tabs: [{ id: 'metas', texto: 'Metas', ruta: 'metas' }] },
+  ];
+}
+
 export function enlaces(datos) {
-  return elegidos(datos).flatMap((m) => (m.enlaces || []).map((e) => ({ ...e, modulo: m.id })));
+  return elegidos(datos).flatMap((m) => (m.enlaces || []).filter((e) => !e.si || e.si(datos)).map((e) => ({ ...e, modulo: m.id })));
 }
 
 export function entradasRegistrar(datos) {
   const e = new Set(elegidos(datos).map((m) => m.id));
   return deActivos(datos)
     .map((m) => (e.has(m.id)
-      ? { modulo: m, entradas: m.registrar || [] }
-      : { modulo: { ...m, nombre: m.nombreArrastre || m.nombre }, entradas: (m.registrar || []).filter((x) => x.conArrastre) }))
+      ? { modulo: m, entradas: (m.registrar || []).filter((x) => !x.si || x.si(datos)) }
+      : { modulo: { ...m, nombre: m.nombreArrastre || m.nombre }, entradas: (m.registrar || []).filter((x) => x.conArrastre && (!x.si || x.si(datos))) }))
     .filter((g) => g.entradas.length);
 }
 
@@ -73,7 +95,7 @@ export function itemsFecha(datos, { desde, hasta, hoy }) {
   return out.sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : String(a.titulo).localeCompare(String(b.titulo), 'es')));
 }
 
-// Patrimonio, transacciones y logros miran TODOS los módulos: apagar uno solo lo oculta, no cambia lo que tienes o debes.
+// Patrimonio y transacciones miran TODOS los módulos: apagar uno solo lo oculta, no cambia lo que tienes o debes.
 export function aportesPatrimonio(datos, hoy) {
   const tienes = [], debes = [];
   for (const m of modulos()) {
@@ -92,7 +114,6 @@ export function consejosModulos(datos, hoy) {
   return deActivos(datos).flatMap((m) => (m.consejos ? seguro(m.id, () => m.consejos(datos, hoy) || [], []) : []));
 }
 
-export const definicionesLogros = () => modulos().flatMap((m) => m.logros || []);
 
 export async function ejecutar(item, clave) {
   const m = modulo(item.modulo);

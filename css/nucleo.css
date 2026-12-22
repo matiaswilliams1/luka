@@ -1,26 +1,19 @@
 /* Luka$ v2 — estilos del núcleo (prefijo n-). Usan las variables de luka.css. */
 
-/* ---------- Navegación dinámica ---------- */
-.n-solo-riel { display: none; }
-/* T21: nunca dos ítems resaltados. «movil» = la pestaña solo existe en el riel; «1» = la pantalla no tiene pestaña visible. */
-.nav__item[data-resalta="1"] { color: var(--luka); }
-.nav__item[data-resalta="1"] svg { transform: translateY(-1px) scale(1.08); }
-.nav__item[data-resalta="1"]::before { content: ""; position: absolute; top: 0; width: 28px; height: 3px; border-radius: 0 0 4px 4px; background: var(--luka); }
-@media (max-width: 899px) {
-  .nav__item[data-resalta="movil"] { color: var(--luka); }
-  .nav__item[data-resalta="movil"] svg { transform: translateY(-1px) scale(1.08); }
-  .nav__item[data-resalta="movil"]::before { content: ""; position: absolute; top: 0; width: 28px; height: 3px; border-radius: 0 0 4px 4px; background: var(--luka); }
-}
-/* Botón central «+ Anotar» (celular). */
+/* ---------- Navegación: cinco botones fijos, pestañas y «Más» ---------- */
 .nav__anotar { border: 0; background: none; font: inherit; font-size: var(--t-xs); font-weight: 700; color: var(--luka-700); min-width: 44px; min-height: 44px; }
 .nav__anotar svg { width: 36px; height: 36px; padding: 6px; border-radius: 50%; background: var(--luka); color: #fff; box-shadow: 0 3px 10px rgba(0,135,95,.35); }
+.n-boton-mas { min-height: 44px; padding-inline: var(--e-2); text-decoration: none; }
+.n-boton-mas[aria-current="page"] { background: var(--luka-50); }
+.n-pestanas { display: flex; gap: var(--e-1); max-width: 720px; margin: 0 auto; padding: var(--e-2) var(--e-4) 0; overflow-x: auto; scrollbar-width: none; position: relative; }
+.n-pestanas::-webkit-scrollbar { display: none; }
+.n-pestana { flex: 1 0 auto; min-height: 44px; padding: 0 var(--e-3); display: inline-flex; align-items: center; justify-content: center; border-bottom: 3px solid var(--borde); color: var(--texto-2); font-weight: 600; font-size: var(--t-s); text-decoration: none; white-space: nowrap; }
+.n-pestana[aria-current="page"] { border-bottom-color: var(--luka); color: var(--luka-700); font-weight: 700; }
+.sin-shell .n-pestanas { display: none; }
 #btn-anotar { display: none; }
 @media (min-width: 900px) {
-  .n-solo-riel { display: flex; }
   .nav { overflow-y: auto; scrollbar-width: none; }
   .nav::-webkit-scrollbar { display: none; }
-  .nav__item[data-resalta="1"] { background: var(--luka-50); color: var(--luka); }
-  .nav__item[data-resalta="1"]::before { display: none; }
   .nav__anotar { display: none; }
   #btn-anotar { display: inline-flex; }
 }
@@ -43,6 +36,7 @@
 .n-item .cobro__acciones { flex-wrap: wrap; }
 .n-item .cobro__acciones .btn { min-width: 120px; white-space: normal; text-align: center; line-height: 1.15; padding-top: 6px; padding-bottom: 6px; }
 .n-banner-guia { flex-wrap: wrap; }
+.n-banner-guia .banner__texto { flex-basis: 220px; }
 
 /* ---------- Mis módulos ---------- */
 .n-modulo { display: flex; align-items: center; gap: var(--e-3); padding: var(--e-3) var(--e-4); min-height: 72px; }

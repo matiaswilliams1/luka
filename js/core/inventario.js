@@ -32,9 +32,12 @@ export function estadoProducto(producto, movs) {
       if (habia) { v += m.valor; cp = v / u; } else { cp = m.valor / m.unidades; v = Math.round(u * cp); }
     } else if (m.tipo === 'venta') {
       // X56: el costo sale del historial en orden; el guardado en la venta es solo respaldo.
-      const costo = sacar(m.unidades, m.costo);
+      // Lo que la persona produce (propio) puede venderse sin existencias: solo cuesta lo que sí estaba anotado.
+      // m.propio: se vendió así y luego la persona quitó «lo hago yo»; la venta sigue valiendo.
+      const sinHaber = (producto.propio || m.propio) && m.unidades > u;
+      const costo = sinHaber ? (u > 0 ? sacar(u) : 0) : sacar(m.unidades, m.costo);
       const ganancia = m.valor - costo;
-      ventas.push({ movId: m.id, fecha: m.fecha, unidades: m.unidades, valor: m.valor, costo, ganancia });
+      ventas.push({ movId: m.id, fecha: m.fecha, unidades: m.unidades, valor: m.valor, costo, ganancia, ...(sinHaber ? { sinHaber } : {}) });
       vendidas += m.unidades; gananciaTotal += ganancia;
     } else if (m.tipo === 'ajuste') {
       if (m.unidades < 0) perdidas.push({ movId: m.id, fecha: m.fecha, unidades: -m.unidades, costo: sacar(-m.unidades) });
@@ -55,11 +58,55 @@ export function estadoProducto(producto, movs) {
     sobrantes,
     vendidas,
     gananciaTotal,
-    bajo: minimo > 0 && u <= minimo,
+    bajo: !producto.propio && minimo > 0 && u <= minimo,
     ventas,
     perdidas,
     minUnidades, // el punto más bajo de unidades en toda la historia: negativo = una venta quedó sin stock en su fecha
   };
+}
+
+/** Lo que le cuesta vender `unidades` en esa fecha, según el historial. */
+export function costoVenta(producto, movs, unidades, fecha) {
+  const e = estadoProducto(producto, [...(movs || []), { id: '__h', productoId: producto.id, tipo: 'venta', unidades, valor: 0, fecha, createdAt: '9' }]);
+  return e.ventas.find((x) => x.movId === '__h')?.costo ?? 0;
+}
+
+/** Para la venta rápida: lo que más se vende en 60 días (y si no, lo que más hay). `unidades` = vendidas en ese tiempo. */
+export function masVendidos(datos, hoy, max = 6) {
+  const movs = datos.movInventario || [];
+  const desde = sumarDias(hoy, -59);
+  const vendidas = new Map();
+  for (const m of vivos(movs)) if (m.tipo === 'venta' && m.fecha >= desde && m.fecha <= hoy) vendidas.set(m.productoId, (vendidas.get(m.productoId) || 0) + m.unidades);
+  return vivos(datos.productos)
+    .filter((p) => !p.archivado && p.precio > 0)
+    .map((p) => ({ producto: p, unidades: vendidas.get(p.id) || 0, hay: estadoProducto(p, movs).unidades }))
+    .filter((x) => x.producto.propio || x.hay > 0)
+    .sort((a, b) => b.unidades - a.unidades || b.hay - a.hay || a.producto.nombre.localeCompare(b.producto.nombre, 'es'))
+    .slice(0, max)
+    .map(({ producto, unidades }) => ({ producto, unidades }));
+}
+
+const llaveNombre = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** Factura de surtido: líneas escritas { nombre, unidades, valor, precio } → una por producto (el existente o uno nuevo).
+ * errores = { 'nombre-0': texto, 'uni-0': …, 'val-0': … } por línea escrita. */
+export function armarFactura(lineas, productos) {
+  const errores = {};
+  const porNombre = new Map(vivos(productos).filter((p) => !p.archivado).map((p) => [llaveNombre(p.nombre), p]));
+  const juntas = new Map();
+  (lineas || []).forEach((l, i) => {
+    const nombre = String(l.nombre || '').trim();
+    if (!nombre) errores[`nombre-${i}`] = 'Escribe qué llegó';
+    if (!esEntero(l.unidades) || l.unidades < 1) errores[`uni-${i}`] = 'Mínimo 1';
+    if (!esEntero(l.valor) || l.valor < 1) errores[`val-${i}`] = 'Escribe cuánto costó';
+    const k = llaveNombre(nombre);
+    const x = juntas.get(k) || { producto: porNombre.get(k) || null, nombre: porNombre.get(k)?.nombre || nombre, unidades: 0, valor: 0, precio: 0 };
+    x.unidades += l.unidades || 0; x.valor += l.valor || 0;
+    if (l.precio > 0) x.precio = l.precio;
+    juntas.set(k, x);
+  });
+  const salida = [...juntas.values()];
+  return { ok: !!salida.length && !Object.keys(errores).length, errores, lineas: salida, total: salida.reduce((s, l) => s + l.valor, 0) };
 }
 
 const textoUnidades = (n) => `${n} unidad${n === 1 ? '' : 'es'}`;
@@ -79,7 +126,7 @@ export function validarVenta({ producto, movs, unidades, valor, cuentaId, credit
   const e = {};
   if (!producto) e.productoId = 'Elige un producto';
   if (!esEntero(unidades) || unidades < 1) e.unidades = 'Escribe cuántas unidades vendiste (mínimo 1)';
-  else if (producto) {
+  else if (producto && !producto.propio) {
     const sinEsta = (movs || []).filter((m) => m.id !== editandoId);
     const disp = estadoProducto(producto, sinEsta).unidades;
     if (unidades > disp) e.unidades = disp <= 0 ? 'No tienes unidades de este producto' : `Solo tienes ${textoUnidades(disp)}`;
@@ -132,6 +179,27 @@ export function deudaProveedor({ id, compraId, proveedor, valor, fecha, fechaPag
       notas: nombre ? `Mercancía: ${nombre}${unidades ? ` (${unidades} u.)` : ''}` : '',
     }),
   };
+}
+
+/** Una factura fiada de varios productos es UNA deuda; sus compras comparten el deudaId. */
+export function deudaFactura({ id, proveedor, valor, productos, fecha, fechaPago, negocioId }) {
+  return { ...deudaProveedor({ id, compraId: null, proveedor, valor, fecha, fechaPago, negocioId }), factura: true, notas: textoSurtido(productos) };
+}
+const textoSurtido = (n) => `Surtido · ${n} producto${n === 1 ? '' : 's'}`;
+export const lineasFactura = (movs, deudaId) => vivos(movs).filter((m) => m.deudaId === deudaId);
+export const valorFactura = (movs, deudaId) => lineasFactura(movs, deudaId).reduce((s, m) => s + m.valor, 0);
+
+/** Qué le pasa a la deuda de una factura al corregir una línea (`nuevo` = { valor, proveedor, fechaPago }) o borrarla (null).
+ * Devuelve { borrar: true } si era la última, o { borrar: false, cambios }. */
+export function cambiosDeudaFactura(deuda, movs, movId, nuevo) {
+  const lineas = lineasFactura(movs, deuda.id);
+  if (!nuevo && lineas.every((m) => m.id === movId)) return { borrar: true };
+  const suma = lineas.reduce((s, m) => s + m.valor, 0);
+  const antes = { proveedor: deuda.acreedor, valor: suma, fecha: deuda.fechaInicio, fechaPago: deuda.fechaPrimeraCuota, negocioId: deuda.negocioId };
+  const vieja = lineas.find((m) => m.id === movId)?.valor || 0;
+  const cambios = cambiosDeudaCompra(deuda, antes, { ...antes, valor: suma - vieja + (nuevo?.valor || 0), proveedor: nuevo?.proveedor || antes.proveedor, fechaPago: nuevo?.fechaPago || antes.fechaPago });
+  if (!nuevo && /^Surtido · \d+ productos?$/.test(deuda.notas || '')) cambios.notas = textoSurtido(lineas.length - 1);
+  return { borrar: false, cambios };
 }
 
 /** Editar la compra solo lleva a su deuda lo que cambió en la compra: las cuotas, la tasa, las notas y el estado puestos en Deudas se quedan.

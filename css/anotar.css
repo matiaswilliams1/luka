@@ -1,7 +1,10 @@
 /* Hoja «Anotar»: atajos de un toque, línea de categoría y cuenta, Guardar fijo abajo. */
 .p-anotar-atajos { display: flex; gap: var(--e-2); overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .p-anotar-atajos::-webkit-scrollbar { display: none; }
-.p-anotar-atajo { flex: none; min-height: 44px; white-space: nowrap; }
+.p-anotar-atajo { flex: none; max-width: 100%; min-height: 44px; white-space: nowrap; }
+/* Nombre largo: se recorta con «…»; el valor siempre completo. */
+.p-anotar-atajo__nombre { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.p-anotar-atajo__valor { flex: none; }
 .p-anotar-form .chips { gap: var(--e-2); }
 .p-anotar-eco { margin: calc(-1 * var(--e-2)) 0 0; min-height: 1.4em; font-weight: 600; color: var(--luka-700); }
 .p-anotar-linea { min-height: 44px; text-align: left; padding: var(--e-2) var(--e-3); border: 1px solid var(--borde); border-radius: 12px; background: var(--superficie); color: var(--texto); font: inherit; font-weight: 600; cursor: pointer; }
@@ -13,3 +16,23 @@
 .p-nueva-cat__fila { display: flex; gap: var(--e-2); align-items: center; }
 .p-nueva-cat__fila input { flex: 1; min-width: 0; min-height: 44px; }
 .p-nueva-cat__fila .btn, .p-nueva-cat > .btn { min-height: 44px; }
+/* Casa o negocio y con qué pagas: botones a la vista. */
+.p-anotar-fila { display: flex; flex-direction: column; gap: var(--e-2); }
+.p-anotar-form .chip { min-height: 44px; }
+.p-anotar-casa { align-self: flex-start; min-height: 44px; }
+.p-anotar-casa[hidden], .p-anotar-nobaja[hidden], .p-anotar-atajo[hidden] { display: none; }
+/* Venta y servicio rápidos. */
+.p-rapido [name="valor"] { font-size: var(--t-xl, 1.8rem); min-height: 56px; }
+.p-rapido-van:empty { display: none; }
+.p-rapido-van { display: flex; align-items: center; justify-content: space-between; gap: var(--e-2); }
+.p-rapido-van .btn, .p-rapido .chip { min-height: 44px; }
+.p-rapido-botones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--e-2); }
+.p-rapido-botones .btn { min-height: 48px; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
+.p-rapido-lista { display: flex; flex-direction: column; gap: var(--e-2); }
+.p-rapido-linea { display: grid; grid-template-columns: minmax(0, 1fr) 44px 48px; align-items: center; gap: var(--e-2); }
+.p-rapido-linea strong { text-align: center; }
+.p-rapido-linea .btn { min-height: 48px; padding: 0 var(--e-3); }
+.p-rapido-linea [data-mas] { justify-content: space-between; text-align: left; white-space: normal; }
+/* El «−» siempre ocupa su sitio: así nada se corre al sumar. */
+.p-rapido-linea:not(.p-rapido-linea--on) [data-menos] { visibility: hidden; }
+.p-rapido-pie { position: sticky; bottom: calc(-1 * var(--e-5)); z-index: 2; display: flex; flex-direction: column; gap: var(--e-2); padding: var(--e-3) 0 var(--e-3); background: linear-gradient(to top, var(--superficie) 88%, transparent); }

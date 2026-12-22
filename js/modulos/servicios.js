@@ -26,9 +26,5 @@ registrarModulo({
     if (!(pc.vencido > 0)) return [];
     return [{ id: 'servicios-vencidos', tono: 'alerta', emoji: '💼', texto: `Tienes ${formatoPesos(pc.vencido)} en servicios por cobrar que ya vencieron`, ruta: 'servicios', prioridad: 2 }];
   },
-  logros: [{
-    id: 'primer-servicio', emoji: '💼', nombre: 'Primer servicio', descripcion: 'Registra tu primer servicio prestado',
-    cumple: (datos) => (datos.serviciosPrestados || []).some((s) => !s.deleted),
-  }],
   editar: { serviciosPrestados: (id) => abrirServicioPrestado({ id }) },
 });

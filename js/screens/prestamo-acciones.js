@@ -5,11 +5,12 @@ import {
 } from '../ui/ui.js';
 import { formatoPesos, formatoMiles, leerPesos, revisarPesos } from '../core/dinero.js';
 import { enlaceWhatsApp, textoRecordatorio, fechaDeCobro } from '../core/clientes.js';
-import { esFechaValida, formatoCorto, hoy } from '../core/fechas.js';
+import { esFechaValida, formatoCorto, hoy, sumarDias } from '../core/fechas.js';
 import {
   estadoPrestamo, pagoSugerido, cuotasQueDebe, validarPago, vistaPreviaPago, textoVistaPago, marcarPerdida, cuentaParaCobro as cuentaCobroDe,
   crearPago, crearNoPago, crearDescuento, chipsPago, puedeMarcarNoPago,
 } from '../core/prestamos.js';
+import { promesaVigente, textoPromesa, cuandoPromesa, opcionesPromesa } from '../core/promesa.js';
 import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 
 /** Si ese día el préstamo dice «No pagó», pregunta si se cambia por el pago. Devuelve la marca a borrar, null si no hay, o false si cancelan. */
@@ -60,9 +61,8 @@ export async function pagoRapido(prestamoId) {
   try {
     const r = await pagarSugerido(prestamoId, { preguntar: true });
     if (!r.pago) { if (!r.silencio) toast(r.motivo, { tipo: r.motivo.startsWith('Este préstamo') ? 'info' : 'error' }); return null; }
-    celebrar('¡Pago registrado!');
     const nomCta = store.datos().cuentas.find((c) => c.id === r.cuentaId)?.nombre;
-    toast(`Cobrado ${formatoPesos(r.valor)}${nomCta ? ` · a ${nomCta}` : ''}`, { tipo: 'ok', duracion: 5000, accion: { texto: 'Editar', alTocar: () => abrirPagar(prestamoId, { pagoId: r.pago.id }) } });
+    toast(`Cobrado ${formatoPesos(r.valor)}${nomCta ? ` · a ${nomCta}` : ''}`, { tipo: 'ok', duracion: 5000, accion: { texto: 'Deshacer', alTocar: async () => { await store.borrar('pagos', r.pago.id); toast('Listo, se deshizo'); } } });
     return r.pago;
   } catch (e) {
     toast('No se pudo registrar el pago', { tipo: 'error' });
@@ -103,15 +103,87 @@ export async function noPago(prestamoId) {
   }
   const marca = estadoPrestamo(p, pagos, hoyF).marcaHoy;
   try {
+    if (marca?.tipo === 'nopago') { toast('Ya está anotado: hoy no pagó', { tipo: 'info' }); return; }
     if (marca) {
       if (marca.tipo === 'pago' && !(await confirmar({ titulo: 'Ya hay un pago hoy', mensaje: '¿Reemplazar el pago de hoy por «No pagó»?', aceptar: 'Reemplazar', peligro: true }))) return;
       await store.borrar('pagos', marca.pagoId);
     }
-    await store.crear('pagos', crearNoPago({ prestamoId, fecha: hoyF }));
-    toast('Anotado: hoy no pagó', { tipo: 'info' });
+    const nueva = await store.crear('pagos', crearNoPago({ prestamoId, fecha: hoyF }));
+    toast('Anotado: hoy no pagó', { tipo: 'info', accion: { texto: 'Deshacer', alTocar: async () => {
+      await store.borrar('pagos', nueva.id);
+      if (marca) await store.actualizar('pagos', marca.pagoId, { deleted: false });
+      toast('Listo, se deshizo');
+    } } });
   } catch (e) {
     toast('No se pudo anotar', { tipo: 'error' });
   }
+}
+
+// ---------- Quedó de pagar ----------
+
+/** Anota la promesa (o la quita con fecha null) en esos préstamos. Es solo una nota: no toca cuotas, saldo ni recargo. */
+async function guardarPromesa(prestamoIds, fecha) {
+  const antes = prestamoIds.map((id) => [id, store.obtener('prestamos', id)?.promesa || null]);
+  const promesa = fecha ? { fecha, en: new Date().toISOString() } : null;
+  for (const id of prestamoIds) await store.actualizar('prestamos', id, { promesa });
+  toast(fecha ? `Anotado: quedó de pagar ${cuandoPromesa(fecha, hoy())}` : 'Promesa quitada', { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
+    for (const [id, p] of antes) await store.actualizar('prestamos', id, { promesa: p });
+    toast('Listo, se deshizo');
+  } } });
+}
+
+const bloquePromesa = (hoyF) => html`
+  <div class="pila pila--chica" data-promesa>
+    <div class="rc2-chips" role="group" aria-label="¿Cuándo quedó de pagar?">
+      ${opcionesPromesa(hoyF).map((o) => html`<button type="button" class="chip rc2-chip" data-fecha="${o.fecha}">${o.texto}</button>`)}
+      <button type="button" class="chip rc2-chip" data-otra>Otra fecha</button>
+    </div>
+    <div class="pila pila--chica" data-otra-caja hidden>
+      ${campoFecha({ nombre: 'fechaPromesa', etiqueta: '¿Qué día?', valor: '', min: sumarDias(hoyF, 1) })}
+      ${boton('Anotar fecha', { variante: 'secundario', attrs: { 'data-anotar': '1' } })}
+    </div>
+    <p class="texto-3">Es solo una nota: la cuota y el recargo no cambian.</p>
+  </div>`;
+
+function conectarPromesa(caja, prestamoIds, alTerminar) {
+  let guardando = false;
+  const anotar = async (fecha) => {
+    if (guardando) return;
+    guardando = true;
+    try { await guardarPromesa(prestamoIds, fecha); alTerminar(); }
+    catch (e) { guardando = false; toast('No se pudo anotar', { tipo: 'error' }); }
+  };
+  caja.querySelectorAll('[data-fecha]').forEach((b) => b.addEventListener('click', () => anotar(b.dataset.fecha)));
+  $('[data-otra]', caja).addEventListener('click', () => { $('[data-otra-caja]', caja).hidden = false; });
+  const campo = $('[name="fechaPromesa"]', caja);
+  const anotarOtra = () => {
+    if (!esFechaValida(campo.value) || campo.value <= hoy()) { errorCampo(campo, 'Escoge un día desde mañana'); return; }
+    anotar(campo.value);
+  };
+  $('[data-anotar]', caja).addEventListener('click', anotarOtra);
+  // En la hoja del cobro, Enter enviaría el formulario y anotaría un pago.
+  campo.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); anotarOtra(); } });
+}
+
+/** Hoja «Quedó de pagar» (ficha, «Me deben» y fiados). Sirve para varios préstamos o fiados de la misma persona. */
+export function abrirPromesa(prestamoIds) {
+  const d = store.datos();
+  const hoyF = hoy();
+  const ps = prestamoIds.map((id) => store.obtener('prestamos', id)).filter(Boolean);
+  if (!ps.length) return Promise.resolve(null);
+  const actual = ps.map((p) => promesaVigente(p, d.pagos, hoyF)).find(Boolean);
+  return hojaForm({
+    titulo: 'Quedó de pagar',
+    contenido: html`<form class="pila" novalidate>
+      <p class="texto-2">${store.obtener('clientes', ps[0].clienteId)?.nombre || 'Cliente'}${actual ? html` · ${textoPromesa(actual, hoyF)}` : ''}</p>
+      ${bloquePromesa(hoyF)}
+      ${actual ? boton('Quitar promesa', { variante: 'texto', attrs: { 'data-quitar': '1' } }) : ''}
+    </form>`,
+  }, (el, cerrar) => {
+    $('form', el).addEventListener('submit', (ev) => ev.preventDefault());
+    conectarPromesa($('[data-promesa]', el), ps.map((p) => p.id), () => cerrar(true));
+    $('[data-quitar]', el)?.addEventListener('click', async () => { await guardarPromesa(ps.map((p) => p.id), null); cerrar(true); });
+  });
 }
 
 // ---------- Pagar ----------
@@ -135,9 +207,13 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
   const verNoPago = ruta && !editado && sinMarcaHoy && puedeMarcarNoPago(p, hoyF);
 
   return hojaForm({
-    titulo: editado ? 'Editar pago' : ruta ? 'Pagó otra cantidad' : 'Registrar pago',
+    titulo: editado ? 'Editar pago' : ruta ? 'Cobro' : 'Registrar pago',
     contenido: html`
       <form class="pila" novalidate>
+        ${ruta && !editado ? html`<div class="rc2-contacto">
+          ${verNoPago ? boton('No pagó', { variante: 'secundario', attrs: { 'data-nopago': '1' } }) : ''}
+          ${boton('Quedó de pagar…', { variante: 'secundario', attrs: { 'data-quedo': '1', 'aria-expanded': 'false' } })}
+        </div><div data-quedo-caja hidden>${bloquePromesa(hoyF)}</div>` : ''}
         <p class="texto-2">${cliente?.nombre || 'Cliente'} · ${editado ? html`Saldo antes de este pago: ${formatoPesos(est.saldo)} · Hoy debe: ${formatoPesos(estadoPrestamo(p, store.datos().pagos.filter((x) => x.prestamoId === prestamoId), hoyF).saldo)}` : html`Saldo ${formatoPesos(est.saldo)}`}</p>
         ${est.cuotasVencidas > 0 ? (() => { const n = cuotasQueDebe(est); return html`<p class="hilera">${etiqueta(`Debe ${n} cuota${n === 1 ? '' : 's'}`, 'peligro')}<span class="texto-2">${est.diasAtraso > 0 ? `Atrasado ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}` : 'No pagó hoy'}</span></p>`; })() : ''}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor recibido', valor: valorIni || null, requerido: true })}
@@ -151,7 +227,6 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
         ${ruta && !editado ? html`<div class="rc2-contacto">
           ${tel ? html`<a class="btn btn--secundario rc2-btn" href="tel:${tel}">Llamar</a>` : ''}
           ${wa ? html`<a class="btn btn--secundario rc2-btn" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
-          ${verNoPago ? boton('No pagó', { variante: 'texto', attrs: { 'data-nopago': '1' } }) : ''}
           <a class="btn btn--texto rc2-btn" href="#/prestamo?id=${prestamoId}" data-ver>Ver el préstamo ▸</a>
         </div>` : ''}
       </form>`,
@@ -188,7 +263,13 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
       campo.value = formatoMiles(Number(b.dataset.chip));
       campo.dispatchEvent(new Event('input', { bubbles: true }));
     }));
-    $('[data-nopago]', form)?.addEventListener('click', async () => { await noPago(prestamoId); cerrar(null); });
+    $('[data-nopago]', form)?.addEventListener('click', async (ev) => { ev.currentTarget.disabled = true; await noPago(prestamoId); cerrar(null); });
+    $('[data-quedo]', form)?.addEventListener('click', (ev) => {
+      const caja = $('[data-quedo-caja]', form);
+      caja.hidden = !caja.hidden;
+      ev.currentTarget.setAttribute('aria-expanded', String(!caja.hidden));
+    });
+    if (ruta && !editado) conectarPromesa($('[data-promesa]', form), [prestamoId], () => cerrar(null));
     // X34: cerrar la hoja hace «atrás» y anulaba el enlace; cambiar la dirección ya la cierra.
     $('[data-ver]', form)?.addEventListener('click', (ev) => { ev.preventDefault(); location.replace(ev.currentTarget.getAttribute('href')); });
     form.addEventListener('input', pintarVista);
@@ -218,7 +299,14 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
         cerrar(pagoId);
       } else {
         const c = await store.crear('pagos', crearPago({ prestamoId, valor: v.valor, fecha: v.fecha, cuentaId: v.cuentaId, nota: v.nota }));
-        celebrar('¡Pago registrado!');
+        const queda = estadoPrestamo(p, store.datos().pagos.filter((x) => x.prestamoId === prestamoId), hoyF).saldo;
+        const deshacer = { texto: 'Deshacer', alTocar: async () => {
+          await store.borrar('pagos', c.id);
+          if (marca) await store.actualizar('pagos', marca.id, { deleted: false });
+          toast('Listo, se deshizo');
+        } };
+        if (queda === 0) celebrar('¡Terminó de pagar!');
+        toast(`Cobrado ${formatoPesos(v.valor)} · ${queda === 0 ? 'ya no debe nada' : `queda debiendo ${formatoPesos(queda)}`}`, { tipo: 'ok', accion: deshacer });
         cerrar(c.id);
       }
     });

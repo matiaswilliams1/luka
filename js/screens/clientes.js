@@ -11,6 +11,7 @@ import { estadoPrestamo, lineaCuentaAbierta } from '../core/prestamos.js';
 import {
   loQueDebe, enlaceWhatsApp, textoRecordatorio, fechaDeCobro, cobrosDelCliente, quienMeDebe, historialCliente,
   resumenAnualCliente, fotosHuerfanas, textoEstadoCuenta, textoCobroPersona, nombreSaludo, lineaAlDia, formatoTelefono, enlaceWhatsAppLibre,
+  clientesEnRuta, moverEnRuta, agruparPorBarrio, unirRuta,
 } from '../core/clientes.js';
 import { palabrasCredito } from '../core/perfil.js';
 import * as perfilMod from '../core/perfil.js';
@@ -396,6 +397,50 @@ async function verFoto(fotoId) {
     },
   });
   return h;
+}
+
+// ---------- Mi ruta ----------
+
+/** Lista para acomodar el orden de cobro. Se guarda al cerrar la hoja, con «Deshacer». */
+export async function abrirOrdenarRuta() {
+  let lista = clientesEnRuta(store.datos(), hoy());
+  if (!lista.length) { toast('Todavía no tienes a quién cobrarle'); return; }
+  const antes = store.ajustes().rutaOrden || [];
+  let cambio = false;
+  const filas = () => html`${lista.map((c, i) => html`<div class="rc2-puesto">
+    <div class="rc2-puesto__nombre"><strong>${i + 1}. ${c.nombre}</strong>${c.barrio ? html`<span class="texto-3">${c.barrio}</span>` : ''}</div>
+    <select class="campo__control rc2-lugar" data-lugar="${i}" aria-label="Poner a ${c.nombre} en el lugar">${lista.map((_, n) => html`<option value="${n}"${n === i ? crudo(' selected') : ''}>Lugar ${n + 1}</option>`)}</select>
+    <button type="button" class="btn btn--secundario rc2-flecha" data-sube="${i}" aria-label="Subir a ${c.nombre}"${i === 0 ? crudo(' disabled') : ''}>↑</button>
+    <button type="button" class="btn btn--secundario rc2-flecha" data-baja="${i}" aria-label="Bajar a ${c.nombre}"${i === lista.length - 1 ? crudo(' disabled') : ''}>↓</button>
+  </div>`)}`;
+  await abrirHoja({
+    titulo: 'Ordenar mi ruta',
+    contenido: html`<div class="pila">
+      <p class="texto-2">Déjalos en el orden en que pasas. Para saltar lejos, escoge el lugar.</p>
+      ${boton('Agrupar por barrio', { variante: 'secundario', bloque: true, attrs: { 'data-barrio': '1' } })}
+      <div data-puestos>${filas()}</div>
+      ${boton('Listo', { bloque: true, attrs: { 'data-listo': '1' } })}
+    </div>`,
+    alAbrir: (el, cerrar) => {
+      const poner = (nueva, foco) => {
+        lista = nueva; cambio = true;
+        montar($('[data-puestos]', el), filas());
+        if (foco) $(foco, el)?.focus({ preventScroll: true });
+      };
+      delegar(el, 'click', 'button', (ev, b) => {
+        const { sube, baja } = b.dataset;
+        if (b.dataset.listo) cerrar();
+        else if (b.dataset.barrio) poner(agruparPorBarrio(lista));
+        else if (sube !== undefined) poner(moverEnRuta(lista, +sube, +sube - 1), `[data-sube="${+sube - 1}"]`);
+        else if (baja !== undefined) poner(moverEnRuta(lista, +baja, +baja + 1), `[data-baja="${+baja + 1}"]`);
+      });
+      delegar(el, 'change', '[data-lugar]', (ev, s) => poner(moverEnRuta(lista, +s.dataset.lugar, +s.value), `[data-lugar="${s.value}"]`));
+    },
+  }).cerrada;
+  if (!cambio) return;
+  localStorage.setItem('luka.ordenRuta', 'mia');
+  await store.guardarAjustes({ rutaOrden: unirRuta(antes, lista.map((c) => c.id)) });
+  toast('Ruta guardada', { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => { await store.guardarAjustes({ rutaOrden: antes }); toast('Listo, se deshizo'); } } });
 }
 
 // ---------- Formulario ----------

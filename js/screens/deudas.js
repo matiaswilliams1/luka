@@ -21,13 +21,13 @@ import { cuentaDePago } from '../core/tarjetas.js';
 import { cuentaReciente } from '../core/anotar.js';
 import { elegirCuenta } from '../ui/saldo.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta, iconoBanco } from './cuentas.js';
-import { abrirFormTarjeta, estadoDe as estadoTarjetaDe, pagarMinimoRapido } from './tarjetas.js';
+import { abrirFormTarjeta, estadoDe as estadoTarjetaDe } from './tarjetas.js';
 
 const TEXTO_FREC = { diaria: 'Diaria', semanal: 'Semanal', quincenal: 'Quincenal', mensual: 'Mensual', semestral: 'Cada 6 meses', anual: 'Una vez al año', unica: 'Un solo pago' };
 const pagosDe = (d, id) => (d.pagosDeuda || []).filter((p) => p.deudaId === id);
 
 // V12: la última cuenta con la que pagaste (respaldo: efectivo o la primera).
-const cuentaPorDefecto = (d) => cuentaDePago(d).id;
+const cuentaPorDefecto = (d, valor) => cuentaDePago(d, valor).id;
 
 const tonoEstado = { 'al-dia': 'ok', atrasada: 'peligro', pagada: 'luka', cerrada: 'neutro' };
 const textoEstado = { 'al-dia': 'Al día', atrasada: 'Atrasada', pagada: 'Pagada', cerrada: 'Cerrada' };
@@ -269,10 +269,14 @@ async function renderDeuda(cont, { id }) {
     borrar: async () => {
       // X50: una deuda de mercancía fiada se borra junto con su compra; si no, las unidades quedan sin que nadie las haya pagado.
       const movs = store.datos().movInventario || [];
-      const compra = movs.find((m) => m.deudaId === x.id || (x.compraId && m.id === x.compraId));
+      // Una factura fiada tiene varias compras colgadas de la misma deuda.
+      const compras = movs.filter((m) => m.deudaId === x.id || (x.compraId && m.id === x.compraId));
+      const compra = compras[0];
       const producto = compra ? store.obtener('productos', compra.productoId) : null;
-      const mercancia = compra ? `${producto ? `«${producto.nombre}»` : 'mercancía'} (${compra.unidades} unidad${compra.unidades === 1 ? '' : 'es'})` : '';
-      if (producto && estadoProducto(producto, movs.filter((m) => m.id !== compra.id)).minUnidades < 0) {
+      const mercancia = compras.length > 1 ? `${compras.length} productos`
+        : compra ? `${producto ? `«${producto.nombre}»` : 'mercancía'} (${compra.unidades} unidad${compra.unidades === 1 ? '' : 'es'})` : '';
+      const sinEllas = movs.filter((m) => !compras.includes(m));
+      if (compras.some((m) => { const p = store.obtener('productos', m.productoId); return p && estadoProducto(p, sinEllas).minUnidades < 0; })) {
         toast(`No se puede borrar: esta deuda es de la compra de ${mercancia} y ya vendiste parte.${x.estado !== 'cerrada' && e.estado !== 'pagada' ? ' Si ya no la debes, toca «Cerrar deuda».' : ''}`, { tipo: 'error', duracion: 8000 });
         return;
       }
@@ -285,7 +289,7 @@ async function renderDeuda(cont, { id }) {
           : `¿Borrar la deuda con ${x.acreedor}${conPagos}?${vuelve}`,
         aceptar: compra ? 'Borrar las dos' : 'Borrar', peligro: true,
       }))) return;
-      const todo = [...pagos.map((p) => ['pagosDeuda', p.id]), ...(compra ? [['movInventario', compra.id]] : []), ['deudas', x.id]];
+      const todo = [...pagos.map((p) => ['pagosDeuda', p.id]), ...compras.map((m) => ['movInventario', m.id]), ['deudas', x.id]];
       for (const [col, rid] of todo) await store.borrar(col, rid);
       toast(compra ? 'Deuda y compra borradas' : 'Deuda borrada', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
         try { for (const [col, rid] of todo) await store.actualizar(col, rid, { deleted: false }); toast('Listo, se deshizo', { tipo: 'ok' }); }
@@ -589,7 +593,7 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor pagado', valor: editado ? editado.valor : sugerir(inicial, tipoIni), requerido: true })}
         <div class="p-vista-previa" data-vista aria-live="polite"></div>
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || h, requerido: true, max: h })}
-        ${selector({ nombre: 'cuentaId', etiqueta: 'Sale de la cuenta', opciones: opcionesCuentas(d0, { incluir: editado?.cuentaId }), valor: editado?.cuentaId || cuentaPorDefecto(d0), requerido: true })}
+        ${selector({ nombre: 'cuentaId', etiqueta: 'Sale de la cuenta', opciones: opcionesCuentas(d0, { incluir: editado?.cuentaId }), valor: editado?.cuentaId || cuentaPorDefecto(d0, sugerir(inicial, tipoIni)), requerido: true })}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         <p class="texto-2 dt-pequeno">Un abono extra quita las últimas cuotas con sus intereses: terminas antes y las de ahora no cambian.</p>
         ${boton(editado ? 'Guardar cambios' : 'Registrar pago', { tipo: 'submit', bloque: true })}
@@ -674,9 +678,9 @@ export async function pagueRapido(deudaId, valor) {
   const y = store.obtener('deudas', deudaId);
   if (!y) return null;
   const h = hoy();
-  const cuentaId = cuentaPorDefecto(d);
   const pagos = (d.pagosDeuda || []).filter((p) => p.deudaId === y.id);
   const monto = Math.min(valor, estadoDeuda(y, pagos, h).saldo);
+  const cuentaId = cuentaPorDefecto(d, monto);
   if (!cuentaId || monto < 1) return abrirPagarDeuda(deudaId);
   const v = validarPagoDeuda({ deuda: y, pagos, pago: { valor: monto, fecha: h, cuentaId }, hoy: h });
   if (!v.ok) return abrirPagarDeuda(deudaId);
@@ -692,23 +696,14 @@ export async function pagueRapido(deudaId, valor) {
   return c;
 }
 
-/** «Pagar $X» de un toque desde el bloque de Inicio: una deuda o el mínimo de una tarjeta. */
-export async function pagarDeUnToque({ tipo, id, valor }) {
-  return tipo === 'tarjeta' ? pagarMinimoRapido(id, valor) : pagueRapido(id, valor);
-}
-
 // ---------- Bloque «Tus deudas» de Inicio (lo comparten los módulos Deudas y Tarjetas) ----------
-export function pintarBloqueDeudas(ctx, id = 'plan-deudas') {
+// Los pagos con fecha ya salen en Hoy o en Esta semana, con su botón: aquí no se repiten.
+export function pintarBloqueDeudas(ctx) {
   const h = ctx?.hoy || hoy();
   const pres = ctx?.ajustes?.presupuestoDeudas;
   const r = resumenDeudasInicio(ctx.datos, h, { presupuesto: Number.isInteger(pres) && pres > 0 ? pres : undefined });
   if (!r.hay) return '';
   const sg = r.siguiente;
-  const pasoTexto = sg ? (sg.extra
-    ? `Tu siguiente paso: abona extra a ${sg.nombre} (la primera de tu plan)`
-    : sg.vencido
-    ? `Tu siguiente paso: ponte al día con ${sg.nombre}: ${formatoPesos(sg.valor)} · venció el ${formatoCorto(sg.fecha)}`
-    : `Tu siguiente paso: paga ${formatoPesos(sg.valor)} a ${sg.nombre} ${sg.fecha === h ? 'hoy' : `antes del ${formatoCorto(sg.fecha)}`}${sg.cuentaTexto ? ` · ${sg.cuentaTexto}` : ''}`) : '';
   const barra = `Has bajado ${formatoPesos(r.bajado)} · te faltan ${formatoPesos(r.debes)}`;
   return html`<section class="tarjeta dt-inicio" aria-label="Tus deudas">
     <h2 class="seccion-titulo">Tus deudas</h2>
@@ -717,16 +712,8 @@ export function pintarBloqueDeudas(ctx, id = 'plan-deudas') {
       : html`<a class="dt-inicio__plan dt-inicio__enlace" href="#/deudas">Tu plan: dinos cuánto puedes pagar al mes ›</a>`}
     ${barraAvance(r.pct, barra)}
     ${r.bajasteMes > 0 ? html`<div class="dt-inicio__bien">Este mes bajaste ${formatoPesos(r.bajasteMes)}</div>` : ''}
-    ${sg ? html`<div class="dt-inicio__paso">${pasoTexto} ${sg.vencido ? etiqueta('Atrasada', 'alerta') : ''}</div>
-      ${sg.extra ? '' : boton(`Pagar ${formatoPesos(sg.valor)}`, { bloque: true, attrs: { 'data-accion': 'pagar-siguiente', 'data-bloque': id, 'data-tipo': sg.tipo, 'data-id': sg.id, 'data-valor': String(sg.valor) } })}`
-      : html`<div class="dt-inicio__bien">Vas al día con tus deudas. ¡Bien!</div>`}
+    ${sg?.extra ? html`<div class="dt-inicio__paso">Tu siguiente paso: abona extra a ${sg.nombre} (la primera de tu plan)</div>` : ''}
     ${r.totalMes > 0 ? html`<div class="texto-2">Este mes pagas ${formatoPesos(r.totalMes)} en cuotas y mínimos${r.tarjetasMes > 0 ? ` (tarjetas ${formatoPesos(r.tarjetasMes)})` : ''}</div>` : ''}
-    ${r.consejo ? html`<div class="texto-2">Si pagas ${formatoPesos(r.consejo.extra)} más al mes, sales en ${mesLargo(r.consejo.mesLibre)}</div>` : ''}
     <a class="dt-inicio__enlace" href="#/deudas">Ver mi plan ›</a>
   </section>`;
-}
-
-export async function alAccionBloqueDeudas(accion, el) {
-  if (accion !== 'pagar-siguiente') return;
-  await pagarDeUnToque({ tipo: el.dataset.tipo, id: el.dataset.id, valor: Number(el.dataset.valor) });
 }

@@ -2,7 +2,7 @@
 import * as store from '../data/store.js';
 import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import {
-  html, $, toast, confirmar, celebrar, boton, cifra, etiqueta, fila, listaVacia,
+  html, $, toast, confirmar, boton, cifra, etiqueta, fila, listaVacia,
   campoTexto, campoDinero, campoFecha, selector, segmentado,
 } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
@@ -12,11 +12,16 @@ import { formatoFecha, diasEntre, hoy, sumarDias, formatoRelativo } from '../cor
 import { calcularComision, validarComision, cobrarComision, porCobrar } from '../core/comisiones.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { cuentaPorDefecto, opcionesClientes, conectarNuevoCliente } from './inventario.js';
+import { valorParte } from '../core/equipo.js';
+import { seccionPartes, conectarPartes } from './equipo.js';
+import { avisarCobro } from './repartir.js';
 
-registrarPantalla('comisiones', { titulo: 'Comisiones', render: renderComisiones });
+registrarPantalla('comisiones', { titulo: 'Comisiones', pestaña: 'comisiones', render: renderComisiones });
 
 const decimal = (s) => { const n = parseFloat(String(s ?? '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
 const negocioIni = (d) => (['neg-comisiones', 'neg-personal'].map((i) => d.negocios.find((n) => n.id === i)).find(Boolean) || d.negocios[0] || { id: 'neg-personal' }).id;
+
+const tuParte = (c) => (c.partes?.length ? `Tu parte ${formatoPesos(c.valor - c.partes.reduce((n, p) => n + valorParte(c.valor, p.porcentaje), 0))}` : '');
 
 function textoVence(c, hoyF) {
   if (!c.fechaVence) return 'Sin fecha de cobro';
@@ -53,7 +58,7 @@ function renderComisiones(cont) {
           return html`<div class="ng-item${venc ? ' ng-item--vencido' : ''}">
             <div class="ng-item__cuerpo" role="button" tabindex="0" data-accion="editar" data-id="${c.id}">
               <div class="ng-item__titulo">${c.descripcion}</div>
-              <div class="ng-item__sub">${c.deQuien ? `${c.deQuien} · ` : ''}<span class="${venc ? 'ng-item__sub--rojo' : ''}">${textoVence(c, hoyF)}</span></div>
+              <div class="ng-item__sub">${c.deQuien ? `${c.deQuien} · ` : ''}<span class="${venc ? 'ng-item__sub--rojo' : ''}">${textoVence(c, hoyF)}</span>${tuParte(c) ? ` · ${tuParte(c)}` : ''}</div>
             </div>
             <div class="ng-item__der">${cifra(c.valor, { tam: 's' })}${boton('Cobrada', { chico: true, attrs: { 'data-accion': 'cobrada', 'data-id': c.id } })}</div>
           </div>`;
@@ -63,7 +68,7 @@ function renderComisiones(cont) {
       ${cobradas.length ? html`<div class="pila pila--chica">
         <div class="seccion-titulo">Cobradas</div>
         <div class="lista">${cobradas.map((c) => fila({
-          titulo: c.descripcion, subtitulo: [c.deQuien, `cobrada el ${formatoFecha(c.fechaCobro)}`].filter(Boolean).join(' · '),
+          titulo: c.descripcion, subtitulo: [c.deQuien, `cobrada el ${formatoFecha(c.fechaCobro)}`, tuParte(c)].filter(Boolean).join(' · '),
           derecha: html`<div class="derecha">${cifra(c.valor, { tam: 's' })}<div>${etiqueta('Cobrada', 'ok')}</div></div>`,
           avatar: '✅', attrs: { 'data-accion': 'editar', 'data-id': c.id },
         }))}</div>
@@ -81,9 +86,9 @@ export async function cobrarUna(id) {
   if (!c || c.estado === 'cobrada') return null;
   let cuentaId = cuentaPorDefecto();
   if (!cuentaId) { if (!(await asegurarCuenta())) return null; cuentaId = cuentaPorDefecto(); }
+  const antes = { estado: c.estado, cuentaId: c.cuentaId, fechaCobro: c.fechaCobro };
   await store.actualizar('comisiones', id, cobrarComision(c, { cuentaId, fecha: hoy() }));
-  celebrar(`¡Comisión cobrada! ${formatoPesos(c.valor)}`);
-  toast('Entró a tu cuenta', { tipo: 'ok', accion: { texto: 'Editar', alTocar: () => abrirFormComision({ id }) } });
+  avisarCobro({ mensaje: `¡Comisión cobrada! ${formatoPesos(c.valor)}`, origen: { col: 'comisiones', id }, deshacer: () => store.actualizar('comisiones', id, antes) });
   return id;
 }
 
@@ -123,6 +128,10 @@ export async function abrirFormComision({ id = null } = {}) {
           ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: c?.cuentaId || cuentaPorDefecto(d) || '', opciones: opcionesCuentas(d, { incluir: c?.cuentaId }) })}
           ${campoFecha({ nombre: 'fechaCobro', etiqueta: 'Fecha en que te pagaron', valor: c?.fechaCobro || hoyF })}
         </div>
+        <details class="detalles" ${c?.partes?.length || d.equipo.some((p) => !p.archivado) ? 'open' : ''}>
+          <summary>¿Alguien más tiene parte?</summary>
+          ${seccionPartes(d, c?.partes, c?.valor || 0)}
+        </details>
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: c?.nota || '' })}
         ${boton(c ? 'Guardar cambios' : 'Guardar', { tipo: 'submit', bloque: true })}
         ${c ? boton('Borrar', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
@@ -140,11 +149,13 @@ export async function abrirFormComision({ id = null } = {}) {
       if (modo() !== 'porcentaje') return;
       const v = calcularComision({ base: leerPesos(F('base').value), porcentaje: decimal(F('porcentaje').value) });
       F('valor').value = v == null ? '' : formatoMiles(v);
+      partes?.pintar();
     };
     form.addEventListener('input', (ev) => { if (ev.target.name === 'base' || ev.target.name === 'porcentaje') calcular(); });
     form.addEventListener('change', (ev) => { if (['modo', 'estado'].includes(ev.target.name)) { alternar(); calcular(); } });
     alternar();
     conectarNuevoCliente(form);
+    const partes = conectarPartes(form, () => leerPesos(F('valor').value) || 0);
 
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
       if (await confirmar({ titulo: 'Borrar comisión', mensaje: `¿Borrar esta comisión de ${formatoPesos(c.valor)}?${c.estado === 'cobrada' ? ' La plata sale de la cuenta donde entró.' : ''}`, aceptar: 'Borrar', peligro: true })) {
@@ -169,10 +180,17 @@ export async function abrirFormComision({ id = null } = {}) {
         nota: v.nota || '',
       };
       const val = validarComision(candidato);
+      const p = partes.leer();
+      if (p.error) val.errores.partes = p.error;
       mostrarErroresSeguro(form, val.errores);
-      if (!val.ok) return;
+      if (Object.keys(val.errores).length) return;
+      if (p.partes.length || c?.partes?.length) candidato.partes = p.partes;
       if (c) { await store.actualizar('comisiones', id, candidato); toast('Cambios guardados', { tipo: 'ok' }); cerrar(id); }
-      else { const g = await store.crear('comisiones', candidato); celebrar('¡Comisión anotada!'); cerrar(g.id); }
+      else {
+        const g = await store.crear('comisiones', candidato);
+        avisarCobro({ mensaje: '¡Comisión anotada!', origen: est === 'cobrada' ? { col: 'comisiones', id: g.id } : null, deshacer: () => store.borrar('comisiones', g.id) });
+        cerrar(g.id);
+      }
     });
   });
 }

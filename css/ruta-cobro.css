@@ -4,3 +4,11 @@
 .rc2-contacto { display: flex; flex-wrap: wrap; gap: var(--e-2, 8px); align-items: center; }
 .rc2-contacto .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
 .rc2-contacto > a:last-child { margin-left: auto; }
+/* «Quedó de pagar», barrio y «Ordenar mi ruta». */
+.rc2-nota, .rc2-barrio { font-size: var(--t-s); color: var(--texto-2); max-width: 100%; }
+.rc2-nota { font-weight: 600; color: var(--texto); }
+.rc2-enlace { text-decoration: none; }
+.rc2-puesto { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2, 8px); padding: var(--e-2, 8px) 0; border-bottom: 1px solid var(--borde); }
+.rc2-puesto__nombre { flex: 1 1 100%; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.rc2-lugar { flex: 1; min-height: 44px; width: auto; }
+.rc2-flecha { min-width: 52px; min-height: 44px; }

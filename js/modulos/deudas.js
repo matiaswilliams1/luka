@@ -3,9 +3,9 @@ import { registrarModulo } from './registro.js';
 import * as store from '../data/store.js';
 import { toast } from '../ui/ui.js';
 import {
-  fechasDeudas, aportePatrimonio, transaccionesDeudas, alertasDeudas, estadoDeuda,
+  fechasDeudas, aportePatrimonio, transaccionesDeudas, alertasDeudas,
 } from '../core/deudas.js';
-import { abrirFormDeuda, abrirPagarDeuda, pagueRapido, pintarBloqueDeudas, alAccionBloqueDeudas } from '../screens/deudas.js';
+import { abrirFormDeuda, abrirPagarDeuda, pagueRapido, pintarBloqueDeudas } from '../screens/deudas.js';
 
 registrarModulo({
   id: 'deudas',
@@ -19,7 +19,7 @@ registrarModulo({
     { clave: 'pago-deuda', emoji: '🧾', texto: 'Pago de deuda', abrir: () => abrirPagarDeuda() },
     { clave: 'nueva-deuda', emoji: '➕', texto: 'Nueva deuda', abrir: () => abrirFormDeuda() },
   ],
-  bloques: [{ id: 'plan-deudas', orden: 20, pintar: (ctx) => pintarBloqueDeudas(ctx, 'plan-deudas'), alAccion: alAccionBloqueDeudas }],
+  bloques: [{ id: 'plan-deudas', orden: 20, pintar: pintarBloqueDeudas }],
   fechas: (datos, { desde, hasta, hoy }) => fechasDeudas(datos, { desde, hasta, hoy }),
   ejecutar: async (clave, item) => {
     if (clave === 'pague') await pagueRapido(item.extra.deudaId, item.monto);
@@ -35,8 +35,4 @@ registrarModulo({
   patrimonio: (datos, hoy) => aportePatrimonio(datos, hoy),
   transacciones: (datos, desde, hasta) => transaccionesDeudas(datos, desde, hasta),
   consejos: (datos, hoy) => alertasDeudas(datos, hoy),
-  logros: [{
-    id: 'deuda-saldada', emoji: '🕊️', nombre: 'Deuda saldada', descripcion: 'Termina de pagar una deuda por completo',
-    cumple: (datos, hoy) => (datos.deudas || []).some((d) => !d.deleted && d.totalPagar > 0 && estadoDeuda(d, datos.pagosDeuda || [], hoy).estado === 'pagada'),
-  }],
 });

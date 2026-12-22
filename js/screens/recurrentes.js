@@ -178,7 +178,7 @@ registrarPantalla('recurrentes', {
         </section>
         <section class="pila pila--chica">
           <h2 class="seccion-titulo">Ingresos fijos</h2>
-          ${ingresos.length ? html`<div class="lista">${ingresos.map(filaRec)}</div>` : html`<p class="texto-2 pequeno">Honorarios mensuales, un arriendo que recibes…</p>`}
+          ${ingresos.length ? html`<div class="lista">${ingresos.map(filaRec)}</div>` : html`<p class="texto-2 pequeno">Un sueldo, una pensión, un arriendo que recibes…</p>`}
           ${boton('Nuevo ingreso fijo', { variante: 'secundario', bloque: true, icono: 'mas', attrs: { 'data-accion': 'nuevo-ingreso' } })}
         </section>
       </div>`, {

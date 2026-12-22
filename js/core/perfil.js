@@ -1,5 +1,5 @@
 // Perfiles de la guía y reglas de «qué se muestra». Módulo puro, sin DOM.
-import { modulosEfectivos } from '../data/esquema.js';
+import { modulosEfectivos, NEGOCIOS_GUIA } from '../data/esquema.js';
 
 export const PERFILES_GUIA = [
   { id: 'conductor', nombre: 'Conductor', emoji: '🚗', texto: 'Manejo carro o moto', sub: 'taxi, plataforma, mototaxi', categorias: ['cat-carreras', 'cat-gasolina', 'cat-lavado', 'cat-peajes', 'cat-soat', 'cat-mantenimiento'], fijos: [{ emoji: '🚗', nombre: 'Cuota del carro o moto', categoriaId: 'cat-transporte' }] },
@@ -9,6 +9,37 @@ export const PERFILES_GUIA = [
   { id: 'estudiante', nombre: 'Estudiante', emoji: '🎓', texto: 'Estudio', sub: 'mesada o trabajo por horas', categorias: ['cat-mesada', 'cat-hormiga', 'cat-comida', 'cat-transporte', 'cat-diversion'], fijos: [{ emoji: '💌', nombre: 'Mesada', categoriaId: 'cat-mesada', tipo: 'ingreso' }] },
   { id: 'gastos', nombre: 'Gastos del hogar', emoji: '📒', texto: 'Solo quiero controlar mis gastos', sub: 'sin negocio ni préstamos', categorias: ['cat-mercado', 'cat-hormiga', 'cat-servicios', 'cat-colegio', 'cat-medicamentos'], fijos: [] },
 ];
+
+// Primera pregunta de la guía: «¿Qué negocio tienes?». `mod`: lo que prende; `perfil`: el perfil que marca; `nombre`: el del negocio.
+export const TIPOS_NEGOCIO = [
+  { id: 'tienda', emoji: '🏪', texto: 'Tienda', mod: 'compraventa', nombre: 'Mi tienda' },
+  { id: 'peluqueria', emoji: '💈', texto: 'Peluquería o barbería', mod: 'servicios', nombre: 'Mi peluquería' },
+  { id: 'ropa', emoji: '👗', texto: 'Vendo ropa o por catálogo', mod: 'compraventa', nombre: 'Ropa y catálogo' },
+  { id: 'comida', emoji: '🍲', texto: 'Comida o restaurante', mod: 'compraventa', nombre: 'Mi comida' },
+  { id: 'prestamista', emoji: '💸', texto: 'Presto plata', mod: 'prestamos', nombre: 'Préstamos' },
+  { id: 'profesional', emoji: '💼', texto: 'Abogado, consultor o servicios', mod: 'servicios', nombre: 'Servicios' },
+  { id: 'conductor', emoji: '🚗', texto: 'Manejo carro o moto', perfil: 'conductor', nombre: 'Mi carro o moto' },
+  { id: 'domicilios', emoji: '🛵', texto: 'Hago domicilios', perfil: 'domicilios', nombre: 'Domicilios' },
+  { id: 'finca', emoji: '🌱', texto: 'Finca o cosecha', mod: 'compraventa', nombre: 'Mi finca' },
+  { id: 'ninguno', emoji: '🙋', texto: 'No tengo negocio' },
+];
+
+// Marca o desmarca un tipo; «No tengo negocio» no va con los demás.
+export function alternarTipo(ids, id) {
+  const l = [...(ids || [])];
+  if (l.includes(id)) return l.filter((x) => x !== id);
+  return id === 'ninguno' ? [id] : [...l.filter((x) => x !== 'ninguno'), id];
+}
+
+// Un negocio por tipo marcado, con id fijo (dos aparatos no duplican): el primero de cada módulo usa el de fábrica.
+export function negociosDeTipos(ids) {
+  const usados = new Set();
+  return TIPOS_NEGOCIO.filter((t) => t.nombre && (ids || []).includes(t.id)).map((t) => {
+    const primero = t.mod && !usados.has(t.mod);
+    if (primero) usados.add(t.mod);
+    return { id: primero ? NEGOCIOS_GUIA[t.mod][0] : `neg-${t.id}`, nombre: t.nombre, mod: t.mod || null };
+  });
+}
 
 export const CATEGORIAS_PERFIL = [
   { id: 'cat-carreras', emoji: '🚕', nombre: 'Carreras', tipo: 'ingreso' },
@@ -65,6 +96,10 @@ export function usaNegocios(datos) {
   const mods = modulosEfectivos(datos?.ajustes, datos);
   return vivos(datos?.negocios).some((n) => n.id !== 'neg-personal' && (n.id !== 'neg-prestamos' || mods.has('prestamos')));
 }
+
+// Equipo y socios solo le sirve a quien cobra por su trabajo o ya anotó a alguien.
+export const usaEquipo = (datos) => vivos(datos?.equipo).length > 0
+  || ['compraventa', 'servicios', 'comisiones'].some((m) => modulosEfectivos(datos?.ajustes, datos).has(m));
 
 export function esTienda({ negocios, ajustes } = {}) {
   if (ajustes?.perfil === 'tienda') return true;

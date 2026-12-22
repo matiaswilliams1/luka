@@ -138,12 +138,13 @@ export function negocioDeCategoria({ movimientos, negocios, categoriaId, tipo, u
   return otros.length === 1 && CATS_DE_TRABAJO.includes(categoriaId) ? otros[0].id : 'neg-personal';
 }
 
-// V17: la última categoría usada; si no, la primera del oficio que exista en ese tipo; si no «Otros».
+// V17: la última categoría usada; si no, en ingresos la primera del oficio; si no «Otros».
+// V24: un gasto sin historial nunca se adivina (antes caía en Transporte o Gastos hormiga por el oficio).
 // R6 #23: `excluir` = categorías de gastos/ingresos fijos; nunca son la de un registro suelto por defecto.
 export function categoriaPorDefecto({ ultimaCategoriaId, categorias, tipo, delOficio = [], excluir = [] }) {
   const cats = (categorias || []).filter((c) => c && !c.deleted && c.tipo === tipo && !excluir.includes(c.id));
   if (cats.some((c) => c.id === ultimaCategoriaId)) return ultimaCategoriaId;
-  const o = (delOficio || []).find((id) => cats.some((c) => c.id === id));
+  const o = tipo !== 'gasto' && (delOficio || []).find((id) => cats.some((c) => c.id === id));
   if (o) return o;
   const otros = tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso';
   return (cats.find((c) => c.id === otros) || cats[0])?.id || null;
@@ -156,6 +157,8 @@ export function categoriasDeFijos(recurrentes, tipo) {
 
 // Adivina la categoría por lo que la persona escribe en «¿En qué?». Solo propone ids que existan y estén vivos.
 const PALABRAS_CATEGORIA = [
+  ['cat-equipo', ['nomina', 'jornal', 'sueldo de', 'quincena de']],
+  ['cat-casa', ['para la casa', 'saque para']],
   ['cat-gasolina', ['gasolina', 'tanqueo', 'tanquear', 'acpm', 'combustible']],
   ['cat-hormiga', ['galleta', 'tinto', 'cafe', 'snack', 'papas', 'gaseosa', 'dulce', 'chicle', 'helado', 'empanada', 'mecato', 'golosina', 'chocolate', 'agua']],
   ['cat-comida', ['almuerzo', 'desayuno', 'cena', 'comida', 'hotdog', 'perro', 'hamburguesa', 'pizza', 'restaurante', 'corrientazo', 'arepa', 'pollo', 'rappi', 'domicilio']],
@@ -165,32 +168,82 @@ const PALABRAS_CATEGORIA = [
   ['cat-compras', ['ropa', 'zapatos', 'camisa', 'regalo', 'compra', 'tenis', 'pantalon']],
   ['cat-medicamentos', ['farmacia', 'droga', 'drogueria', 'remedio', 'pastilla', 'medicamento']],
   ['cat-colegio', ['colegio', 'utiles', 'matricula', 'uniforme']],
-  ['cat-salud', ['medico', 'cita', 'droga', 'drogueria', 'farmacia', 'remedio', 'pastilla', 'medicamento', 'odontologo', 'eps']],
+  ['cat-salud', ['medico', 'consulta', 'cita', 'droga', 'drogueria', 'farmacia', 'remedio', 'pastilla', 'medicamento', 'odontologo', 'eps']],
   ['cat-arriendo', ['arriendo']],
   ['cat-servicios', ['luz', 'gas', 'energia', 'acueducto', 'internet']],
   ['cat-diversion', ['cine', 'cerveza', 'trago', 'rumba', 'fiesta', 'concierto', 'paseo']],
   ['cat-celular', ['recarga', 'plan celular', 'minutos', 'datos']],
 ];
 const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ');
-export function categoriaPorTexto(texto, categorias) {
-  const t = ` ${sinTildes(texto).replace(/\s+/g, ' ').trim()} `;
+const PALABRAS_INGRESO = [
+  ['cat-ventas', ['venta', 'vendi']],
+  ['cat-honorarios', ['honorario', 'consulta', 'asesoria', 'proceso']],
+  ['cat-comisiones', ['comision']],
+  ['cat-sueldo', ['sueldo', 'nomina', 'salario', 'quincena']],
+  ['cat-pension', ['pension']],
+  ['cat-mesada', ['mesada']],
+  ['cat-domicilios', ['domicilio']],
+  ['cat-carreras', ['carrera']],
+  ['cat-intereses', ['interes', 'rendimiento']],
+];
+const limpio = (texto) => ` ${sinTildes(texto).replace(/\s+/g, ' ').trim()} `;
+
+export function categoriaPorTexto(texto, categorias, tipo = 'gasto') {
+  const t = limpio(texto);
   if (t.trim().length < 3) return null;
-  const vivas = new Set((categorias || []).filter((c) => c && !c.deleted && c.tipo === 'gasto').map((c) => c.id));
-  for (const [id, palabras] of PALABRAS_CATEGORIA) {
-    if (!vivas.has(id)) continue;
-    // La palabra al inicio de una palabra del texto: «galletas» cuenta por «galleta», «hot dog» por «hotdog» abajo.
-    // Palabras cortas (pan, ara, d1) solo enteras: «pan» no debe atrapar «pantalón».
-    const esta = (p) => (p.length <= 4 ? t.includes(` ${p} `) || t.includes(` ${p}s `) : t.includes(` ${p}`) || (p.length >= 6 && t.replace(/ /g, '').includes(p)));
-    if (palabras.some(esta)) return id;
+  const vivas = new Set((categorias || []).filter((c) => c && !c.deleted && c.tipo === tipo).map((c) => c.id));
+  // La palabra al inicio de una palabra del texto: «galletas» cuenta por «galleta», «hot dog» por «hotdog».
+  // Palabras cortas (pan, ara, d1) y frases («sueldo de») solo enteras: «pan» no debe atrapar «pantalón».
+  const esta = (p) => (p.length <= 4 || p.includes(' ') ? t.includes(` ${p} `) || t.includes(` ${p}s `) || t.includes(` ${p}l `) : t.includes(` ${p}`) || (p.length >= 6 && t.replace(/ /g, '').includes(p)));
+  for (const [id, palabras] of tipo === 'gasto' ? PALABRAS_CATEGORIA : PALABRAS_INGRESO) {
+    if (vivas.has(id) && palabras.some(esta)) return id;
   }
   // Las categorías propias también cuentan: «moto» elige la categoría «Moto».
-  const propia = (categorias || []).find((c) => c && !c.deleted && c.tipo === 'gasto' && sinTildes(c.nombre).trim().length >= 3 && t.includes(` ${sinTildes(c.nombre).trim()}`));
-  return propia ? propia.id : null;
+  const propia = (categorias || []).find((c) => c && !c.deleted && c.tipo === tipo && c.id !== 'cat-otros-gasto' && c.id !== 'cat-otros-ingreso'
+    && sinTildes(c.nombre).trim().length >= 3 && t.includes(` ${sinTildes(c.nombre).trim()}`));
+  if (propia) return propia.id;
+  // «Pago a…» va de último: «pago a internet» ya cayó en Servicios.
+  return tipo === 'gasto' && vivas.has('cat-equipo') && /\b(pago|pague|pagar) a\b/.test(t) ? 'cat-equipo' : null;
 }
 
-// X31: la categoría que corresponde a lo escrito. Sin texto, la que venía; si no se reconoce, «Otros» (nunca la última usada).
-export function categoriaEscrita(texto, categorias, porDefecto) {
+// X31: la categoría que corresponde a lo escrito. Sin texto, la que venía; un gasto que no se reconoce va a «Otros» (nunca la última usada).
+export function categoriaEscrita(texto, categorias, porDefecto, tipo = 'gasto') {
   if (sinTildes(texto).trim().length < 3) return porDefecto;
-  const otros = (categorias || []).some((c) => c && !c.deleted && c.id === 'cat-otros-gasto') ? 'cat-otros-gasto' : porDefecto;
-  return categoriaPorTexto(texto, categorias) || otros;
+  const otros = tipo === 'gasto' && (categorias || []).some((c) => c && !c.deleted && c.id === 'cat-otros-gasto') ? 'cat-otros-gasto' : porDefecto;
+  return categoriaPorTexto(texto, categorias, tipo) || otros;
+}
+
+const GENERICAS = ['negocio', 'tienda', 'ventas', 'servicios', 'personal', 'comisiones', 'prestamos', 'para', 'casa'];
+// V24: si el texto nombra un negocio (entero o una palabra propia de su nombre), ese es.
+export function negocioPorTexto(texto, negocios) {
+  const t = limpio(texto);
+  const hallado = (negocios || []).find((n) => {
+    if (!n || n.deleted || n.id === 'neg-personal') return false;
+    const nombre = limpio(n.nombre);
+    return (nombre.trim().length >= 3 && !GENERICAS.includes(nombre.trim()) && t.includes(nombre))
+      || nombre.trim().split(' ').some((p) => p.length >= 4 && !GENERICAS.includes(p) && t.includes(` ${p} `));
+  });
+  return hallado?.id || null;
+}
+
+// V24: persona del equipo nombrada en el texto (nombre completo o el primero).
+export function personaEnTexto(texto, equipo) {
+  const t = limpio(texto);
+  return (equipo || []).find((p) => {
+    if (!p || p.deleted || p.archivado) return false;
+    const nombre = limpio(p.nombre).trim();
+    const primero = nombre.split(' ')[0];
+    return primero.length >= 3 && (t.includes(` ${nombre} `) || t.includes(` ${primero} `));
+  }) || null;
+}
+
+// V24, venta y servicio rápidos: cuántas van hoy y por cuánto. Una venta de varios productos cuenta una vez; un fiado sin productos también es venta.
+export function hechoHoy(datos, hoy, modo = 'venta') {
+  const de = (l, ok) => vivos(l).filter((x) => x.fecha === hoy && ok(x));
+  const filas = modo === 'servicio'
+    ? de(datos.serviciosPrestados, () => true).map((s) => [s.id, s.valor])
+    : [...de(datos.movInventario, (m) => m.tipo === 'venta').map((m) => [m.grupoVenta || m.id, m.valor]),
+      ...de(datos.movimientos, (m) => m.tipo === 'ingreso' && m.categoriaId === 'cat-ventas').map((m) => [m.id, m.valor]),
+      ...vivos(datos.prestamos).filter((p) => p.fiado === true && !p.ventaId && p.fechaInicio === hoy).map((p) => [p.id, p.totalDevolver])];
+  return { veces: new Set(filas.map(([id]) => id)).size, total: filas.reduce((s, [, v]) => s + (v || 0), 0) };
 }

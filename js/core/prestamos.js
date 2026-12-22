@@ -418,6 +418,12 @@ export function puedeMarcarNoPago(p, hoy) {
   return !(p.fiado || p.abierto || (p.fechaPrimeraCuota && hoy < p.fechaPrimeraCuota));
 }
 
+/** ¿La persona escogió su recargo, o es el de fábrica que nunca tocó? */
+export function recargoEscogido(ajustes) {
+  const m = ajustes?.moraDefecto;
+  return !!m && (!!ajustes.moraElegida || m.porcentaje !== MORA_FABRICA.porcentaje || m.base !== MORA_FABRICA.base || m.periodicidad !== MORA_FABRICA.periodicidad);
+}
+
 /** V30: título del crédito con producto y cantidad (la nota guarda «3 × Blusa»). */
 export function tituloCreditoTexto(p, palabras) {
   if (p.fiado) return p.nota ? `Fiado · ${p.nota}` : 'Fiado';
@@ -477,3 +483,7 @@ export function crearNoPago({ prestamoId, fecha }) {
 export function crearPago({ prestamoId, valor, fecha, cuentaId, nota = '' }) {
   return { prestamoId, tipo: 'pago', fecha, valor, cuentaId, motivo: '', nota };
 }
+
+// ¿Hay alguna cuota por cobrar (préstamo o venta a cuotas)? El fiado rápido no tiene cuotas.
+export const hayCuotasPorCobrar = (datos, hoy) => (datos.prestamos || []).some((p) => !p.deleted && (p.estado || 'activo') === 'activo'
+  && !(p.fiado === true && !p.ventaId) && estadoPrestamo(p, datos.pagos || [], hoy).saldo > 0);

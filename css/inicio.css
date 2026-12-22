@@ -67,8 +67,8 @@ a.in-dato--enlace:hover .in-dato__rotulo, a.in-dato--enlace:focus-visible .in-da
 .in-hormiga__aviso { color: #8A5A00; font-weight: 700; margin-top: var(--e-1); }
 .in-ruta-barra { display: flex; flex-direction: column; gap: var(--e-2); }
 .in-busca { width: 100%; min-height: 44px; }
-.in-chips { display: flex; gap: var(--e-2); flex-wrap: wrap; }
-.in-chip { min-height: 44px; min-width: 44px; padding: 0 var(--e-4); border-radius: var(--r-full); border: 1px solid var(--borde, #ccc); background: var(--superficie); color: var(--texto); font-weight: 700; font-size: var(--t-s); cursor: pointer; }
+.in-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.in-chip { min-height: 44px; min-width: 44px; padding: 0 12px; border-radius: var(--r-full); border: 1px solid var(--borde, #ccc); background: var(--superficie); color: var(--texto); font-weight: 700; font-size: var(--t-s); cursor: pointer; }
 .in-chip--on { background: var(--luka-700); border-color: var(--luka-700); color: #fff; }
 .in-ruta { display: flex; align-items: center; gap: var(--e-2); min-height: 56px; padding: var(--e-1) var(--e-2); border-left: 4px solid transparent; }
 .in-ruta[hidden] { display: none; }
@@ -79,16 +79,37 @@ div.in-ruta__nombre { cursor: default; }
 .in-ruta__titulo { font-weight: 700; overflow-wrap: anywhere; }
 .in-ruta__linea { font-size: var(--t-s); color: var(--texto-2); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* una sola línea: la fila no pasa de ~56 px; el texto completo lo lee el lector de pantalla */
 .in-ruta--atraso .in-ruta__linea { color: #8C1D1D; font-weight: 600; } /* rojo oscuro: contraste ≥ 4,5:1 */
-.in-ruta__monto { font-weight: 800; white-space: nowrap; }
+.in-ruta__monto { font-weight: 800; white-space: nowrap; color: var(--texto); }
+.in-ruta--hecho .in-ruta__nombre { opacity: .75; }
 .in-ruta__wa { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: #E7F7EE; text-decoration: none; font-size: 1.2rem; flex-shrink: 0; }
 .in-ruta .btn { min-height: 44px; min-width: 44px; padding: 2px var(--e-3); font-size: var(--t-s); white-space: nowrap; }
-/* X35: en el celular el nombre va completo en su propia línea; debajo, el monto, WhatsApp y «✓ Pagó». */
+/* X35: en el celular el nombre y el detalle van completos (se parten, no se cortan). */
 @media (max-width: 420px) {
   .in-ruta { flex-wrap: wrap; padding-block: var(--e-2); }
-  .in-ruta__nombre { flex: 1 0 100%; }
-  .in-casilla + .in-ruta__nombre { flex-basis: calc(100% - 60px); } /* deja sitio a la casilla de «Marcar varios» */
+  .in-ruta__nombre { flex: 1 1 120px; } /* con letra grande, los botones bajan a otra línea */
   .in-ruta__titulo { overflow-wrap: break-word; max-width: 100%; }
   .in-ruta__linea { white-space: normal; }
-  .in-ruta__monto { flex: 1; padding-left: var(--e-1); }
   .cobro__marca .btn { min-height: 44px; }
 }
+
+/* Inicio en este orden: la cifra, Hoy, lo del día, la semana y una tarjeta (v23) */
+.in-principal .cifra { font-size: clamp(28px, 9vw, 40px); }
+.in-principal .in-dato__sub { font-size: var(--t-m); color: var(--texto); }
+.in-franja__dos--chica { margin-top: var(--e-3); padding-top: var(--e-3); border-top: 1px solid var(--borde); }
+.in-franja__dos--chica .cifra { font-size: var(--t-l); }
+.in-frase { margin: var(--e-3) 0 0; padding: var(--e-3); border-radius: var(--r-m); background: var(--luka-50); font-weight: 600; }
+.in-hoy-cab { min-height: 44px; }
+.in-dia { display: flex; flex-direction: column; align-items: flex-start; }
+.in-dia > details { width: 100%; }
+.in-dia > .btn { padding-inline: var(--e-1); }
+.in-semana > summary { color: var(--texto); font-weight: 400; }
+.in-lejana { margin-top: var(--e-2); }
+
+/* v24: cerrar el día, repartir y botones de arriba */
+.in-vender--2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e-3); }
+.in-banner-botones { flex-wrap: wrap; }
+.in-banner-botones .btn { min-height: 44px; }
+.in-cerrar { display: flex; flex-direction: column; gap: var(--e-2); }
+.in-dia > .btn { min-height: 44px; }
+/* Resumen semanal: nada gris sobre el verde */
+.di-oscuro .texto-3 { color: rgba(255,255,255,.95); }

@@ -8,6 +8,7 @@ import { registrarPantalla, ir } from '../ui/router.js';
 import { saldosCuentas, movimientosDeCuenta } from '../core/capital.js';
 import { formatoPesos } from '../core/dinero.js';
 import { formatoCorto, hoy } from '../core/fechas.js';
+import { partesCapital, textoCapital } from '../core/inicio.js';
 import { abrirMovimiento } from './registrar.js';
 import { abrirPagar } from './prestamo-acciones.js';
 import { abrirRef } from '../modulos/registro.js';
@@ -133,12 +134,14 @@ function renderCuentas(cont) {
   const filas = saldosCuentas(store.datos());
   const activas = filas.filter((x) => !x.cuenta.archivada);
   const archivadas = filas.filter((x) => x.cuenta.archivada);
+  const cap = partesCapital(store.datos(), hoy());
   const total = filas.reduce((s, x) => s + x.saldo, 0); // igual que capitalTotal: incluye archivadas
   pintar(cont, html`
     <div class="pila pila--grande">
       <div class="tarjeta">
         <div class="texto-2">Total en cuentas</div>
         ${cifra(total, { tam: 'xl', signo: total < 0 })}
+        ${cap.enLaCalle > 0 ? html`<div class="texto-2">Mi plata en total ${formatoPesos(cap.total)}. ${textoCapital(cap)}</div>` : ''}
       </div>
       ${activas.length
         ? html`<div class="lista">${activas.map(filaCuenta)}</div>`

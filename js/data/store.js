@@ -12,6 +12,7 @@ const CON_ACTIVIDAD = [
   'cuentas', 'clientes', 'prestamos', 'pagos', 'movimientos',
   'recurrentes', 'productos', 'movInventario', 'servicios', 'serviciosPrestados', 'comisiones',
   'deudas', 'pagosDeuda', 'tarjetas', 'comprasTarjeta', 'pagosTarjeta', 'ajustesExtracto', 'metas', 'aportesMeta',
+  'equipo', 'pagosEquipo', 'cierres',
 ];
 let perfilActual = null;
 let bd = null;

@@ -8,7 +8,9 @@ import { saldoCuenta } from '../core/capital.js';
 import { revisarPesos } from '../core/dinero.js';
 import { hoy } from '../core/fechas.js';
 import { normalizarNombre } from '../core/nota.js';
-import { PERFILES_GUIA, CATEGORIAS_PERFIL, categoriasACrear, perfilDeGuia, perfilesDeGuia, perfilesDe, resumenPerfil, queCambia, usaNegocios, trabajaPorCuentaPropia } from '../core/perfil.js';
+import { PERFILES_GUIA, CATEGORIAS_PERFIL, categoriasACrear, perfilDeGuia, perfilesDeGuia, perfilesDe, resumenPerfil, queCambia, usaNegocios, trabajaPorCuentaPropia, TIPOS_NEGOCIO, alternarTipo, negociosDeTipos } from '../core/perfil.js';
+import { ofrecerRecordatorio } from '../ui/recordatorios.js';
+import { pausa } from './cuentas.js';
 import { normalizarRecurrente, validarRecurrente, fechaEsteMes } from '../core/recurrentes.js';
 
 const OPCIONES = [
@@ -37,7 +39,7 @@ const FIJOS = [
 ];
 
 const PASOS_TOTAL = 6;
-const PASOS = PASOS_TOTAL; // 0 bienvenida · 1 qué haces · 2 cuentas · 3 negocios · 4 fijos · 5 listo
+const PASOS = PASOS_TOTAL; // 0 qué negocio · 1 lo personal · 2 cuentas · 3 negocios · 4 fijos · 5 listo
 const TIPOS = [['efectivo', 'Efectivo'], ['nequi', 'Nequi'], ['nubank', 'Nubank'], ['banco', 'Banco'], ['inversion', 'Inversión'], ['otra', 'Otra']];
 
 // Primera fecha ≥ hoy que cae en ese día del mes (si el mes no tiene ese día, se pasa al siguiente: así la serie no se corre).
@@ -60,8 +62,13 @@ function estadoInicial() {
   const d = store.datos();
   const existentes = d.cuentas.filter((c) => !c.archivada);
   const mods = modulosEfectivos(d.ajustes, d);
+  const tipos = new Set(d.ajustes?.tiposNegocio || []);
+  if (d.ajustes?.perfil === 'tienda') tipos.add('tienda');
+  for (const id of perfilesDe(d.ajustes)) if (id === 'conductor' || id === 'domicilios') tipos.add(id);
   const est = {
     paso: 0,
+    tipos,
+    modsIni: new Set(mods),
     mods: new Set(mods),
     perfiles: new Set(perfilesDe(d.ajustes).filter((id) => PERFILES_GUIA.some((p) => p.id === id))),
     existentes,
@@ -83,7 +90,7 @@ function estadoInicial() {
 }
 
 // «Tus negocios» no tiene sentido sin actividad de negocio ni negocios ya creados.
-const saltaNegocios = (est) => !['compraventa', 'servicios', 'comisiones', 'prestamos'].some((m) => est.mods.has(m)) && !usaNegocios(store.datos());
+const saltaNegocios = (est) => !['compraventa', 'servicios', 'comisiones', 'prestamos'].some((m) => est.mods.has(m)) && !negociosDeTipos([...est.tipos]).length && !usaNegocios(store.datos());
 const totalPasos = (est) => (saltaNegocios(est) ? PASOS - 1 : PASOS);
 const numeroPaso = (est) => (saltaNegocios(est) && est.paso > 3 ? est.paso : est.paso + 1);
 
@@ -130,35 +137,44 @@ const cabeza = (emoji, titulo, texto) => html`
     ${texto ? html`<p class="texto-2">${texto}</p>` : ''}
   </div>`;
 
-function pasoBienvenida() {
+const chip = (on, accion, o) => html`
+  <button type="button" class="n-chip-grande ${on ? 'n-chip-grande--on' : ''}" aria-pressed="${on ? 'true' : 'false'}" data-accion="${accion}" data-id="${o.id}">
+    <span class="n-chip-grande__emoji" aria-hidden="true">${o.emoji}</span>
+    <span class="n-chip-grande__texto">${o.texto}${o.sub ? html`<small>${o.sub}</small>` : ''}</span>
+  </button>`;
+
+function pasoNegocio(est) {
   return html`
-    ${cabeza('👋', '¡Bienvenido a Luka$!', 'Vamos a dejarla lista para tu forma de trabajar. Son pocos pasos y todo se puede cambiar después.')}
-    <div class="n-guia__lista">
-      <div class="n-guia__punto"><span>💬</span><div><strong>Cuéntanos a qué te dedicas</strong><br><span class="texto-2">Así solo ves lo que necesitas.</span></div></div>
-      <div class="n-guia__punto"><span>👛</span><div><strong>Crea tus cuentas</strong><br><span class="texto-2">Efectivo, Nequi, banco… con lo que tienes hoy.</span></div></div>
-      <div class="n-guia__punto"><span>🏷️</span><div><strong>Pon tus negocios y gastos fijos</strong><br><span class="texto-2">Luka$ te avisa el día que toca pagar.</span></div></div>
-    </div>`;
+    ${cabeza('👋', '¿Qué negocio tienes?', 'Bienvenido a Luka$. Marca los que sean; todo se puede cambiar después.')}
+    <div class="n-guia__opciones">${TIPOS_NEGOCIO.map((o) => chip(est.tipos.has(o.id), 'toggle-tipo', o))}</div>`;
 }
 
-function pasoQueHaces(est) {
+// Lo de trabajo ya quedó con la primera pregunta: aquí solo sale si la persona ya lo tenía y ningún botón lo cubre.
+const DE_TRABAJO = ['prestamos', 'compraventa', 'servicios'];
+const opcionesPersonales = (est) => OPCIONES.filter((o) => !DE_TRABAJO.includes(o.id)
+  || (est.modsIni.has(o.id) && !TIPOS_NEGOCIO.some((t) => t.mod === o.id && est.tipos.has(t.id))));
+
+function pasoPersonal(est) {
   return html`
-    ${cabeza('🧭', '¿A qué te dedicas?', 'Elige todo lo que aplique. Lo puedes cambiar cuando quieras en Más › Mis módulos.')}
-    <div class="n-guia__opciones">
-      ${OPCIONES.map((o) => html`
-        <button type="button" class="n-chip-grande ${est.mods.has(o.id) ? 'n-chip-grande--on' : ''}" aria-pressed="${est.mods.has(o.id) ? 'true' : 'false'}" data-accion="toggle-modulo" data-id="${o.id}">
-          <span class="n-chip-grande__emoji" aria-hidden="true">${o.emoji}</span>
-          <span class="n-chip-grande__texto">${o.texto}${o.sub ? html`<small>${o.sub}</small>` : ''}</span>
-        </button>`)}
-    </div>
+    ${cabeza('🧭', '¿Y en lo personal?', 'Elige todo lo que aplique. Lo puedes cambiar cuando quieras en Más › Mis módulos.')}
+    <div class="n-guia__opciones">${opcionesPersonales(est).map((o) => chip(est.mods.has(o.id), 'toggle-modulo', o))}</div>
     <div class="n-guia__subtitulo">¿Y en tu día a día?</div>
-    <div class="n-guia__opciones">
-      ${PERFILES_GUIA.map((o) => html`
-        <button type="button" class="n-chip-grande ${est.perfiles.has(o.id) ? 'n-chip-grande--on' : ''}" aria-pressed="${est.perfiles.has(o.id) ? 'true' : 'false'}" data-accion="toggle-perfil" data-id="${o.id}">
-          <span class="n-chip-grande__emoji" aria-hidden="true">${o.emoji}</span>
-          <span class="n-chip-grande__texto">${o.texto}${o.sub ? html`<small>${o.sub}</small>` : ''}</span>
-        </button>`)}
-    </div>
+    <div class="n-guia__opciones">${PERFILES_GUIA.filter((o) => o.id !== 'conductor' && o.id !== 'domicilios').map((o) => chip(est.perfiles.has(o.id), 'toggle-perfil', o))}</div>
     <p class="campo__ayuda centro">Siempre tendrás cuentas, gastos, ingresos y gastos fijos.</p>`;
+}
+
+// Marcar un tipo prende su módulo o perfil; desmarcarlo quita solo lo que ese botón había puesto.
+function tocarTipo(est, id) {
+  const antes = est.tipos;
+  est.tipos = new Set(alternarTipo([...antes], id));
+  for (const t of TIPOS_NEGOCIO) {
+    const esta = est.tipos.has(t.id);
+    if (esta === antes.has(t.id)) continue;
+    if (t.perfil) { if (esta) est.perfiles.add(t.perfil); else est.perfiles.delete(t.perfil); }
+    if (t.mod && esta) est.mods.add(t.mod);
+    else if (t.mod && !est.modsIni.has(t.mod) && !TIPOS_NEGOCIO.some((x) => x.mod === t.mod && est.tipos.has(x.id))) est.mods.delete(t.mod);
+  }
+  sincronizarFijosPerfil(est);
 }
 
 function pasoCuentas(est) {
@@ -185,9 +201,11 @@ function pasoCuentas(est) {
 // R6: para un pensionado que no trabaja por su cuenta, «negocios» se llama de otra forma.
 const pensionSolo = (est) => est.perfiles.has('pensionado') && !trabajaPorCuentaPropia(est.mods, est.perfiles);
 
-const filasNegocios = (est) => [
-  ...Object.entries(NEGOCIOS_GUIA).filter(([mod]) => est.mods.has(mod)).map(([, [id, defecto]]) => ({ id, defecto, nombre: nombreNegocio(est, id, defecto), pista: id === 'neg-servicios' ? 'Ej. Despacho, Consultorio, Estudio' : '' })),
-];
+const filasNegocios = (est) => {
+  const deTipo = negociosDeTipos([...est.tipos]);
+  const resto = Object.entries(NEGOCIOS_GUIA).filter(([mod]) => est.mods.has(mod) && !deTipo.some((n) => n.mod === mod)).map(([, [id, nombre]]) => ({ id, nombre }));
+  return [...deTipo, ...resto].map(({ id, nombre: defecto }) => ({ id, defecto, nombre: nombreNegocio(est, id, defecto), pista: id === 'neg-servicios' ? 'Ej. Despacho, Consultorio, Peluquería' : '' }));
+};
 
 function pasoNegocios(est) {
   const sistema = filasNegocios(est);
@@ -354,8 +372,7 @@ async function terminar(est) {
     if (!c.creadoId) c.creadoId = (await store.crear('cuentas', { nombre: nombreCuenta, tipo: c.tipo, saldoInicial: Number.isInteger(c.saldo) ? c.saldo : 0, archivada: false })).id;
     claves.set(c.key, c.creadoId);
   }
-  for (const [mod, [id, defecto]] of Object.entries(NEGOCIOS_GUIA)) {
-    if (!est.mods.has(mod)) continue;
+  for (const { id, defecto } of filasNegocios(est)) {
     const nombre = (nombreNegocio(est, id, defecto) || '').trim() || defecto;
     const actual = store.obtener('negocios', id);
     if (!actual || actual.nombre !== nombre) await store.fijar('negocios', id, { nombre });
@@ -392,8 +409,8 @@ async function terminar(est) {
   if (est.fijos.some((f) => f.categoriaId === 'cat-sueldo' && f.recId) && !store.datos().categorias.some((c) => !c.deleted && c.id === sueldo.id)) {
     await store.fijar('categorias', sueldo.id, { nombre: sueldo.nombre, emoji: sueldo.emoji, tipo: sueldo.tipo, deleted: false });
   }
-  const ajustesGuia = { modulos, guia: 'hecha', perfiles: perfilesDeGuia([...est.perfiles]) };
-  if (store.datos().ajustes?.perfil !== 'tienda') ajustesGuia.perfil = perfilDeGuia([...est.perfiles]);
+  const ajustesGuia = { modulos, guia: 'hecha', perfiles: perfilesDeGuia([...est.perfiles]), tiposNegocio: [...est.tipos] };
+  ajustesGuia.perfil = est.tipos.has('tienda') ? 'tienda' : perfilDeGuia([...est.perfiles]);
   const letra = ofreceLetra(est);
   if (letra) ajustesGuia.letraGrande = est.letraGrande;
   await store.guardarAjustes(ajustesGuia);
@@ -401,6 +418,8 @@ async function terminar(est) {
   celebrar('¡Luka$ está lista!');
   if (yaTenias.length) toast(`Ya tenías: ${yaTenias.join(', ')}. No se duplicaron.`, { duracion: 7000 });
   if (omitidos) toast(`${omitidos} gasto${omitidos === 1 ? '' : 's'} fijo${omitidos === 1 ? '' : 's'} sin valor o sin cuenta no se guardó. Puedes agregarlo en Más › Gastos e ingresos fijos`, { duracion: 7000 });
+  await ofrecerRecordatorio();
+  await pausa(); // la hoja cierra volviendo en el historial: sin esto, ese «atrás» deshace el salto a Inicio
   ir('inicio');
 }
 
@@ -418,7 +437,7 @@ registrarPantalla('guia', {
   render(cont) {
     const est = estadoInicial();
     const vista = () => {
-      const cuerpo = [pasoBienvenida, pasoQueHaces, pasoCuentas, pasoNegocios, pasoFijos, pasoListo][est.paso](est);
+      const cuerpo = [pasoNegocio, pasoPersonal, pasoCuentas, pasoNegocios, pasoFijos, pasoListo][est.paso](est);
       const ultimo = est.paso === PASOS - 1;
       return html`
         <div class="n-guia">
@@ -430,7 +449,7 @@ registrarPantalla('guia', {
           <div class="rc-guia-espacio" aria-hidden="true"></div>
           <div class="n-guia__pie">
             ${est.paso > 0 ? boton('Atrás', { variante: 'secundario', attrs: { 'data-accion': 'atras' } }) : ''}
-            ${ultimo ? boton('Terminar', { attrs: { 'data-accion': 'terminar' } }) : boton(est.paso === 0 ? 'Empezar' : 'Siguiente', { attrs: { 'data-accion': 'siguiente' } })}
+            ${ultimo ? boton('Terminar', { attrs: { 'data-accion': 'terminar' } }) : boton('Siguiente', { attrs: { 'data-accion': 'siguiente' } })}
           </div>
         </div>`;
     };
@@ -463,6 +482,7 @@ registrarPantalla('guia', {
         pintar();
       }
       else if (a === 'atras') { est.paso = Math.max(0, est.paso - 1); if (est.paso === 3 && saltaNegocios(est)) est.paso = 2; pintar(); }
+      else if (a === 'toggle-tipo') { tocarTipo(est, el.dataset.id); pintar(false); }
       else if (a === 'toggle-perfil') { const id = el.dataset.id; if (est.perfiles.has(id)) est.perfiles.delete(id); else est.perfiles.add(id); if (id === 'pensionado' && !est.letraTocada) est.letraGrande = est.perfiles.has(id); sincronizarFijosPerfil(est); pintar(false); }
       else if (a === 'toggle-modulo') { const id = el.dataset.id; if (est.mods.has(id)) est.mods.delete(id); else est.mods.add(id); sincronizarFijosPerfil(est); pintar(false); }
       else if (a === 'toggle-letra') { est.letraGrande = !est.letraGrande; est.letraTocada = true; pintar(false); }

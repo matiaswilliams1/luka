@@ -52,7 +52,7 @@ export function tarjetaConsejo(c, { clase = '' } = {}) {
     : html`<div class="di-consejo di-consejo--${c.tono} ${clase}">${cuerpo}</div>`;
 }
 
-const SALIDAS = [['gastos', 'En gastos'], ['mercancia', 'Compras de mercancía'], ['prestaste', 'Préstamos que entregaste'], ['tarjetas', 'Pagos de tarjeta'], ['deudas', 'Pagos de deudas'], ['otros', 'Otros']];
+const SALIDAS = [['gastos', 'En gastos'], ['mercancia', 'Compras de mercancía'], ['prestaste', 'Préstamos que entregaste'], ['tarjetas', 'Pagos de tarjeta'], ['deudas', 'Pagos de deudas'], ['equipo', 'Pagos a tu equipo o socios'], ['otros', 'Otros']];
 
 // Si las cuentas bajaron y parte fue plata prestada, se explica de qué se compone «Salió» (X3: sin restas, suma lo mismo).
 // `prestadoPorCobrar` = lo que aún deben de eso (X51); si no viene, todo. Mientras lo deban, la baja no se pinta en rojo.
@@ -62,7 +62,7 @@ export function explicarBaja(bal) {
   if (!prestoMucho(bal)) return '';
   const s = bal.salioPor, deben = aunDeben(bal);
   const partes = [`Prestaste ${formatoPesos(s.prestaste)}`, `gastaste ${formatoPesos(s.gastos)}`,
-    ...[[s.deudas, 'pagaste', 'de deudas'], [s.tarjetas, 'pagaste', 'de tarjetas'], [s.mercancia, 'compraste', 'de mercancía'], [s.otros, 'salieron', 'por otros motivos']]
+    ...[[s.deudas, 'pagaste', 'de deudas'], [s.tarjetas, 'pagaste', 'de tarjetas'], [s.mercancia, 'compraste', 'de mercancía'], [s.equipo, 'pagaste', 'a tu equipo o socios'], [s.otros, 'salieron', 'por otros motivos']]
       .filter(([v]) => v > 0).map(([v, verboP, de]) => `${verboP} ${formatoPesos(v)} ${de}`)];
   const texto = `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}.`;
   const tuyo = deben >= s.prestaste ? ' Lo prestado sigue siendo tuyo: te lo deben.' : deben > 0 ? ` De lo prestado aún te deben ${formatoPesos(deben)}: eso sigue siendo tuyo.` : '';
@@ -86,18 +86,21 @@ export function bloquePlata(bal, { desdeEntro = [] } = {}) {
 // «Ganancia por negocio»: una línea de cuentas por negocio. Sin filas, no hay nada.
 export function bloqueGanancia(filas) {
   return (filas || []).map((g) => {
-    const pierde = g.teDejo < 0;
+    const suelto = g.sueltoSinCosto || 0;
+    const noSe = suelto > 0 && g.teDejo <= 0; // con ventas sin costo no se puede decir que perdió
+    const pierde = g.teDejo < 0 && !noSe;
     const soloIntereses = g.vendiste === 0 && (g.intereses > 0 || g.noPagaron > 0); // prestamista: no hubo ventas, solo intereses; sin «Facturaste $0» ni un 100 % sin sentido
     return html`<section class="tarjeta pila pila--chica di-ganancia" aria-label="Ganancia de ${g.nombre}">
       <h3 class="tarjeta__titulo">${g.nombre}</h3>
       ${soloIntereses ? '' : html`<div class="di-linea"><span>${g.conVentas ? 'Vendiste' : 'Facturaste'}</span><strong>${formatoPesos(g.vendiste)}</strong></div>`}
+      ${g.fiadoSinCosto > 0 ? html`<p class="texto-2 di-nota di-gris">Además fiaste ${formatoPesos(g.fiadoSinCosto)} sin anotar el costo: no se cuenta en la ganancia</p>` : ''}
       ${g.intereses > 0 ? html`<div class="di-linea"><span class="${soloIntereses ? '' : 'texto-2'}">${soloIntereses ? 'Intereses cobrados' : '+ Intereses cobrados'}</span><strong>${formatoPesos(g.intereses)}</strong></div>` : ''}
       ${lineas([['− Costo de lo vendido', g.costo - g.perdido], ['− Mercancía perdida', g.perdido]])}
       ${g.negocioId === 'neg-personal' ? '' : html`<div class="di-linea"><span class="texto-2">− Gastos del negocio</span><strong>${formatoPesos(g.gastos)}</strong></div>`}
-      ${lineas([['− Comprado con tarjeta (se paga después)', g.conTarjeta], ['− Prestado que no te pagaron', g.noPagaron]])}
-      <div class="di-linea di-linea--total ${pierde ? 'di-cambio--baja' : 'di-cambio--sube'}"><span>${pierde ? '= Perdiste' : g.sinCobrar > 0 ? '= Ganancia facturada' : '= Te dejó'}</span><strong>${formatoPesos(Math.abs(g.teDejo))}${g.porcentaje === null || soloIntereses ? '' : ` (${g.porcentaje} %)`}</strong></div>
+      ${lineas([['− La parte de tu equipo o socios', g.equipo], ['− Comprado con tarjeta (se paga después)', g.conTarjeta], ['− Prestado que no te pagaron', g.noPagaron]])}
+      ${suelto > 0 ? html`<p class="texto-2 di-nota di-gris">${noSe ? `No sabemos cuánto ganaste: hay ${formatoPesos(suelto)} en ventas sin costo anotado` : `Sin contar ${formatoPesos(suelto)} sin costo anotado`}</p>` : ''}
+      ${noSe ? '' : html`<div class="di-linea di-linea--total ${pierde ? 'di-cambio--baja' : 'di-cambio--sube'}"><span>${pierde ? '= Perdiste' : g.sinCobrar > 0 ? '= Ganancia facturada' : '= Te dejó'}</span><strong>${formatoPesos(Math.abs(g.teDejo))}${g.porcentaje === null || soloIntereses ? '' : ` (${g.porcentaje} %)`}</strong></div>`}
       ${g.sinCobrar > 0 && !pierde ? html`<div class="di-linea"><span class="texto-2">Ya cobrado de lo facturado</span><strong>${formatoPesos(Math.max(0, g.vendiste + g.intereses - g.sinCobrar - g.ventaNoPagada))}</strong></div>` : ''}
-      ${g.fiadoSinCosto > 0 ? html`<p class="texto-2 di-nota di-gris">Fiado sin detalle de producto: ${formatoPesos(g.fiadoSinCosto)} (sin costo anotado, no cuenta en la ganancia)</p>` : ''}
       ${g.sinCobrar > 0 ? html`<p class="texto-2 di-nota di-gris">De esto, facturado sin cobrar: ${formatoPesos(g.sinCobrar)}</p>` : ''}
     </section>`;
   });
@@ -244,7 +247,6 @@ function mostrarDetalleMes(cont, el) {
 registrarPantalla('reportes', {
   titulo: 'Reportes',
   pestaña: 'reportes',
-  atras: 'inicio',
   render: async (cont) => {
     escuchas.get(cont)?.();
     try { pintarReportes(cont); } catch (e) { console.error('Reportes:', e?.message); montar(cont, html`<div class="tarjeta"><p class="texto-2 centro">No pudimos armar los reportes. Tus datos están a salvo.</p></div>`); }

@@ -11,22 +11,24 @@ import { negocioAlGuardar, mostrarNegocio } from '../core/perfil.js';
 import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { opcionesClientes, conectarNuevoCliente, cuentaPorDefecto } from './inventario.js';
 import * as inventario from './inventario.js';
+import { abrirPromesa } from './prestamo-acciones.js';
 
 const totalDe = (abiertos) => abiertos.reduce((s, x) => s + x.saldo, 0);
 
-export async function abrirFiadoRapido({ clienteId = null } = {}) {
+export async function abrirFiadoRapido({ clienteId = null, valor = null } = {}) {
   const d = store.datos();
   const hoyF = hoy();
-  const negocioIni = negocioAlGuardar('', null, (d.negocios.find((n) => n.id === 'neg-compraventa') || d.negocios.find((n) => n.id !== 'neg-personal') || { id: 'neg-personal' }).id);
+  const propios = d.negocios.filter((n) => !n.deleted && n.id !== 'neg-personal' && n.id !== 'neg-prestamos'); // un fiado es mercancía, no préstamo
+  const negocioIni = negocioAlGuardar('', null, (propios.find((n) => n.id === 'neg-compraventa') || propios[0] || { id: 'neg-personal' }).id);
   const conInventario = modulosEfectivos(d.ajustes, d).has('compraventa') && (d.productos || []).some((x) => !x.deleted);
   return hojaForm({
     titulo: 'Le fié a alguien',
     contenido: html`
       <form class="pila" novalidate>
         ${selector({ nombre: 'clienteId', etiqueta: '¿A quién?', valor: clienteId || '', opciones: opcionesClientes(d, 'Elige a quién le fías'), requerido: true })}
-        ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: null, requerido: true })}
+        ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor, requerido: true })}
         ${campoTexto({ nombre: 'nota', etiqueta: '¿Qué se llevó? (opcional)', placeholder: 'Ej: Mercado de la semana' })}
-        ${mostrarNegocio(d) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: negocioIni, opciones: d.negocios.map((n) => ({ valor: n.id, texto: n.nombre })) }) : ''}
+        ${mostrarNegocio(d) && propios.length !== 1 ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: negocioIni, opciones: d.negocios.map((n) => ({ valor: n.id, texto: n.nombre })) }) : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoyF, requerido: true, max: hoyF })}
         ${campoFecha({ nombre: 'fechaCobro', etiqueta: '¿Cuándo te paga? (opcional)', valor: '' })}
         ${conInventario ? boton('Escoger productos del inventario', { variante: 'secundario', bloque: true, attrs: { 'data-inventario': '1' } }) : ''}
@@ -78,6 +80,7 @@ export async function abrirAbonoFiado(clienteId = null) {
       <form class="pila" novalidate>
         ${selector({ nombre: 'clienteId', etiqueta: '¿Quién abona?', valor: ini, opciones: [{ valor: '', texto: 'Elige el cliente' }, ...conDeuda.map((c) => ({ valor: c.id, texto: c.nombre }))], requerido: true })}
         <p class="texto-2" data-debe aria-live="polite"></p>
+        ${boton('Quedó de pagar…', { variante: 'secundario', attrs: { 'data-quedo': '1' } })}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor del abono', valor: ini ? debeDe(ini) : null, requerido: true })}
         ${selector({ nombre: 'cuentaId', etiqueta: 'Cuenta a la que entra', valor: cuentaPorDefecto(d) || '', opciones: opcionesCuentas(d), requerido: true })}
         <p class="texto-3">Se descuenta primero de lo más viejo.</p>
@@ -103,6 +106,12 @@ export async function abrirAbonoFiado(clienteId = null) {
       $('[data-aparte]', form).hidden = !prestamo;
       if (prestamo) $('[data-ver]', form).setAttribute('href', `#/prestamo?id=${prestamo.id}`);
     };
+    $('[data-quedo]', form).addEventListener('click', () => {
+      const ids = todos.filter((x) => x.prestamo.clienteId === F('clienteId').value).map((x) => x.prestamo.id);
+      if (!ids.length) { toast('Elige primero el cliente'); return; }
+      cerrar(null);
+      setTimeout(() => abrirPromesa(ids), 60); // deja que la hoja anterior termine de cerrar
+    });
     $('[data-ver]', form).addEventListener('click', (ev) => { ev.preventDefault(); location.replace(ev.currentTarget.getAttribute('href')); });
     F('clienteId').addEventListener('change', () => { pintarDebe(true); pintarReparto(); });
     form.addEventListener('input', pintarReparto);

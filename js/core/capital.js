@@ -2,6 +2,7 @@
 // No importa motores de otras piezas: lee los campos del esquema.
 import { estadoPrestamo } from './prestamos.js';
 import { hoy as hoyBogota } from './fechas.js';
+import { opcionesPago } from './anotar.js';
 
 const vivos = (l) => (l || []).filter((x) => !x.deleted);
 const por = (lista, id) => vivos(lista).find((x) => x.id === id);
@@ -62,6 +63,10 @@ export function entradas(datos) {
     const t = por(datos.tarjetas, g.tarjetaId);
     poner(g.cuentaId, g.fecha, -g.valor, `Pago tarjeta ${t ? t.nombre : ''}`.trim(), g.nota, 'pagosTarjeta', g.id, g.createdAt);
   }
+  for (const g of vivos(datos.pagosEquipo)) {
+    const p = (datos.equipo || []).find((x) => x.id === g.equipoId); // aunque se haya borrado, el pago conserva su nombre
+    poner(g.cuentaId, g.fecha, -g.valor, `Pago a ${p ? p.nombre : g.nombre || 'tu equipo'}`, g.nota, 'pagosEquipo', g.id, g.createdAt, false, g.negocioId);
+  }
   return out;
 }
 
@@ -90,6 +95,14 @@ export function saldosCuentas(datos) {
     cuenta,
     saldo: saldoInicialReal(datos, cuenta) + todas.reduce((s, e) => (e.cuentaId === cuenta.id ? s + e.valor : s), 0),
   }));
+}
+
+// La cuenta propuesta si alcanza para `valor`; si no, la que más tenga entre las que alcanzan (sin inversiones); si ninguna, la misma.
+export function cuentaQueAlcance(datos, id, valor) {
+  if (!id || !(valor > 0)) return id;
+  const saldos = Object.fromEntries(saldosCuentas(datos).map((x) => [x.cuenta.id, x.saldo]));
+  if (saldos[id] >= valor) return id;
+  return opcionesPago({ cuentas: datos.cuentas, saldos, valor, cuentaId: id })[0]?.id || id;
 }
 
 export function movimientosDeCuenta(datos, cuentaId) {
