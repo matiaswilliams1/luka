@@ -17,7 +17,7 @@ import { esTienda, palabrasCredito, mostrarNegocio, negocioAlGuardar } from '../
 import { validarDeuda } from '../core/deudas.js';
 import {
   estadoProducto, valorInventario, validarCompra, validarVenta, crearVentaCredito,
-  deudaProveedor, juntarLineas, validarCarrito, crearVentaCarrito, planBorrarVenta, compraDeTarjeta,
+  deudaProveedor, cambiosDeudaCompra, deudaSinCambiar, juntarLineas, validarCarrito, crearVentaCarrito, planBorrarVenta, compraDeTarjeta,
 } from '../core/inventario.js';
 import { validarCompraTarjeta } from '../core/tarjetas.js';
 import { estadoDe } from './tarjetas.js';
@@ -420,6 +420,7 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
   const prodIni = productos.find((p) => p.id === pid) || productos[0];
   const deudaEd = editado?.deudaId ? (d.deudas.find((x) => x.id === editado.deudaId && !x.deleted) || null) : null;
   const fiadaEd = !!editado?.deudaId;
+  const cuotasEnDeudas = !!deudaEd && !deudaSinCambiar(deudaEd, editado.valor); // ya tiene cuotas u otro trato: la fecha se cambia allá
   const fechaIni = editado?.fecha || hoy();
   let pagoManual = !!deudaEd; // si la persona ya eligió el día de pago, no se mueve solo
 
@@ -442,7 +443,8 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
         </div>` : ''}
         <div class="pila" data-solo="deuda"${modoIni === 'deuda' ? '' : ' hidden'}>
           ${campoTexto({ nombre: 'proveedor', etiqueta: 'Proveedor', valor: editado?.proveedor || deudaEd?.acreedor || '', placeholder: '¿A quién le debes?' })}
-          ${campoFecha({ nombre: 'fechaPago', etiqueta: '¿Cuándo le pagas?', valor: deudaEd?.fechaPrimeraCuota || sumarDias(fechaIni, 15) })}
+          <div${cuotasEnDeudas ? ' hidden' : ''}>${campoFecha({ nombre: 'fechaPago', etiqueta: '¿Cuándo le pagas?', valor: deudaEd?.fechaPrimeraCuota || sumarDias(fechaIni, 15) })}</div>
+          ${cuotasEnDeudas ? html`<p class="texto-2">Las cuotas y las fechas de esta deuda se cambian en «Ver deuda».</p>` : ''}
           <p class="texto-3">Sube el inventario y queda una deuda sin intereses con tu proveedor. Te avisa en «Hoy» cuando toque pagar.</p>
         </div>
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: fechaIni, requerido: true })}
@@ -469,7 +471,7 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
         ${filaVivo('Costo por unidad de esta compra', formatoPesos(Math.round(valor / u)))}
         <div class="ng-vivo__fila"><span class="texto-2">Costo promedio queda en ${ayuda('costo-promedio')}</span><b>${formatoPesos(Math.round(e.costoPromedio))}</b></div>
         ${filaVivo('Tendrás', unidadesTexto(e.unidades))}
-        ${modoPago() === 'deuda' && prov && esFechaValida(F('fechaPago').value) ? html`<div class="ng-vivo__fila"><b>Lo quedo debiendo a ${prov} · paga el ${formatoCorto(F('fechaPago').value)}</b></div>` : ''}`);
+        ${modoPago() === 'deuda' && !cuotasEnDeudas && prov && esFechaValida(F('fechaPago').value) ? html`<div class="ng-vivo__fila"><b>Lo quedo debiendo a ${prov} · paga el ${formatoCorto(F('fechaPago').value)}</b></div>` : ''}`);
     };
     const sincronizar = (origen) => {
       const m = modoPago();
@@ -511,16 +513,20 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
       if (p && val.ok && hipotesis(p, unidades, valor, v.fecha).minUnidades < 0) errores.unidades = 'Con ese cambio te quedarían unidades negativas: ya vendiste más';
       const proveedor = String(v.proveedor || '').trim();
       const fechaPago = v.fechaPago || '';
-      let deuda = null;
+      let deuda = null, cambiosDeuda = {};
       if (aDeuda) {
         if (!proveedor) errores.proveedor = '¿A quién le debes?';
         if (!esFechaValida(fechaPago)) errores.fechaPago = 'Elige cuándo le pagas';
-        else if (esFechaValida(v.fecha) && fechaPago < v.fecha) errores.fechaPago = 'No puede ser antes de la compra';
+        else if (!cuotasEnDeudas && esFechaValida(v.fecha) && fechaPago < v.fecha) errores.fechaPago = 'No puede ser antes de la compra';
         if (deudaEd && valor !== editado.valor && pagosDeLaDeuda(deudaEd.id).length) errores.valor = 'Esta compra ya tiene pagos al proveedor: no se puede cambiar el valor';
         if (!Object.keys(errores).length) {
           deuda = deudaProveedor({ id: deudaEd?.id || nuevoId(), compraId: id || nuevoId(), proveedor, valor, fecha: v.fecha, fechaPago, negocioId: p.negocioId, producto: p.nombre, unidades });
-          const vd = validarDeuda(deuda);
-          if (!vd.ok) { if (vd.errores.acreedor) errores.proveedor = vd.errores.acreedor; if (vd.errores.fechaPrimeraCuota) errores.fechaPago = vd.errores.fechaPrimeraCuota; if (vd.errores.totalPagar) errores.valor = vd.errores.totalPagar; }
+          if (deudaEd) {
+            const antes = { proveedor: editado.proveedor || deudaEd.acreedor, valor: editado.valor, fecha: editado.fecha, fechaPago: deudaEd.fechaPrimeraCuota, negocioId: editado.negocioId, producto: store.obtener('productos', editado.productoId)?.nombre, unidades: editado.unidades };
+            cambiosDeuda = cambiosDeudaCompra(deudaEd, antes, { proveedor, valor, fecha: v.fecha, fechaPago, negocioId: p.negocioId, producto: p.nombre, unidades });
+          }
+          const vd = validarDeuda(deudaEd ? { ...deudaEd, ...cambiosDeuda } : deuda);
+          if (!vd.ok) { if (vd.errores.acreedor) errores.proveedor = vd.errores.acreedor; if (vd.errores.fechaPrimeraCuota) errores.fechaPago = vd.errores.fechaPrimeraCuota; if (vd.errores.totalPagar || vd.errores.valorCuota) errores.valor = vd.errores.totalPagar || vd.errores.valorCuota; }
         }
       }
       if (fiadaEd && deudaEd && !aDeuda && pagosDeLaDeuda(deudaEd.id).length) { toast('Esta compra ya tiene pagos al proveedor. Borra primero los pagos en Deudas.', { tipo: 'error', duracion: 5000 }); return; }
@@ -559,7 +565,7 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
       if (aDeuda) {
         const campos = { ...base, ...sinEnlaces, deudaId: deuda.id, proveedor };
         if (editado) {
-          if (deudaEd) { const { id: _i, compraId: _c, ...cambiosDeuda } = deuda; await store.actualizar('deudas', deuda.id, cambiosDeuda); }
+          if (deudaEd) { if (Object.keys(cambiosDeuda).length) await store.actualizar('deudas', deudaEd.id, cambiosDeuda); }
           else await store.crear('deudas', deuda); // la deuda original ya no existía: se vuelve a crear
           await store.actualizar('movInventario', id, campos);
           await soltarAnterior();

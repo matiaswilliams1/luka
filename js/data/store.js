@@ -2,6 +2,7 @@
 import { COLECCIONES, documentoVacio, migrar, nuevoId, ajustesPorDefecto, registrosDanados } from './esquema.js';
 import { unirDocumentos } from './union.js';
 import { hoy } from '../core/fechas.js';
+import { conBitacora } from '../core/deudas.js';
 import * as db from './db.js';
 import * as auth from './auth.js';
 import * as drive from './drive.js';
@@ -143,7 +144,8 @@ export async function actualizar(col, id, cambios) {
   validar(col);
   const r = doc.colecciones[col].find((x) => x.id === id);
   if (!r) throw new Error('Registro no encontrado');
-  Object.assign(r, cambios, { id, createdAt: r.createdAt, updatedAt: ahora() });
+  const t = ahora();
+  Object.assign(r, col === 'deudas' ? conBitacora(r, cambios, t) : cambios, { id, createdAt: r.createdAt, updatedAt: t });
   pend.set(`${col}:${id}`, r.updatedAt);
   await confirmarCambio({ col, tipo: 'actualizar' });
   return r;

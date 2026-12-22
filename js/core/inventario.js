@@ -134,6 +134,25 @@ export function deudaProveedor({ id, compraId, proveedor, valor, fecha, fechaPag
   };
 }
 
+/** Editar la compra solo lleva a su deuda lo que cambió en la compra: las cuotas, la tasa, las notas y el estado puestos en Deudas se quedan.
+ * antes y ahora: lo que decía y lo que dice la compra ({ proveedor, valor, fecha, fechaPago, negocioId, producto, unidades }). */
+export function cambiosDeudaCompra(deuda, antes, ahora) {
+  const [a, b] = [antes, ahora].map((c) => deudaProveedor({ ...c, id: deuda.id, compraId: deuda.compraId }));
+  const c = Object.fromEntries(Object.entries(b).filter(([k, v]) => a[k] !== v));
+  if (c.notas !== undefined && deuda.notas && !/^Mercancía: .+ \(\d+ u\.\)$/.test(deuda.notas)) delete c.notas;
+  if (deudaSinCambiar(deuda, antes.valor)) return c;
+  for (const k of ['fechaInicio', 'fechaPrimeraCuota', 'totalPagar', 'valorCuota']) delete c[k];
+  if (ahora.valor === antes.valor) return c;
+  // Con otro valor se conservan las cuotas: si debía todo (o con intereses), sube o baja en proporción; si había dado una parte, la diferencia va a la deuda.
+  const nuevo = (v) => (v < antes.valor ? v + ahora.valor - antes.valor : Math.round((v * ahora.valor) / antes.valor));
+  if (deuda.saldoCapital > 0) c.saldoCapital = nuevo(deuda.saldoCapital);
+  c.totalPagar = nuevo(deuda.totalPagar);
+  if (!deuda.soloIntereses) c.valorCuota = Math.round(c.totalPagar / deuda.numCuotas);
+  return c;
+}
+/** La deuda sigue siendo un solo pago por el valor de la compra: la fecha se puede mover desde la compra. */
+export const deudaSinCambiar = (d, valor) => !d.yaExistia && !d.cambios?.length && !d.soloIntereses && !(d.tasaMensual > 0) && d.numCuotas === 1 && d.totalPagar === valor;
+
 /** X17: el registro de la tarjeta de una compra de mercancía. Es deuda de la tarjeta, no gasto. */
 export function compraDeTarjeta({ movInventarioId, tarjetaId, cuotas, valor, fecha, producto, unidades, negocioId, nota }) {
   return {

@@ -64,8 +64,10 @@ export function bloquesInicio(datos) {
 
 export function itemsFecha(datos, { desde, hasta, hoy }) {
   const out = [];
-  for (const m of deActivos(datos)) {
-    if (!m.fechas) continue;
+  // `avisaSiempre`: apagar la sección la esconde del menú, pero lo que vence se sigue avisando.
+  const a = activos(datos);
+  for (const m of modulos()) {
+    if (!m.fechas || !(a.has(m.id) || m.avisaSiempre)) continue;
     for (const it of seguro(m.id, () => m.fechas(datos, { desde, hasta, hoy }) || [], [])) out.push({ modulo: m.id, ...it });
   }
   return out.sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : String(a.titulo).localeCompare(String(b.titulo), 'es')));

@@ -344,6 +344,8 @@ export function guardarDesdeHoy(d, campos, pagosDeuda, hoy, ahora) {
   const historia = { saldoCapital: d.saldoCapital ?? null, saldoFecha: d.saldoFecha ?? null, saldoEn: d.saldoEn ?? null, saldosAnteriores: d.saldosAnteriores || [] };
   const antes = deudaDeHoy(d, pagosDeuda, hoy), pagada = antes.pagadas > 0 && !estadoDeuda(d, pagosDeuda, hoy).saldo;
   const cambio = { fecha: hoy, en: ahora, pagadas: antes.pagadas };
+  const condiciones = Object.fromEntries(CONDICIONES.map((k) => [k, d[k] ?? null]));
+  let inicio = cambiosDe(d).length ? d.condicionesIniciales : condiciones, corregido = false;
   if (campos.yaExistia) {
     if (!validarDeuda({ ...campos, cambios: null, acreedor: 'x' }).ok) return campos; // el formulario muestra el error
     const otroSaldo = campos.saldoCapital > 0 && campos.saldoCapital !== antes.saldoCapital;
@@ -361,25 +363,95 @@ export function guardarDesdeHoy(d, campos, pagosDeuda, hoy, ahora) {
       Object.assign(historia, { saldoCapital: campos.saldoCapital, saldoFecha: hoy, saldoEn: ahora });
     }
   } else {
-    // Deuda anotada desde el principio: el formulario muestra el trato completo. Solo si suben o bajan la cuota y eso dañaría las ya pagadas, vale para las que faltan.
+    // Deuda anotada desde el principio: el formulario muestra el trato completo y lo que se corrige vale desde el comienzo.
+    // La cuota es la excepción: si cambiarla dañaría las ya pagadas, vale para las que faltan, también cuando después se corrige otra cosa.
     const limpia = (l) => !l.cuotas.some((c) => c.faltante > 0 && c.abonado > 0) && l.cuotas.filter((c) => c.faltante <= 0).length >= antes.pagadas;
-    const soloCuota = firma({ ...d, ...campos, valorCuota: 0, totalPagar: 0 }) === firma({ ...d, valorCuota: 0, totalPagar: 0 }) && campos.valorCuota > 0 && campos.valorCuota !== d.valorCuota;
-    if (firma({ ...d, ...campos }) !== firma(d) && (!soloCuota || !antes.pagadas || pagada || limpia(libro({ ...d, ...campos, id: d.id }, pagosDeuda, hoy)))) return campos;
-    if (soloCuota) cambio.valorCuota = campos.valorCuota;
+    const otraCuota = campos.valorCuota > 0 && campos.valorCuota !== d.valorCuota;
+    const otroTrato = firma({ ...d, ...campos, valorCuota: 0, totalPagar: 0 }) !== firma({ ...d, valorCuota: 0, totalPagar: 0 });
+    if (firma({ ...d, ...campos }) !== firma(d)) {
+      const seCorrige = !otroTrato || (!d.yaExistia && !!campos.soloIntereses === !!d.soloIntereses && validarDeuda({ ...campos, cambios: [cambio], acreedor: 'x' }).ok);
+      const guardaPagadas = otraCuota ? !pagada && !limpia(libro({ ...d, ...campos, id: d.id }, pagosDeuda, hoy)) : cambiosDe(d).length > 0;
+      if (!antes.pagadas || !seCorrige || !guardaPagadas) return campos;
+    }
+    if (otraCuota) cambio.valorCuota = campos.valorCuota;
+    if (otroTrato) {
+      const mas = campos.numCuotas - d.numCuotas;
+      inicio = { ...inicio, numCuotas: inicio.numCuotas + mas, totalPagar: inicio.totalPagar + mas * inicio.valorCuota };
+      for (const k of ['fechaInicio', 'fechaPrimeraCuota', 'frecuencia', 'tasaMensual']) if ((campos[k] ?? null) !== (d[k] ?? null)) inicio[k] = campos[k] ?? null;
+      corregido = true;
+    }
   }
   const cambios = Object.keys(cambio).length > 3 ? [...cambiosDe(d), cambio] : cambiosDe(d);
-  const condiciones = Object.fromEntries(CONDICIONES.map((k) => [k, d[k] ?? null]));
   const nueva = { ...campos, ...historia, createdAt: d.createdAt, ...condiciones };
   if (!cambios.length) return { ...nueva, cambios: [] };
-  if (Object.keys(cambio).length > 3) {
-    nueva.condicionesIniciales = cambiosDe(d).length ? d.condicionesIniciales : condiciones;
+  nueva.condicionesIniciales = inicio;
+  if (corregido || Object.keys(cambio).length > 3) {
     Object.assign(nueva, { valorCuota: campos.valorCuota, frecuencia: campos.frecuencia, tasaMensual: campos.tasaMensual ?? null, soloIntereses: !!campos.soloIntereses });
     const { cuotas } = libro({ ...d, ...nueva, id: d.id, cambios, firmaCambios: firma(nueva) }, pagosDeuda, hoy);
     // Lo que se guarda como condiciones de hoy: todas las cuotas, con las ya pagadas.
     Object.assign(nueva, { numCuotas: cuotas.length, totalPagar: cuotas.reduce((s, c) => s + c.monto, 0), fechaPrimeraCuota: cuotas[0].fecha });
-    nueva.fechaInicio = [d.fechaInicio, nueva.fechaPrimeraCuota].sort()[0];
-  } else nueva.condicionesIniciales = d.condicionesIniciales;
+    nueva.fechaInicio = [corregido ? campos.fechaInicio : d.fechaInicio, nueva.fechaPrimeraCuota].sort()[0];
+  }
   return { ...nueva, cambios, firmaCambios: firma(nueva) };
+}
+
+// ---------- la misma deuda editada en dos aparatos sin internet ----------
+// `bitacora` guarda cómo era la deuda y qué escribió la persona en cada edición. Si dos aparatos editaron por aparte, se repiten todas en orden y no se pierde ninguna.
+// `en` es el updatedAt de la última edición anotada: si no coincide, algo la cambió sin anotarlo y manda el registro más reciente, como en las demás colecciones.
+const DEL_TRATO = [...CONDICIONES, 'saldoCapital', 'saldoFecha', 'saldoEn', 'saldosAnteriores', 'cambios', 'condicionesIniciales', 'firmaCambios', 'createdAt'];
+const igual = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+const bitacoraDe = (d) => (d.bitacora && d.bitacora.en === d.updatedAt ? d.bitacora : null);
+const loQueMuestra = (d, pagosDeuda, hoy) => (d.yaExistia ? deudaDeHoy(d, pagosDeuda, hoy) : { ...d, pagadas: 0 });
+
+// Lo que la persona cambió en el formulario. Las cuotas se guardan contando las ya pagadas.
+export function edicionDeuda(d, campos, pagosDeuda, hoy) {
+  const antes = loQueMuestra(d, pagosDeuda, hoy), trato = {};
+  const { frecuencia, tasaMensual, soloIntereses, fechaInicio } = d;
+  const previo = { ...antes, frecuencia, tasaMensual, soloIntereses, fechaInicio };
+  for (const k of ['valorCuota', 'frecuencia', 'fechaPrimeraCuota', 'tasaMensual', ...(d.yaExistia ? ['saldoCapital'] : ['fechaInicio'])]) if (!igual(campos[k], previo[k])) trato[k] = campos[k] ?? null;
+  if (!!campos.soloIntereses !== !!soloIntereses) trato.soloIntereses = !!campos.soloIntereses;
+  if (campos.numCuotas !== antes.numCuotas) trato.numCuotas = antes.pagadas + campos.numCuotas;
+  return { fecha: hoy, trato };
+}
+
+// Lo que se guarda al editar una deuda. `cambios.edicion` (de edicionDeuda) viene del formulario; sin ella se anotan los campos tal cual.
+export function conBitacora(d, cambios, en) {
+  const { edicion, ...c } = cambios;
+  const { bitacora, ...base } = d;
+  const previa = bitacoraDe(d) || { base, ediciones: [] };
+  const plano = Object.fromEntries(Object.entries(c).filter(([k, v]) => !(edicion && DEL_TRATO.includes(k)) && !igual(v, d[k])));
+  return { ...c, bitacora: { base: previa.base, ediciones: [...previa.ediciones, { en, ...(edicion || {}), plano }], en } };
+}
+
+function repetir(d, e, pagosDeuda) {
+  let n = d;
+  if (e.trato && Object.keys(e.trato).length) {
+    const conocidos = vivos(pagosDeuda).filter((p) => p.deudaId === d.id && !(momento(p.createdAt) && p.createdAt > e.en));
+    const { pagadas, ...antes } = loQueMuestra(d, conocidos, e.fecha);
+    const campos = { ...d, ...antes, ...e.trato };
+    for (const k of ['saldosAnteriores', 'cambios', 'condicionesIniciales', 'firmaCambios']) delete campos[k];
+    if (e.trato.numCuotas) campos.numCuotas = Math.max(1, e.trato.numCuotas - pagadas);
+    if (campos.frecuencia === 'unica') campos.numCuotas = 1;
+    campos.totalPagar = campos.valorCuota * campos.numCuotas + (campos.soloIntereses ? (d.yaExistia ? campos.saldoCapital : campos.recibido) || 0 : 0);
+    if (d.yaExistia) campos.fechaInicio = [d.fechaInicio, campos.fechaPrimeraCuota].sort()[0];
+    n = { ...d, ...guardarDesdeHoy(d, campos, conocidos, e.fecha, e.en) };
+  }
+  return { ...n, ...e.plano };
+}
+
+// La deuda con las ediciones de los dos aparatos, o null si uno ya trae todo lo del otro (o no se puede saber) y basta el más reciente.
+export function unirEdiciones(a, b, pagosDeuda) {
+  const ba = a && b && !a.deleted && !b.deleted ? bitacoraDe(a) : null, bb = ba && bitacoraDe(b);
+  if (!bb || ba.base.updatedAt !== bb.base.updatedAt) return null;
+  const todas = new Map([...ba.ediciones, ...bb.ediciones].map((e) => [`${e.en}|${JSON.stringify(e)}`, e]));
+  if (todas.size === ba.ediciones.length || todas.size === bb.ediciones.length) return null;
+  const ediciones = [...todas].sort(([x], [y]) => (x < y ? -1 : 1)).map(([, e]) => e);
+  const n = ediciones.reduce((d, e) => repetir(d, e, pagosDeuda), ba.base);
+  const en = new Date(Date.parse(a.updatedAt > b.updatedAt ? a.updatedAt : b.updatedAt) + 1).toISOString();
+  const ultimo = ediciones[ediciones.length - 1].fecha || fechaBogota(new Date(en));
+  // Si juntas no dan una deuda válida, o la dejan pagada sin estarlo, manda el último cambio.
+  if (!validarDeuda(n).ok || (!estadoDeuda(n, pagosDeuda, ultimo).saldo && (estadoDeuda(a, pagosDeuda, ultimo).saldo || estadoDeuda(b, pagosDeuda, ultimo).saldo))) return null;
+  return { ...n, updatedAt: en, bitacora: { base: ba.base, ediciones, en } };
 }
 
 // Con saldo escrito: la tasa que iguala lo que se debía con las cuotas que faltaban, el último día que se escribieron.

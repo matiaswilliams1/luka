@@ -1,5 +1,6 @@
 // Unión de documentos por registro (módulo puro). Gana el updatedAt más reciente; nunca se pierde un id.
 import { COLECCIONES, VERSION_ESQUEMA, FECHA_FABRICA } from './esquema.js';
+import { unirEdiciones } from '../core/deudas.js';
 
 function estable(v) {
   return JSON.stringify(v, (k, x) =>
@@ -40,10 +41,12 @@ export function unirDocumentos(local, remoto) {
   // También las colecciones desconocidas (de una versión futura): nunca se pierden al unir.
   const nombres = new Set(COLECCIONES);
   for (const doc of [local, remoto]) for (const [c, l] of Object.entries(doc.colecciones || {})) if (Array.isArray(l)) nombres.add(c);
-  for (const c of nombres) {
+  // Los pagos primero: unir una deuda editada en dos aparatos necesita los de ambos.
+  for (const c of [...nombres].sort((x, y) => (y === 'pagosDeuda') - (x === 'pagosDeuda'))) {
     const mapa = new Map();
     for (const r of [...(local.colecciones?.[c] || []), ...(remoto.colecciones?.[c] || [])]) {
-      mapa.set(r.id, unirRegistros(mapa.get(r.id), r));
+      const previo = mapa.get(r.id);
+      mapa.set(r.id, (c === 'deudas' && previo && unirEdiciones(previo, r, colecciones.pagosDeuda)) || unirRegistros(previo, r));
     }
     colecciones[c] = [...mapa.values()].sort((x, y) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
   }

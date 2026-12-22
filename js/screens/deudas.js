@@ -14,7 +14,7 @@ import { estadoProducto } from '../core/inventario.js';
 import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import {
   FRECUENCIAS_DEUDA, cuotaPorTasa, normalizarDeuda, validarDeuda, estadoDeuda, tasaDeuda, interesesDeLosDias, validarPagoDeuda,
-  pagoSugeridoDeuda, capitalDeuda, gastoFijoParecido, capitalPendienteDeuda, tramoDeuda, deudaDeHoy, guardarDesdeHoy,
+  pagoSugeridoDeuda, capitalDeuda, gastoFijoParecido, capitalPendienteDeuda, tramoDeuda, deudaDeHoy, guardarDesdeHoy, edicionDeuda,
   pagosDelMes, itemsPlan, planDePago, pagadoTotal, presupuestoAutomatico, fechaDelFijo, resumenDeudasInicio,
 } from '../core/deudas.js';
 import { cuentaDePago } from '../core/tarjetas.js';
@@ -448,7 +448,7 @@ export function abrirFormDeuda({ id = null } = {}) {
     };
     // Deuda que ya se venía pagando: empieza a contar hoy, o en la próxima cuota si esa ya pasó.
     const inicioExistia = (prox) => [x?.fechaInicio || h, prox || h].sort()[0];
-    const armar = () => {
+    const armar = (paraGuardar = false) => {
       const v = new FormData(form);
       const ex = existia();
       const recibido = ex ? 0 : dinero('recibido');
@@ -473,7 +473,8 @@ export function abrirFormDeuda({ id = null } = {}) {
         ...extra,
       });
       // Se compara con lo que mostró el formulario al abrirse: si otro aparato anota un pago mientras tanto, no cuenta como cifra cambiada.
-      return x && (ex || modoActual() === 'cuota') ? guardarDesdeHoy(x, campos, pagosX, h, ahora) : campos;
+      if (!x || !(ex || modoActual() === 'cuota')) return campos;
+      return { ...guardarDesdeHoy(x, campos, pagosX, h, ahora), ...(paraGuardar ? { edicion: edicionDeuda(x, campos, pagosX, h) } : {}) };
     };
     function pintarVista() {
       let texto = '', nota = null;
@@ -510,7 +511,7 @@ export function abrirFormDeuda({ id = null } = {}) {
     } else recalcular();
 
     alEnviar(form, async () => {
-      const campos = armar();
+      const campos = armar(true);
       delete campos.id;
       const r = validarDeuda(campos);
       mostrarErrores(form, {});

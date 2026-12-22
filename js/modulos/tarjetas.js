@@ -12,6 +12,7 @@ registrarModulo({
   emoji: '💳',
   descripcion: 'Cupo, fecha de corte, pago mínimo y cuánto te cuestan los intereses',
   orden: 60,
+  avisaSiempre: true, // Inicio ya avisaba del pago con las dos secciones apagadas; la Agenda no
   activoCon: ['deudas'], // comparten pantalla: sin esto, la tarjeta salía en Deudas y no en la Agenda
   pestana: { id: 'deudas', texto: 'Deudas y tarjetas', icono: 'deudas', ruta: 'deudas' },
   registrar: [
