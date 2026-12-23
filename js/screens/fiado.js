@@ -5,7 +5,7 @@ import { formatoPesos, formatoMiles, leerPesos } from '../core/dinero.js';
 import { hoy } from '../core/fechas.js';
 import { nuevoId, modulosEfectivos } from '../data/esquema.js';
 import { crearPago, estadoPrestamo } from '../core/prestamos.js';
-import { nombreSaludo, quienMeDebe } from '../core/clientes.js';
+import { nombreSaludo, quienMeDebe, textoAbono, enlaceWhatsAppLibre } from '../core/clientes.js';
 import { crearFiadoRapido, validarFiado, fiadosAbiertos, repartirAbono } from '../core/fiado.js';
 import { negocioAlGuardar, mostrarNegocio } from '../core/perfil.js';
 import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
@@ -147,9 +147,11 @@ export async function abrirAbonoFiado(clienteId = null) {
       for (const m of marcas) await store.borrar('pagos', m.id);
       for (const parte of partes) creados.push(await store.crear('pagos', crearPago({ prestamoId: parte.prestamoId, valor: parte.valor, fecha: hoy(), cuentaId: v.cuentaId, nota: 'Abono a la cuenta' })));
       const queda = totalDe(fiadosAbiertos(store.datos(), cid, hoy()));
+      const cli = store.obtener('clientes', cid);
       if (queda === 0) celebrar('¡Cuenta saldada!');
       toast(`Abono de ${formatoPesos(valor)} · ${reparto(partes).join(', ')} · ${queda === 0 ? 'ya no debe nada' : `aún debe ${formatoPesos(queda)}`}`, {
         tipo: 'ok', duracion: 8000,
+        enlace: { texto: 'Avisar por WhatsApp', url: enlaceWhatsAppLibre(cli?.telefono, textoAbono({ nombre: cli?.nombre, trato: cli?.trato, valor, resta: queda })) },
         accion: { texto: 'Deshacer', alTocar: async () => { for (const g of creados) await store.borrar('pagos', g.id); for (const m of marcas) await store.actualizar('pagos', m.id, { deleted: false }); toast('Listo, se deshizo', { tipo: 'ok' }); } },
       });
       cerrar(creados[0]?.id || null);

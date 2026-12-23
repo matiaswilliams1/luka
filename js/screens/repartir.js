@@ -23,12 +23,12 @@ export function ofrecerRepartir(origen) {
 }
 
 /** Aviso de un cobro con «Deshacer», y aparte la oferta de repartir. */
-export function avisarCobro({ mensaje, deshacer, origen }) {
-  toast(mensaje, { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
+export function avisarCobro({ mensaje, deshacer, origen, enlace }) {
+  toast(mensaje, { tipo: 'ok', enlace, accion: { texto: 'Deshacer', alTocar: async () => {
     try { await deshacer(); toast('Listo, se deshizo'); }
     catch { toast('No se pudo deshacer', { tipo: 'error' }); }
   } } });
-  if (origen) ofrecerRepartir(origen);
+  if (origen && !enlace) ofrecerRepartir(origen); // el aviso al cliente manda; Inicio igual ofrece repartir
 }
 
 export async function abrirRepartir({ origen = null } = {}) {

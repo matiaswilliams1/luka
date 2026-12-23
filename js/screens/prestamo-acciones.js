@@ -4,7 +4,7 @@ import {
   html, $, toast, confirmar, celebrar, mostrarErrores, boton, campoDinero, campoFecha, campoArea, selector, etiqueta, errorCampo,
 } from '../ui/ui.js';
 import { formatoPesos, formatoMiles, leerPesos, revisarPesos } from '../core/dinero.js';
-import { enlaceWhatsApp, textoRecordatorio, fechaDeCobro } from '../core/clientes.js';
+import { enlaceWhatsApp, enlaceWhatsAppLibre, textoRecordatorio, textoAbono, textoNoAbono, fechaDeCobro } from '../core/clientes.js';
 import { esFechaValida, formatoCorto, hoy, sumarDias } from '../core/fechas.js';
 import {
   estadoPrestamo, pagoSugerido, cuotasQueDebe, validarPago, vistaPreviaPago, textoVistaPago, marcarPerdida, cuentaParaCobro as cuentaCobroDe,
@@ -34,6 +34,16 @@ const cuentaParaCobro = (d, p) => cuentaCobroDe(d, p);
 // X1: el saldo de un préstamo renovado ya pasó al nuevo: sus pagos y perdones no se tocan.
 const AVISO_RENOVADO = 'Este préstamo ya se renovó; borra primero el préstamo nuevo';
 
+/** Botón del aviso para contarle al cliente: recibo del abono o, sin valor, que hoy no abonó. */
+function avisarCliente(prestamoId, valor = null) {
+  const { p, pagos, hoyF } = contexto(prestamoId);
+  const c = store.obtener('clientes', p.clienteId);
+  if (!c) return undefined;
+  const est = estadoPrestamo(p, pagos, hoyF);
+  const texto = valor == null ? textoNoAbono({ nombre: c.nombre, trato: c.trato, est }) : textoAbono({ nombre: c.nombre, trato: c.trato, valor, resta: est.saldo, est });
+  return { texto: 'Avisar por WhatsApp', url: enlaceWhatsAppLibre(c.telefono, texto) };
+}
+
 // Núcleo del pago rápido, sin celebrar ni toast. Devuelve { pago } o { motivo } si no se pudo.
 async function pagarSugerido(prestamoId, { preguntar }) {
   const ctx = contexto(prestamoId);
@@ -62,7 +72,7 @@ export async function pagoRapido(prestamoId) {
     const r = await pagarSugerido(prestamoId, { preguntar: true });
     if (!r.pago) { if (!r.silencio) toast(r.motivo, { tipo: r.motivo.startsWith('Este préstamo') ? 'info' : 'error' }); return null; }
     const nomCta = store.datos().cuentas.find((c) => c.id === r.cuentaId)?.nombre;
-    toast(`Cobrado ${formatoPesos(r.valor)}${nomCta ? ` · a ${nomCta}` : ''}`, { tipo: 'ok', duracion: 5000, accion: { texto: 'Deshacer', alTocar: async () => { await store.borrar('pagos', r.pago.id); toast('Listo, se deshizo'); } } });
+    toast(`Cobrado ${formatoPesos(r.valor)}${nomCta ? ` · a ${nomCta}` : ''}`, { tipo: 'ok', duracion: 5000, enlace: avisarCliente(prestamoId, r.valor), accion: { texto: 'Deshacer', alTocar: async () => { await store.borrar('pagos', r.pago.id); toast('Listo, se deshizo'); } } });
     return r.pago;
   } catch (e) {
     toast('No se pudo registrar el pago', { tipo: 'error' });
@@ -109,7 +119,7 @@ export async function noPago(prestamoId) {
       await store.borrar('pagos', marca.pagoId);
     }
     const nueva = await store.crear('pagos', crearNoPago({ prestamoId, fecha: hoyF }));
-    toast('Anotado: hoy no pagó', { tipo: 'info', accion: { texto: 'Deshacer', alTocar: async () => {
+    toast('Anotado: hoy no pagó', { tipo: 'info', enlace: avisarCliente(prestamoId), accion: { texto: 'Deshacer', alTocar: async () => {
       await store.borrar('pagos', nueva.id);
       if (marca) await store.actualizar('pagos', marca.pagoId, { deleted: false });
       toast('Listo, se deshizo');
@@ -226,6 +236,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         <div class="p-vista-previa" data-vista aria-live="polite"></div>
         ${boton(editado ? 'Guardar cambios' : 'Registrar pago', { tipo: 'submit', bloque: true })}
+        ${editado && editado.tipo !== 'nopago' ? html`<a class="btn btn--secundario btn--bloque" href="${avisarCliente(prestamoId, editado.valor)?.url || '#'}" target="_blank" rel="noopener">Enviar recibo por WhatsApp</a>` : ''}
         ${editado ? boton('Borrar pago', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
         ${ruta && !editado ? html`<div class="rc2-contacto">
           ${tel ? html`<a class="btn btn--secundario rc2-btn" href="tel:${tel}">Llamar</a>` : ''}
@@ -309,7 +320,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
           toast('Listo, se deshizo');
         } };
         if (queda === 0) celebrar('¡Terminó de pagar!');
-        toast(`Cobrado ${formatoPesos(v.valor)} · ${queda === 0 ? 'ya no debe nada' : `queda debiendo ${formatoPesos(queda)}`}`, { tipo: 'ok', accion: deshacer });
+        toast(`Cobrado ${formatoPesos(v.valor)} · ${queda === 0 ? 'ya no debe nada' : `queda debiendo ${formatoPesos(queda)}`}`, { tipo: 'ok', enlace: avisarCliente(prestamoId, v.valor), accion: deshacer });
         cerrar(c.id);
       }
     });

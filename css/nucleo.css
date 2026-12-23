@@ -2,7 +2,7 @@
 
 /* ---------- Navegación: cinco botones fijos, pestañas y «Más» ---------- */
 .nav__anotar { border: 0; background: none; font: inherit; font-size: var(--t-xs); font-weight: 700; color: var(--luka-700); min-width: 44px; min-height: 44px; }
-.nav__anotar svg { width: 36px; height: 36px; padding: 6px; border-radius: 50%; background: var(--luka); color: #fff; box-shadow: 0 3px 10px rgba(0,135,95,.35); }
+.nav__anotar svg { width: 36px; height: 36px; padding: 6px; border-radius: 50%; background: var(--luka); color: #fff; box-shadow: 0 3px 10px rgba(109,40,217,.35); }
 .n-boton-mas { min-height: 44px; padding-inline: var(--e-2); text-decoration: none; }
 .n-boton-mas[aria-current="page"] { background: var(--luka-50); }
 .n-pestanas { display: flex; gap: var(--e-1); max-width: 720px; margin: 0 auto; padding: var(--e-2) var(--e-4) 0; overflow-x: auto; scrollbar-width: none; position: relative; }
@@ -46,8 +46,8 @@
 .n-modulo + .n-modulo { border-top: 1px solid var(--borde); }
 .n-modulo__texto { white-space: normal; }
 .n-modulo__desc { font-size: var(--t-s); color: var(--texto-2); line-height: 1.3; }
-.n-switch { flex: none; position: relative; width: 52px; height: 32px; padding: 0; border: 0; border-radius: var(--r-full); background: #CBD5D0; transition: background var(--dur) var(--curva); }
-.n-switch__bola { position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(16,35,28,.3); transition: transform var(--dur) var(--curva); }
+.n-switch { flex: none; position: relative; width: 52px; height: 32px; padding: 0; border: 0; border-radius: var(--r-full); background: #D3CCDF; transition: background var(--dur) var(--curva); }
+.n-switch__bola { position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(30,21,48,.3); transition: transform var(--dur) var(--curva); }
 .n-switch[aria-checked="true"] { background: var(--luka); }
 .n-switch[aria-checked="true"] .n-switch__bola { transform: translateX(20px); }
 .n-switch:disabled { opacity: .6; }

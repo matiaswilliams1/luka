@@ -1,17 +1,17 @@
-/* Luka$ — sistema visual (pieza 4). Color protagonista: Verde Luka #00875F */
+/* Luka$ — sistema visual (pieza 4). Color protagonista: Morado Luka #6D28D9 */
 :root {
-  --luka: #00875F;        --luka-700: #006B4B;   --luka-900: #00432F;
-  --luka-100: #C8EBDD;    --luka-50: #E8F6F0;    --menta: #3DDC97;
+  --luka: #6D28D9;        --luka-700: #5B21B6;   --luka-900: #2E1065;
+  --luka-100: #DDD0FA;    --luka-50: #F3EEFE;    --menta: #C4A1FF;
   --acento: #FFB020;
-  --texto: #10231C;       --texto-2: #5B6B65;    --texto-3: #64736D;
-  --fondo: #F4F7F5;       --superficie: #FFFFFF; --borde: #E3E9E6;
+  --texto: #1E1530;       --texto-2: #5F5870;    --texto-3: #6B647C;
+  --fondo: #F7F5FB;       --superficie: #FFFFFF; --borde: #E8E3F0;
   --ok: #157A4A;          --alerta: #B7791F;     --peligro: #C23434;
   --ok-50: #E7F7EE;       --alerta-50: #FFF5E0;  --peligro-50: #FDECEC;
 
   --r-s: 10px; --r-m: 16px; --r-l: 24px; --r-full: 999px;
-  --sombra-1: 0 1px 2px rgba(16,35,28,.06), 0 2px 8px rgba(16,35,28,.06);
-  --sombra-2: 0 8px 24px rgba(16,35,28,.14);
-  --sombra-fab: 0 6px 20px rgba(0,135,95,.40);
+  --sombra-1: 0 1px 2px rgba(30,21,48,.06), 0 2px 8px rgba(30,21,48,.06);
+  --sombra-2: 0 8px 24px rgba(30,21,48,.14);
+  --sombra-fab: 0 6px 20px rgba(109,40,217,.40);
 
   --fuente: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --t-xs: 14px; --t-s: 14px; --t-m: 16px; --t-l: 20px; --t-xl: 28px; --t-xxl: 40px;
@@ -47,7 +47,7 @@ img, svg { display: block; max-width: 100%; }
 .barra {
   position: sticky; top: 0; z-index: 20;
   padding: var(--seg-arriba) var(--e-4) 0; height: calc(var(--barra-alto) + var(--seg-arriba));
-  background: rgba(244,247,245,.86); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  background: rgba(247,245,251,.86); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--borde);
 }
 .barra__in { max-width: 720px; height: var(--barra-alto); margin: 0 auto; display: flex; align-items: center; gap: var(--e-2); }
@@ -63,7 +63,7 @@ img, svg { display: block; max-width: 100%; }
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
   height: calc(var(--nav-alto) + var(--seg-abajo)); padding-bottom: var(--seg-abajo);
   display: flex; background: var(--superficie); border-top: 1px solid var(--borde);
-  box-shadow: 0 -4px 20px rgba(16,35,28,.05);
+  box-shadow: 0 -4px 20px rgba(30,21,48,.05);
 }
 .nav__item {
   flex: 1 1 0; min-width: 0; letter-spacing: -.02em; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; line-height: 1.15;
@@ -129,8 +129,8 @@ img, svg { display: block; max-width: 100%; }
 .tarjeta--tocable:active { transform: scale(.985); }
 .tarjeta--luka {
   position: relative; overflow: hidden; color: #fff; padding: var(--e-5);
-  background: radial-gradient(circle at 100% 0%, rgba(61,220,151,.55), transparent 55%), linear-gradient(145deg, var(--luka) 0%, var(--luka-700) 70%, var(--luka-900) 100%);
-  box-shadow: 0 10px 30px rgba(0,107,75,.35);
+  background: radial-gradient(circle at 100% 0%, rgba(196,161,255,.55), transparent 55%), linear-gradient(145deg, var(--luka) 0%, var(--luka-700) 70%, var(--luka-900) 100%);
+  box-shadow: 0 10px 30px rgba(91,33,182,.35);
 }
 .tarjeta--luka::after { content: ""; position: absolute; right: -40px; bottom: -60px; width: 180px; height: 180px; border-radius: 50%; background: rgba(255,255,255,.07); }
 .tarjeta--luka > * { position: relative; z-index: 1; }
@@ -156,7 +156,7 @@ img, svg { display: block; max-width: 100%; }
 }
 .btn:active { transform: scale(.97); }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; transform: none; }
-.btn--primario { background: var(--luka); color: #fff; box-shadow: 0 2px 8px rgba(0,135,95,.25); }
+.btn--primario { background: var(--luka); color: #fff; box-shadow: 0 2px 8px rgba(109,40,217,.25); }
 .btn--primario:hover { background: var(--luka-700); }
 .btn--secundario { background: var(--luka-50); color: var(--luka-700); box-shadow: inset 0 0 0 1.5px var(--luka-100); }
 .btn--secundario:hover { background: var(--luka-100); }
@@ -278,7 +278,7 @@ button.pill { cursor: pointer; }
 /* ---------- Hoja inferior / modal ---------- */
 .hoja__fondo {
   position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center;
-  background: rgba(16,35,28,.5); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+  background: rgba(30,21,48,.5); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
   animation: aparecer 200ms ease-out backwards;
 }
 .hoja {
@@ -326,6 +326,9 @@ button.pill { cursor: pointer; }
 .toast--error { background: var(--peligro); }
 .toast--sale { opacity: 0; transform: translateY(8px); transition: all 200ms ease-in; }
 .toast__accion { flex: 0 0 auto; pointer-events: auto; min-height: 44px; min-width: 44px; background: rgba(255,255,255,.2); color: #fff; border: 0; border-radius: var(--r-s); padding: 6px 12px; font-weight: 800; font-size: var(--t-s); }
+.toast:has(.toast__enlace) { flex-wrap: wrap; justify-content: flex-end; }
+.toast:has(.toast__enlace) > :not(.toast__accion) { flex: 1 1 100%; }
+.toast__enlace { display: inline-flex; align-items: center; background: #fff; color: var(--texto); }
 @keyframes toast-entra { from { opacity: 0; transform: translateY(16px) scale(.96); } }
 
 /* ---------- Celebración ---------- */
@@ -340,7 +343,7 @@ button.pill { cursor: pointer; }
 .entrada { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; gap: var(--e-5); text-align: center; padding: var(--e-6) var(--e-5); max-width: 440px; margin: 0 auto;
   background: radial-gradient(circle at 50% -10%, var(--luka-100), transparent 55%); }
 .entrada__logo { display: flex; flex-direction: column; align-items: center; gap: var(--e-2); }
-.entrada__marca { width: 96px; height: 96px; border-radius: 28px; background: linear-gradient(145deg, var(--luka), var(--luka-900)); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 44px; font-weight: 800; letter-spacing: -.04em; box-shadow: 0 12px 30px rgba(0,107,75,.35); animation: entra-marca 600ms var(--curva) backwards; }
+.entrada__marca { width: 96px; height: 96px; border-radius: 28px; background: linear-gradient(145deg, var(--luka), var(--luka-900)); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 44px; font-weight: 800; letter-spacing: -.04em; box-shadow: 0 12px 30px rgba(91,33,182,.35); animation: entra-marca 600ms var(--curva) backwards; }
 @keyframes entra-marca { from { opacity: 0; transform: scale(.6) rotate(-8deg); } }
 .entrada__frase { font-size: var(--t-l); color: var(--texto-2); font-weight: 500; }
 .entrada .tarjeta { text-align: left; }

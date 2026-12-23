@@ -1,5 +1,5 @@
 // Todo lo que debe un cliente: préstamos, ventas a crédito y servicios por cobrar. Puro, sin pantalla.
-import { estadoPrestamo, pagoSugerido } from './prestamos.js';
+import { estadoPrestamo, pagoSugerido, cuotasQueDebe } from './prestamos.js';
 import { formatoPesos } from './dinero.js';
 import { formatoCorto, diasEntre } from './fechas.js';
 import { normalizarNombre } from './nota.js';
@@ -105,6 +105,32 @@ export function textoRecordatorio({ nombre, trato = '', cuota, saldo, fecha, hoy
   const cuando = !fecha || !hoyF || fecha === hoyF ? 'de hoy' : fecha < hoyF ? `que venció el ${formatoCorto(fecha)}` : `que vence el ${formatoCorto(fecha)}`;
   if (trato) return `Hola ${primero}, le recuerdo su cuota de ${formatoPesos(cuota)} ${cuando}. Saldo pendiente: ${formatoPesos(saldo)}. ¡Gracias!`;
   return `Hola ${primero}, te recuerdo tu cuota de ${formatoPesos(cuota)} ${cuando}. Saldo pendiente: ${formatoPesos(saldo)}. ¡Gracias!`;
+}
+
+/** Recibo de un abono. `est` = estado del préstamo ya con ese abono; sin él (servicio, fiado) solo dice cuánto resta. */
+export function textoAbono({ nombre, trato = '', valor, resta, est = null }) {
+  const u = !!trato;
+  const L = [`Hola ${nombreSaludo(nombre, trato)}, ${u ? 'su' : 'tu'} abono de ${formatoPesos(valor)} fue recibido.`];
+  if (!(resta > 0)) L.push(`Con esto ya no ${u ? 'debe' : 'debes'} nada.`);
+  else L.push(`${u ? 'Le' : 'Te'} resta${resta === 1 ? '' : 'n'} ${formatoPesos(resta)}${cuotasTexto(est)}.`, ...proximoTexto(est, u));
+  return `${L.join(' ')} ¡Gracias!`;
+}
+
+/** Aviso del día que no abonó: cuántas cuotas debe y el saldo. */
+export function textoNoAbono({ nombre, trato = '', est }) {
+  const u = !!trato;
+  const n = cuotasQueDebe(est);
+  const debe = n > 0 ? ` ${u ? 'Debe' : 'Debes'} ${n} cuota${n === 1 ? '' : 's'} por ${formatoPesos(est.aCobrarHoy)}.` : '';
+  return `Hola ${nombreSaludo(nombre, trato)}, ❌ hoy no recibimos ${u ? 'su' : 'tu'} abono.${debe} Saldo total: ${formatoPesos(est.saldo)}. ¡Gracias!`;
+}
+
+const conCuotas = (est) => (est?.cuotas?.length > 1 ? est : null);
+const cuotasTexto = (est) => (conCuotas(est) ? ` (${est.cuotasPendientes} cuota${est.cuotasPendientes === 1 ? '' : 's'})` : '');
+function proximoTexto(est, u) {
+  if (!est) return [];
+  if (est.cuotasVencidas > 0) return conCuotas(est) ? [`${u ? 'Tiene' : 'Tienes'} ${est.cuotasVencidas} cuota${est.cuotasVencidas === 1 ? '' : 's'} atrasada${est.cuotasVencidas === 1 ? '' : 's'}.`] : [];
+  if (est.cuotaHoy?.faltante > 0) return [`Hoy ${u ? 'le' : 'te'} faltan ${formatoPesos(est.cuotaHoy.faltante)} de la cuota.`];
+  return est.proximaCuota?.fecha ? [`${u ? 'Su' : 'Tu'} próximo pago es el ${formatoCorto(est.proximaCuota.fecha)}, de ${formatoPesos(est.proximaCuota.faltante)}.`] : [];
 }
 
 /** Fecha de la cuota que se cobra: la más vieja sin pagar, o la próxima. */

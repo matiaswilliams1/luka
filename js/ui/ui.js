@@ -83,7 +83,7 @@ export function toqueRepetido(ev, ahora = Date.now()) {
 }
 
 let ultimoAviso = null;
-export function toast(mensaje, { tipo = 'info', duracion = 3000, accion, fijo = false } = {}) {
+export function toast(mensaje, { tipo = 'info', duracion = 3000, accion, enlace, fijo = false } = {}) {
   // Uno solo a la vez: el nuevo reemplaza al viejo, salvo que el viejo (recién salido) traiga «Deshacer» y el nuevo no traiga botón.
   const u = ultimoAviso;
   if (u && !accion && Date.now() - u.t < 1000 && u.nodo.isConnected !== false && (u.fijo || (u.deshacer && tipo !== 'error' && u.nodo.querySelector?.('.toast__accion') !== null))) return;
@@ -106,11 +106,16 @@ export function toast(mensaje, { tipo = 'info', duracion = 3000, accion, fijo = 
     b.addEventListener('click', () => { quitar(); accion.alTocar?.(); });
     t.append(b);
   }
+  if (enlace) { // va después de «Deshacer»: { texto, url }
+    const a = document.createElement('a');
+    a.className = 'toast__accion toast__enlace'; a.href = enlace.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = enlace.texto;
+    t.append(a);
+  }
   const c = capaToasts();
   while (c.children.length) c.firstChild.remove();
   c.append(t);
   ultimoAviso = { nodo: t, t: Date.now(), fijo, deshacer: accion?.texto === 'Deshacer' };
-  setTimeout(quitar, accion ? Math.max(duracion, 8000) : duracion);
+  setTimeout(quitar, enlace ? Math.max(duracion, 12000) : accion ? Math.max(duracion, 8000) : duracion);
 }
 
 // ---------- Hojas ----------
@@ -278,7 +283,7 @@ export function celebrar(mensaje = '¡Registrado!') {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const c = document.createElement('div');
   c.className = 'confeti'; c.setAttribute('aria-hidden', 'true');
-  const colores = ['#00875F', '#3DDC97', '#FFB020'];
+  const colores = ['#6D28D9', '#C4A1FF', '#FFB020'];
   for (let i = 0; i < 16; i++) {
     const p = document.createElement('span');
     p.className = 'confeti__pieza';

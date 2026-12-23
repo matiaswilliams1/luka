@@ -11,7 +11,7 @@ import { nuevoId } from '../data/esquema.js';
 import { esFechaValida, formatoCorto, formatoFecha, diasEntre, hoy, sumarDias, formatoRelativo } from '../core/fechas.js';
 import { normalizarRecurrente, siguienteFecha, pedirAdelanto, textoAdelantado } from '../core/recurrentes.js';
 import { efectoBorrarCobro, validarServicioPrestado, abonarServicio, porCobrar, generarDesdeRecurrente, negocioDeIguala, cuentaIguala } from '../core/servicios.js';
-import { enlaceWhatsApp, textoCobroServicio, quienMeDebe } from '../core/clientes.js';
+import { enlaceWhatsApp, enlaceWhatsAppLibre, textoAbono, textoCobroServicio, quienMeDebe } from '../core/clientes.js';
 import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import { pintar, hojaForm, alEnviar, pausa, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { cuentaPorDefecto, opcionesClientes, conectarNuevoCliente } from './inventario.js';
@@ -176,6 +176,7 @@ export async function abrirCobroServicio(id) {
       if (!esFechaValida(v.fecha) || v.fecha > hoyF) errores.fecha = 'Elige una fecha válida, que no sea futura';
       mostrarErroresSeguro(form, errores);
       if (Object.keys(errores).length) return;
+      const cli = store.obtener('clientes', s.clienteId);
       const antes = { estado: s.estado, valor: s.valor, valorOriginal: s.valorOriginal, cuentaId: s.cuentaId, fechaCobro: s.fechaCobro }; // actualizar cambia `s`
       const { abono, cambios } = abonarServicio(s, { valor, cuentaId: v.cuentaId, fecha: v.fecha });
       let idCobrado = id;
@@ -184,6 +185,7 @@ export async function abrirCobroServicio(id) {
       avisarCobro({
         mensaje: abono ? `Abono guardado. Faltan ${formatoPesos(cambios.valor)}` : `¡Cobrado! ${formatoPesos(valor)}`,
         origen: { col: 'serviciosPrestados', id: idCobrado },
+        enlace: cli && { texto: 'Avisar por WhatsApp', url: enlaceWhatsAppLibre(cli.telefono, textoAbono({ nombre: cli.nombre, trato: cli.trato, valor, resta: abono ? cambios.valor : 0 })) },
         deshacer: async () => {
           if (abono) await store.borrar('serviciosPrestados', idCobrado);
           await store.actualizar('serviciosPrestados', id, antes);

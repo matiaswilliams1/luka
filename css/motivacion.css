@@ -31,7 +31,7 @@
 
 /* Resumen semanal */
 .mo-resumen { background: linear-gradient(160deg, var(--luka-900), var(--luka-700) 60%, var(--luka)); color: #fff; display: flex; flex-direction: column; gap: var(--e-3); position: relative; overflow: hidden; }
-.mo-resumen::after { content: ""; position: absolute; right: -50px; top: -50px; width: 170px; height: 170px; border-radius: 50%; background: rgba(61,220,151,.22); }
+.mo-resumen::after { content: ""; position: absolute; right: -50px; top: -50px; width: 170px; height: 170px; border-radius: 50%; background: rgba(196,161,255,.22); }
 .mo-resumen > * { position: relative; z-index: 1; }
 .mo-resumen__tit { font-size: var(--t-s); opacity: .9; font-weight: 600; }
 .mo-resumen__neto { font-size: clamp(34px, 9vw, var(--t-xxl)); font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }

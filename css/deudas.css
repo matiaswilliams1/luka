@@ -12,7 +12,7 @@
 }
 .dt-tarjeta::after {
   content: ""; position: absolute; right: -40px; top: -40px; width: 160px; height: 160px; border-radius: 50%;
-  background: rgba(61, 220, 151, .18); pointer-events: none;
+  background: rgba(196,161,255, .18); pointer-events: none;
 }
 .dt-tarjeta--archivada { filter: grayscale(.8); opacity: .8; }
 .dt-tarjeta__arriba, .dt-tarjeta__abajo { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); }
