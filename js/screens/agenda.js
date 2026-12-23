@@ -83,7 +83,7 @@ registrarPantalla('agenda', {
     montar(cont, html`<div class="pila pila--grande">
       <div data-fechas></div>
       <a class="btn btn--secundario btn--bloque" href="#/recurrentes">Gastos e ingresos fijos</a>
-      ${boton('📅 Pasar los avisos a mi calendario', { variante: 'texto', bloque: true, attrs: { 'data-ag-ics': '1' } })}
+      ${boton('📅 Pasar pagos y cobros a mi calendario', { variante: 'texto', bloque: true, attrs: { 'data-ag-ics': '1' } })}
     </div>`);
     const caja = $('[data-fechas]', cont);
     if (!pintarFechas(caja, 'pago')) montar(caja, listaVacia({ icono: '📅', titulo: 'Nada por pagar', texto: 'No tienes pagos en los próximos 45 días.' }));

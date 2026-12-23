@@ -78,7 +78,7 @@ export function toqueRepetido(ev, ahora = Date.now()) {
   const y = window.scrollY, u = ultimoToque;
   const rep = !!u && ahora - u.t < 2500 && Math.abs(y - u.y) < 20 && Math.hypot(ev.clientX - u.cx, ev.clientY - u.cy) < 48;
   ultimoToque = rep ? null : { t: ahora, y, cx: ev.clientX, cy: ev.clientY };
-  if (rep) toast('Acabas de tocar aquí. Si es otro cobro o pago, toca otra vez', { duracion: 4000 });
+  if (rep) toast('Acabas de tocar aquí. Si es otro, toca otra vez', { duracion: 4000 });
   return rep;
 }
 

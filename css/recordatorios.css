@@ -11,3 +11,6 @@
 .rc-ayuda p { margin: 0 0 8px; }
 .rc-ultima { font-size: 0.875rem; }
 .rc-letra { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.rc-aviso { display: flex; align-items: center; gap: 8px; }
+.rc-aviso .campo__control { flex: 1; width: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; text-align: left; }
+.rc-aviso svg { flex: none; color: var(--luka-700); }

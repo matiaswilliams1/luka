@@ -4,20 +4,24 @@ import { formatoPesos } from './dinero.js';
 import { sumarDias } from './fechas.js';
 const dos = (n) => String(n).padStart(2, '0');
 
-// `horas`: 'HH:MM' o lista. La primera es la principal (conserva el UID de siempre); las demás son avisos extra.
-export function generarICS(horas, hoyF) {
+const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// `horas`: 'HH:MM' o lista. La principal (si no se dice cuál, la primera) conserva el UID de siempre, aunque cambie de hora.
+export function generarICS(horas, hoyF, principal, ahora = new Date()) {
   const lista = [...new Set((Array.isArray(horas) ? horas : [horas]).filter(Boolean))];
   const f = /^(\d{4})-(\d{2})-(\d{2})$/.exec(hoyF || '');
   if (!lista.length || !f) throw new Error('Hora o fecha inválida para el recordatorio');
-  const eventos = lista.flatMap((hora, i) => {
+  // Sello y número que crecen con cada archivo: así el calendario acepta el cambio de hora aunque sea el mismo día.
+  const sello = [`DTSTAMP:${ahora.toISOString().replace(/[-:]|\.\d+/g, '')}`, `SEQUENCE:${Math.floor(ahora / 60000)}`];
+  const eventos = lista.flatMap((hora) => {
     const h = /^(\d{2}):(\d{2})$/.exec(hora);
-    if (!h || Number(h[1]) > 23 || Number(h[2]) > 59) throw new Error('Hora o fecha inválida para el recordatorio');
+    if (!HORA.test(hora)) throw new Error('Hora o fecha inválida para el recordatorio');
     const u = new Date(Date.UTC(Number(f[1]), Number(f[2]) - 1, Number(f[3]), Number(h[1]) + 5, Number(h[2])));
     const inicio = `${u.getUTCFullYear()}${dos(u.getUTCMonth() + 1)}${dos(u.getUTCDate())}T${dos(u.getUTCHours())}${dos(u.getUTCMinutes())}00Z`;
     return [
       'BEGIN:VEVENT',
-      i === 0 ? 'UID:luka-recordatorio@luka' : `UID:luka-recordatorio-${h[1]}${h[2]}@luka`,
-      `DTSTAMP:${inicio}`,
+      hora === (principal === undefined ? lista[0] : principal) ? 'UID:luka-recordatorio@luka' : `UID:luka-recordatorio-${h[1]}${h[2]}@luka`,
+      ...sello,
       `DTSTART:${inicio}`,
       'DURATION:PT5M',
       'RRULE:FREQ=DAILY',
@@ -35,8 +39,18 @@ export function generarICS(horas, hoyF) {
 
 /** Todas las horas de aviso del día, ordenadas: la principal más las extra. */
 export function horasDeAviso(aj) {
-  return [...new Set([aj?.horaRecordatorio, ...(Array.isArray(aj?.horasExtra) ? aj.horasExtra : [])].filter((x) => /^\d{2}:\d{2}$/.test(x || '')))].sort();
+  return [...new Set([aj?.horaRecordatorio, ...(Array.isArray(aj?.horasExtra) ? aj.horasExtra : [])].filter((x) => HORA.test(x || '')))].sort();
 }
+
+/** Cambia el aviso `de` por `a`; sin `de` lo agrega y sin `a` lo quita. Devuelve los dos campos que se guardan. */
+export function cambiarAviso(aj, de, a) {
+  const horaRecordatorio = (de && aj?.horaRecordatorio === de ? a : aj?.horaRecordatorio) || null;
+  const horasExtra = horasDeAviso({ horasExtra: [...horasDeAviso(aj).filter((x) => x !== de), a] }).filter((x) => x !== horaRecordatorio);
+  return { horaRecordatorio, horasExtra };
+}
+
+/** Hora que se propone al agregar: la primera de las más comunes que falte. */
+export const horaLibre = (horas) => ['20:00', '10:00', '15:00', '12:00', '18:00', '07:00'].find((h) => !horas.includes(h));
 
 const esc = (t) => String(t ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 const enc = new TextEncoder();

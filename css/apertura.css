@@ -1,7 +1,7 @@
 /* Animación de entrada (prefijo ap-). La cubierta se ve solo mientras <html> tiene «cubre»; «vuela» deja entrar lo demás un poco antes de aterrizar y «posa» termina de acomodarlo. */
 .cubre { overflow: hidden; }
 /* Hasta que empieza a aterrizar, la animación ocupa también la franja de la barra de desplazamiento; --canal es su ancho y deja lo de abajo quieto. */
-.cubre:not(.vuela) { scrollbar-gutter: auto; }
+.cubre:not(.vuela) { scrollbar-gutter: auto; scrollbar-color: transparent transparent; } /* al recargar, el celular la muestra un instante aunque no haya nada que desplazar */
 .cubre:not(.vuela) body { padding-right: var(--canal, 0px); }
 .cubre:not(.vuela) .nav { margin-left: calc(var(--canal, 0px) / -2); }
 .cubre :is(.in-disco, .in-reloj > svg, .in-centro, .in-bola, .in-clave, #nombre) { visibility: hidden; }

@@ -11,6 +11,8 @@ const deUTC = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 export function hoy(ahora = new Date()) { return FMT_DIA.format(ahora); }
 export function horaBogota(ahora = new Date()) { return FMT_HORA.format(ahora); }
+/** '20:00' → '8:00 p. m.' */
+export function formatoHora(h) { const n = Number(h.slice(0, 2)); return `${n % 12 || 12}${h.slice(2)} ${n < 12 ? 'a' : 'p'}. m.`; }
 
 export function esFechaValida(f) {
   if (typeof f !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(f)) return false;

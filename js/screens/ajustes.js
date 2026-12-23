@@ -1,21 +1,19 @@
-// Luka$ — ajustes (pieza 4): modo, recordatorio, mora y cobros por defecto, categorías, negocios y copias.
+// Luka$ — ajustes (pieza 4): modo, avisos, mora y cobros por defecto, categorías, negocios y copias.
 import { recargoEscogido } from '../core/prestamos.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import {
-  html, montar, delegar, boton, fila, selector, campoTexto, abrirHoja, confirmar, toast,
-  leerFormulario, mostrarErrores, $,
+  html, montar, delegar, boton, icono, fila, selector, campoTexto, abrirHoja, confirmar, toast,
+  leerFormulario, mostrarErrores, toqueRepetido, $,
 } from '../ui/ui.js';
 import * as store from '../data/store.js';
 import * as auth from '../data/auth.js';
-import { hoy, sumarDias } from '../core/fechas.js';
-import { generarICS, horasDeAviso } from '../core/ics.js';
-
-const MAX_EXTRA = 4; // avisos extra además de la hora principal
-import { descargarRecordatorios, descargarArchivo } from '../ui/recordatorios.js';
+import { hoy, sumarDias, formatoHora } from '../core/fechas.js';
+import { horasDeAviso, cambiarAviso, horaLibre } from '../core/ics.js';
+import { descargarRecordatorios, descargarArchivo, pasarAvisos } from '../ui/recordatorios.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import { activos as modulosActivos, enlaces, pestanas, secciones } from '../modulos/registro.js';
 
-const VERSION_APP = '33'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '34'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const C = globalThis.CUBIERTA; // preferencias de la animación: js/apertura/cubierta.js
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
@@ -85,6 +83,33 @@ function hojaRegistro({ col, tipo, registro, alTerminar }) {
   });
 }
 
+// Hoja para agregar un aviso o, con `de`, cambiarle la hora. Se guarda al final: al escribirla, la hora llega por partes.
+function hojaAviso(de, alTerminar) {
+  const { el, cerrar } = abrirHoja({
+    titulo: de ? 'Cambiar aviso' : 'Nuevo aviso',
+    contenido: html`<form class="pila" novalidate>
+      ${campoTexto({ nombre: 'hora', etiqueta: '¿A qué hora?', tipo: 'time', valor: de || horaLibre(horasDeAviso(store.ajustes())) })}
+      ${boton('Guardar', { tipo: 'submit', bloque: true })}
+    </form>`,
+  });
+  const form = $('form', el);
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const hora = form.elements.hora.value, aj = store.ajustes();
+    if (!hora) { mostrarErrores(form, { hora: 'Elige la hora' }); return; }
+    if (hora !== de && horasDeAviso(aj).includes(hora)) { mostrarErrores(form, { hora: 'Ya tienes un aviso a esa hora' }); return; }
+    try {
+      await store.guardarAjustes(cambiarAviso(aj, de, hora));
+      cerrar(); alTerminar();
+      $(`[data-accion="cambiar-aviso"][data-hora="${hora}"]`)?.focus({ preventScroll: true }); // la lista se pintó de nuevo: con teclado se seguiría desde arriba
+      toast(de ? 'Hora guardada aquí. En tu calendario se cambia aparte' : 'Aviso agregado. Para que suene, pásalo a tu calendario', { tipo: 'ok', duracion: 6000 });
+    } catch (e) {
+      console.error('Guardar aviso:', e?.message);
+      toast('No se pudo guardar. Intenta de nuevo', { tipo: 'error' });
+    }
+  });
+}
+
 // La copia trae algo que aquí se borró o cambió: se pregunta, y «volver» se confirma en la misma ventana.
 async function preguntarComoCargar({ cambios, fotos }) {
   let modo = null;
@@ -140,6 +165,7 @@ registrarPantalla('ajustes', {
       const modo = localStorage.getItem('luka.modo');
       const sesion = auth.sesionGuardada();
       const mora = aj.moraDefecto || { porcentaje: 5, base: 'saldo', periodicidad: 'mensual' };
+      const avisos = horasDeAviso(aj);
       const conPrestamos = modulosActivos(d).has('prestamos');
       const nModulos = modulosEfectivos(aj, d).size;
       const sec = seccionesDeAjustes(d);
@@ -171,24 +197,23 @@ registrarPantalla('ajustes', {
           </section>
 
 
-          <details class="detalles aj-pliegue" data-p="Recordatorios" ${abiertos.has('Recordatorios') ? 'open' : ''}><summary>Recordatorios</summary><div class="pila pila--chica">
+          <details class="detalles aj-pliegue" data-p="Avisos" ${abiertos.has('Avisos') ? 'open' : ''}><summary>Avisos</summary>
             <div class="tarjeta pila">
-              ${campoTexto({ nombre: 'hora', etiqueta: 'Hora del recordatorio', tipo: 'time', valor: aj.horaRecordatorio || '', ayuda: 'Si abres Luka$ después de esta hora sin registros del día, te lo recordamos.', attrs: { 'data-ajuste': 'hora' } })}
-              ${(() => {
-                const extra = (Array.isArray(aj.horasExtra) ? aj.horasExtra : []).slice(0, MAX_EXTRA);
-                const campos = extra.length < MAX_EXTRA ? [...extra, ''] : extra;
-                return html`<div class="pila pila--chica">
-                  <span class="campo__etiqueta">Otros avisos del día</span>
-                  ${campos.map((v, i) => campoTexto({ nombre: 'hora-extra', etiqueta: `Aviso ${i + 2}`, tipo: 'time', valor: v, attrs: { 'data-ajuste': 'hora-extra' } }))}
-                  <p class="campo__ayuda">Por ejemplo 10:00 a. m. y 3:00 p. m. Para quitar uno, borra la hora.</p>
-                </div>`;
-              })()}
-              ${boton('Agregar a mi calendario', { variante: 'secundario', attrs: { 'data-accion': 'ics' } })}
-              ${boton('📅 Descargar recordatorios (.ics)', { variante: 'secundario', attrs: { 'data-accion': 'ics-pagos' } })}
-              <p class="campo__ayuda">Un archivo con tus pagos, cuotas, cobros y tarjetas de los próximos 90 días, con aviso el día antes.</p>
-              <p class="campo__ayuda">«Agregar a mi calendario» descarga un archivo que tu celular agrega al calendario: un aviso diario por cada hora («Luka: ¿ya registraste lo de hoy?»).</p>
+              <p class="texto-2">${avisos.length ? 'Si a esa hora no has anotado nada, Luka$ te lo recuerda al abrirla.' : 'No tienes avisos. Agrega uno y Luka$ te recuerda anotar.'}</p>
+              ${avisos.map((h) => html`<div class="rc-aviso">
+                <button type="button" class="campo__control" data-accion="cambiar-aviso" data-hora="${h}" aria-label="${formatoHora(h)}, cambiar">${formatoHora(h)}${icono('editar', { tam: 20 })}</button>
+                ${boton('Quitar', { variante: 'texto', attrs: { 'data-accion': 'quitar-aviso', 'data-hora': h, 'aria-label': `Quitar ${formatoHora(h)}` } })}
+              </div>`)}
+              ${boton('Agregar aviso', { variante: 'secundario', attrs: { 'data-accion': 'agregar-aviso' } })}
+              ${avisos.length ? html`${boton('📅 Pasarlos a mi calendario', { variante: 'secundario', attrs: { 'data-accion': 'ics' } })}
+              <p class="campo__ayuda">Así te suenan aunque no abras Luka$.</p>` : ''}
             </div>
-          </div></details>
+            <div class="tarjeta pila">
+              <span class="campo__etiqueta">Pagos y cobros</span>
+              ${boton('📅 Pasar pagos y cobros a mi calendario', { variante: 'secundario', attrs: { 'data-accion': 'ics-pagos' } })}
+              <p class="campo__ayuda">Con aviso el día antes de cada pago, cuota, cobro y tarjeta de los próximos 90 días.</p>
+            </div>
+          </details>
 
           ${cal ? html`<details class="detalles aj-pliegue" data-p="Google Calendar" ${abiertos.has('Google Calendar') ? 'open' : ''}><summary>Google Calendar</summary>${cal.html}</details>` : ''}
 
@@ -271,13 +296,18 @@ registrarPantalla('ajustes', {
         if (a === 'importar') ir('importar');
         else if (a === 'animacion') (await import('../apertura/abrir.js')).repetir();
         else if (a === 'ics-pagos') await descargarRecordatorios();
-        else if (a === 'ics') {
-          const aj = store.ajustes();
-          if (!aj.horaRecordatorio) { toast('Primero elige la hora del recordatorio', { tipo: 'error' }); return; }
-          // La principal va primero: conserva el mismo evento si ya lo habías agregado.
-          const horas = [aj.horaRecordatorio, ...horasDeAviso(aj).filter((x) => x !== aj.horaRecordatorio)];
-          descargarArchivo('luka-recordatorio.ics', generarICS(horas, hoy()), 'text/calendar;charset=utf-8');
-          toast('Abre el archivo para agregarlo a tu calendario', { tipo: 'ok' });
+        else if (a === 'ics') pasarAvisos();
+        else if (a === 'agregar-aviso' || a === 'cambiar-aviso') hojaAviso(el.dataset.hora, pintar);
+        else if (a === 'quitar-aviso') {
+          if (toqueRepetido(ev)) return; // la lista sube: un doble toque quitaría también el siguiente
+          const { horaRecordatorio, horasExtra = [] } = store.ajustes();
+          await store.guardarAjustes(cambiarAviso({ horaRecordatorio, horasExtra }, el.dataset.hora, null));
+          pintar();
+          $('[data-accion="agregar-aviso"]', cont).focus({ preventScroll: true }); // el botón tocado ya no está
+          toast('Aviso quitado aquí. En tu calendario se borra aparte', { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
+            await store.guardarAjustes({ horaRecordatorio, horasExtra });
+            if (cont.isConnected) pintar();
+          } } });
         } else if (a === 'exportar') {
           descargarArchivo(`luka-copia-${hoy()}.json`, JSON.stringify(store.exportarCopia(), null, 2), 'application/json');
           toast('Copia descargada', { tipo: 'ok' });
@@ -346,15 +376,7 @@ registrarPantalla('ajustes', {
         } else if (el.dataset.ajuste === 'sonido') C?.guarda('luka.sonido', el.checked ? 'si' : 'no');
         else if (n === 'apertura') { C?.guarda('luka.apertura', el.value); C?.guarda('luka.apertura.fallas', ''); } // si la escoge, se vuelve a intentar
         else {
-        if (n === 'hora') {
-          await store.guardarAjustes({ horaRecordatorio: el.value || null });
-          toast(el.value ? 'Hora guardada' : 'Recordatorio apagado', { tipo: 'ok' });
-        } else if (n === 'hora-extra') {
-          const horasExtra = [...new Set([...cont.querySelectorAll('[name="hora-extra"]')].map((x) => x.value).filter(Boolean))].sort().slice(0, MAX_EXTRA);
-          await store.guardarAjustes({ horasExtra });
-          toast(horasExtra.length ? 'Avisos guardados. Vuelve a tocar «Agregar a mi calendario» para que te suenen' : 'Avisos extra quitados', { tipo: 'ok', duracion: 6000 });
-          pintar();
-        } else if (n.startsWith('mora-')) {
+        if (n.startsWith('mora-')) {
           const porcentaje = Number($('[name="mora-porcentaje"]', cont).value);
           if (!Number.isFinite(porcentaje) || porcentaje < 0 || porcentaje > 100) { toast('La mora va de 0 a 100', { tipo: 'error' }); pintar(); return; }
           await store.guardarAjustes({ moraElegida: true, moraDefecto: { porcentaje, base: $('[name="mora-base"]', cont).value, periodicidad: $('[name="mora-periodicidad"]', cont).value } });
