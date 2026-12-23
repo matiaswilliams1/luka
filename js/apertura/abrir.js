@@ -18,9 +18,8 @@ function destino() {
 function corre(caja, corta, alFallar, calma) {
   clearTimeout(C.salva); C.salva = 0;
   let fallo = false;
-  caja.addEventListener('sonido', (e) => C.guarda('luka.sonido', e.detail ? 'si' : 'no'));
   entrada(caja, {
-    destino, corta, calma, sonido: C.lee('luka.sonido') !== 'no',
+    destino, corta, calma,
     appLista: () => !!$('#vista > .pantalla > *'),
     alVolar() { raiz.classList.add('vuela'); C.franja(false); },
     alAterrizar() {

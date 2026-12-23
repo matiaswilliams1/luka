@@ -43,6 +43,5 @@
     addEventListener('click', frena, true);
     addEventListener('pointerup', () => setTimeout(fin, 400), { once: true });
     setTimeout(() => addEventListener('pointerdown', fin, true));
-    if (C.salva) C.quita();
   }, true);
 })();

@@ -13,7 +13,7 @@ import { descargarRecordatorios, descargarArchivo, pasarAvisos } from '../ui/rec
 import { modulosEfectivos } from '../data/esquema.js';
 import { activos as modulosActivos, enlaces, pestanas, secciones } from '../modulos/registro.js';
 
-const VERSION_APP = '34'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '35'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const C = globalThis.CUBIERTA; // preferencias de la animación: js/apertura/cubierta.js
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
@@ -250,8 +250,7 @@ registrarPantalla('ajustes', {
 
           <details class="detalles aj-pliegue" data-p="Animación al abrir" ${abiertos.has('Animación al abrir') ? 'open' : ''}><summary>Animación al abrir</summary>
             <div class="tarjeta pila">
-              ${selector({ nombre: 'apertura', etiqueta: 'Cuál sale', valor: C?.lee('luka.apertura') || '', opciones: [{ valor: '', texto: 'Completa' }, { valor: 'corta', texto: 'Corta' }, { valor: 'no', texto: 'Ninguna' }] })}
-              <label class="rc-letra"><span class="negrita">Con sonido</span><input type="checkbox" role="switch" data-ajuste="sonido" ${C?.lee('luka.sonido') === 'no' ? '' : 'checked'}></label>
+              ${selector({ nombre: 'apertura', etiqueta: 'Cuál sale', valor: C?.lee('luka.apertura') || '', opciones: [{ valor: '', texto: 'Completa, con sonido' }, { valor: 'corta', texto: 'Corta, sin sonido' }, { valor: 'no', texto: 'Ninguna' }] })}
               ${boton('Verla ahora', { variante: 'secundario', attrs: { 'data-accion': 'animacion' } })}
               <p class="campo__ayuda">Solo cambia en este celular o computador.</p>
             </div>
@@ -373,8 +372,7 @@ registrarPantalla('ajustes', {
         } else if (el.dataset.ajuste === 'letraGrande') {
           await store.guardarAjustes({ letraGrande: el.checked });
           document.documentElement.classList.toggle('letra-grande', el.checked);
-        } else if (el.dataset.ajuste === 'sonido') C?.guarda('luka.sonido', el.checked ? 'si' : 'no');
-        else if (n === 'apertura') { C?.guarda('luka.apertura', el.value); C?.guarda('luka.apertura.fallas', ''); } // si la escoge, se vuelve a intentar
+        } else if (n === 'apertura') { C?.guarda('luka.apertura', el.value); C?.guarda('luka.apertura.fallas', ''); } // si la escoge, se vuelve a intentar
         else {
         if (n.startsWith('mora-')) {
           const porcentaje = Number($('[name="mora-porcentaje"]', cont).value);

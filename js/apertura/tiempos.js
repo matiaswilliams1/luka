@@ -14,6 +14,9 @@ export const M = {
   fin: 4.5,
 };
 
+/** Muchos celulares no dejan sonar nada hasta que la persona toca: ahí la animación espera ese toque para salir con sonido. Nunca para siempre: a los 6 s, o medio segundo después del toque, sale aunque sea callada. */
+export const esperaToque = (suena, ahora, nace, toco) => !suena && ahora < (toco ? toco + 500 : nace + 6000);
+
 /**
  * Reloj de la entrada: si el aparato se traba, lo espera y sigue donde iba. Nunca se salta un pedazo.
  * `suena(t)` programa el sonido desde t. Hacerlo tarda en un celular lento: se pide 150 ms antes y la imagen espera quieta.
