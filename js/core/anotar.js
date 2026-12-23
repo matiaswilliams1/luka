@@ -145,12 +145,12 @@ export function negocioDeCategoria({ movimientos, negocios, categoriaId, tipo, u
 // V24: un gasto sin historial nunca se adivina (antes caía en Transporte o Gastos hormiga por el oficio).
 // R6 #23: `excluir` = categorías de gastos/ingresos fijos; nunca son la de un registro suelto por defecto.
 export function categoriaPorDefecto({ ultimaCategoriaId, categorias, tipo, delOficio = [], excluir = [] }) {
-  const cats = (categorias || []).filter((c) => c && !c.deleted && c.tipo === tipo && !excluir.includes(c.id));
+  const todas = (categorias || []).filter((c) => c && !c.deleted && c.tipo === tipo), cats = todas.filter((c) => !excluir.includes(c.id));
   if (cats.some((c) => c.id === ultimaCategoriaId)) return ultimaCategoriaId;
   const o = tipo !== 'gasto' && (delOficio || []).find((id) => cats.some((c) => c.id === id));
   if (o) return o;
   const otros = tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso';
-  return (cats.find((c) => c.id === otros) || cats[0])?.id || null;
+  return (todas.find((c) => c.id === otros) || cats[0])?.id || null; // «Otros» vale aunque un fijo la use: si no, se adivinaba otra
 }
 
 // R6 #23: ids de categorías que usan los gastos/ingresos fijos vivos de ese tipo.

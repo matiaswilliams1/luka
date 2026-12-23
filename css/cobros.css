@@ -24,7 +24,7 @@
 .cb-servicio { display: flex; flex-direction: column; gap: var(--e-2); align-items: stretch; }
 .cb-servicio__fila { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-3); }
 .cb-servicio__fila > div:first-child { flex: 1 1 10rem; min-width: 0; overflow-wrap: break-word; }
-.cb-rojo { color: #B83232; font-weight: 600; }
+.cb-rojo { color: var(--peligro); font-weight: 600; }
 .cb-debe-fila { display: flex; flex-direction: column; gap: var(--e-2); padding: var(--e-3) var(--e-4); }
 .cb-debe-fila__cab { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); color: inherit; text-decoration: none; min-height: 44px; }
 .cb-debe-fila__nombre { font-weight: 600; overflow-wrap: break-word; min-width: 0; }

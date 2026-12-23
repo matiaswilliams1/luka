@@ -3,50 +3,29 @@
 .mo-pequeno { font-size: var(--t-xs); }
 
 /* Barra de progreso */
-.mo-barra { height: 10px; border-radius: var(--r-full); background: var(--luka-50); overflow: hidden; box-shadow: inset 0 0 0 1px var(--luka-100); }
-.mo-barra > span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--luka), var(--menta)); transition: width 500ms var(--curva); min-width: 6px; }
-.tarjeta--luka .mo-barra { background: rgba(255,255,255,.22); box-shadow: none; }
-.tarjeta--luka .mo-barra > span { background: #fff; }
-
-/* Nivel */
-
-/* Racha + nivel en inicio */
-
-/* Medallas */
-
-/* Celebración de logro: la medalla aparece, rebota y brilla 1,2 s */
+.mo-barra { height: 12px; border-radius: var(--r-full); background: var(--luka-100); overflow: hidden; }
+.mo-barra > span { display: block; height: 100%; border-radius: inherit; background: var(--relleno); transition: width 500ms var(--curva); min-width: 6px; }
 
 /* Metas */
-.mo-meta { display: flex; flex-direction: column; gap: var(--e-2); color: inherit; }
-.mo-meta__cabeza { display: flex; align-items: center; gap: var(--e-3); }
+.mo-meta { display: flex; flex-direction: column; gap: var(--e-2); }
+.mo-meta__cabeza { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); }
 .mo-meta__emoji { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--luka-50); display: flex; align-items: center; justify-content: center; font-size: 24px; }
-.mo-meta__emoji--grande { width: 64px; height: 64px; font-size: 34px; background: rgba(255,255,255,.2); }
-.mo-meta__titulo { flex: 1; min-width: 0; font-weight: 700; font-size: var(--t-m); overflow: hidden; text-overflow: ellipsis; }
+.mo-meta__emoji--grande { width: 64px; height: 64px; font-size: 34px; }
+.mo-meta__titulo { flex: 1 1 9rem; min-width: 0; font-weight: 700; font-size: var(--t-m); overflow-wrap: break-word; }
 .mo-meta__cifras { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; font-variant-numeric: tabular-nums; }
 .mo-meta__cifras .texto-2 { font-weight: 400; font-size: var(--t-s); }
 .mo-meta-grande { display: flex; flex-direction: column; gap: var(--e-3); }
-.mo-meta-grande__sub { font-size: var(--t-s); opacity: .92; }
+.mo-meta-grande__sub { font-size: var(--t-s); color: var(--texto-2); }
 .mo-check { display: flex; align-items: center; gap: var(--e-3); min-height: 44px; font-size: var(--t-s); }
-.mo-check input { width: 22px; height: 22px; accent-color: var(--luka); }
+
 
 /* Resumen semanal */
-.mo-resumen { background: linear-gradient(160deg, var(--luka-900), var(--luka-700) 60%, var(--luka)); color: #fff; display: flex; flex-direction: column; gap: var(--e-3); position: relative; overflow: hidden; }
-.mo-resumen::after { content: ""; position: absolute; right: -50px; top: -50px; width: 170px; height: 170px; border-radius: 50%; background: rgba(196,161,255,.22); }
-.mo-resumen > * { position: relative; z-index: 1; }
-.mo-resumen__tit { font-size: var(--t-s); opacity: .9; font-weight: 600; }
-.mo-resumen__neto { font-size: clamp(34px, 9vw, var(--t-xxl)); font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-.mo-resumen__neto--neg { color: #FFD3D3; }
-.mo-resumen__sub { font-size: var(--t-s); opacity: .85; margin-top: calc(var(--e-2) * -1); }
-.mo-resumen__rejilla { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e-2); }
-.mo-resumen__rejilla > div { background: rgba(255,255,255,.12); border-radius: var(--r-m); padding: var(--e-3); display: flex; flex-direction: column; gap: var(--e-1); }
-.mo-resumen__rejilla span { font-size: var(--t-xs); opacity: .85; }
-.mo-resumen__rejilla strong { font-size: var(--t-m); font-variant-numeric: tabular-nums; }
-.mo-resumen__pie { font-size: var(--t-s); display: flex; flex-direction: column; gap: var(--e-1); border-top: 1px solid rgba(255,255,255,.22); padding-top: var(--e-3); }
+.mo-resumen { display: flex; flex-direction: column; gap: var(--e-3); }
+.mo-resumen__tit { font-size: var(--t-s); font-weight: 600; }
+.mo-resumen__pie { font-size: var(--t-s); display: flex; flex-direction: column; gap: var(--e-1); border-top: 1px solid var(--borde); padding-top: var(--e-3); }
 .mo-semana-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); }
 .mo-semana-nav__vacio { visibility: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
   .mo-barra > span { transition: none; }
 }
-
-.mo-resumen.di-oscuro .di-ayuda, .mo-resumen .di-ayuda { background: rgba(255,255,255,.92); color: var(--luka-900); }

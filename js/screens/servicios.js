@@ -9,9 +9,9 @@ import { ayuda } from '../ui/ayuda.js';
 import { formatoPesos, revisarPesos } from '../core/dinero.js';
 import { nuevoId } from '../data/esquema.js';
 import { esFechaValida, formatoCorto, formatoFecha, diasEntre, hoy, sumarDias, formatoRelativo } from '../core/fechas.js';
-import { normalizarRecurrente, siguienteFecha, pedirAdelanto, textoAdelantado } from '../core/recurrentes.js';
+import { normalizarRecurrente, siguienteFecha, pedirAdelanto, textoAdelantado, fijoDuplicado } from '../core/recurrentes.js';
 import { efectoBorrarCobro, validarServicioPrestado, abonarServicio, porCobrar, generarDesdeRecurrente, negocioDeIguala, cuentaIguala } from '../core/servicios.js';
-import { enlaceWhatsApp, enlaceWhatsAppLibre, textoAbono, textoCobroServicio, quienMeDebe } from '../core/clientes.js';
+import { enlaceWhatsApp, enlaceWhatsAppLibre, textoAbono, textoCobroServicio, quienMeDebe, debeEnTotal } from '../core/clientes.js';
 import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import { pintar, hojaForm, alEnviar, pausa, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { cuentaPorDefecto, opcionesClientes, conectarNuevoCliente } from './inventario.js';
@@ -24,7 +24,7 @@ import { avisarCobro } from './repartir.js';
 const NOMBRE_FREC = { semanal: 'Semanal', quincenal: 'Quincenal', mensual: 'Mensual', anual: 'Anual', 'cada-n': 'Cada cierto número de días' };
 const textoFrec = (r) => (r.frecuencia === 'cada-n' ? `Cada ${r.cadaDias} días` : NOMBRE_FREC[r.frecuencia] || r.frecuencia);
 
-registrarPantalla('servicios', { titulo: 'Servicios', pestaña: 'servicios', render: renderServicios });
+registrarPantalla('servicios', { titulo: 'Trabajos por cobrar', pestaña: 'servicios', atras: 'ajustes', render: renderServicios });
 
 const opcionesCategorias = (d) => d.categorias.filter((c) => c.tipo === 'ingreso').map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` }));
 // W3: negocio de servicios por proceso: el de servicios, uno llamado «servicio/honorario», el único que no es Personal, o Personal.
@@ -96,7 +96,7 @@ function renderServicios(cont) {
               <div class="ng-item__cab"><span class="ng-item__titulo">${clientes.get(s.clienteId) || s.descripcion || 'Servicio'}</span>${cifra(s.valor, { tam: 's' })}</div>
               <div class="ng-item__sub">${s.clienteId ? `${s.descripcion} · ` : ''}${s.valorOriginal > s.valor ? `Abonó ${formatoPesos(s.valorOriginal - s.valor)} de ${formatoPesos(s.valorOriginal)} · ` : ''}<span class="${venc ? 'ng-item__sub--rojo' : ''}">${textoVence(s, hoyF)}</span>${tuParte(s) ? ` · ${tuParte(s)}` : ''}</div>
             </div>
-            <div class="ng-item__acciones">${primera.has(s.id) ? contactos(telefonos.get(s.clienteId), clientes.get(s.clienteId), s, hoyF) : ''}${boton('Cobrar', { chico: true, attrs: { 'data-accion': 'cobrado', 'data-id': s.id } })}</div>
+            <div class="ng-item__acciones">${primera.has(s.id) ? contactos(telefonos.get(s.clienteId), clientes.get(s.clienteId), s, hoyF) : ''}${boton('Cobrar', { variante: 'cobra', chico: true, attrs: { 'data-accion': 'cobrado', 'data-id': s.id } })}</div>
           </div>`;
         })}</div>` : listaVacia({ icono: '🎉', titulo: 'No tienes cobros pendientes', texto: 'Cuando prestes un servicio que te paguen después, queda aquí hasta que lo cobres.' })}
       </div>
@@ -108,7 +108,7 @@ function renderServicios(cont) {
           subtitulo: `${r.nombre} · ${textoFrec(r)} · próximo cobro ${formatoCorto(r.proximaFecha)}`,
           derecha: html`<div class="derecha">${cifra(r.valor, { tam: 's' })}${r.activo ? '' : html`<div>${etiqueta('Pausada', 'neutro')}</div>`}</div>`,
           avatar: '🔁', attrs: { 'data-accion': 'editar-iguala', 'data-id': r.id },
-        }))}</div>` : html`<p class="ng-historial-vacio">Un servicio mensual es un cobro que se repite cada mes, por ejemplo una asesoría mensual. Cada periodo te aparece en «Hoy» para cobrarlo.</p>`}
+        }))}</div>` : html`<p class="ng-historial-vacio">Un servicio mensual es un cobro que se repite cada mes, por ejemplo una asesoría mensual. Cada periodo te aparece en Inicio para cobrarlo.</p>`}
       </div>
 
       <div class="pila pila--chica">
@@ -149,7 +149,7 @@ async function cuentaParaCobrar() {
 
 export async function cobrarServicio(id) { return abrirCobroServicio(id); }
 
-/** Hoja «Cobrar servicio»: cobra todo lo que falta o solo un abono, eligiendo la cuenta. Devuelve el id cobrado o null. */
+/** Hoja «Me pagaron»: cobra todo lo que falta o solo un abono, eligiendo la cuenta. Devuelve el id cobrado o null. */
 export async function abrirCobroServicio(id) {
   const s = store.obtener('serviciosPrestados', id);
   if (!s || s.estado === 'cobrado') return null;
@@ -157,9 +157,10 @@ export async function abrirCobroServicio(id) {
   const d = store.datos();
   const hoyF = hoy();
   return hojaForm({
-    titulo: 'Cobrar servicio',
+    titulo: 'Me pagaron',
     contenido: html`
       <form class="pila" novalidate>
+        <p class="texto-2">${[store.obtener('clientes', s.clienteId)?.nombre, s.descripcion].filter(Boolean).join(' · ')}</p>
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: s.valor, requerido: true, ayuda: `Falta ${formatoPesos(s.valor)}. Si te pagaron una parte, escribe solo esa parte.` })}
         ${selector({ nombre: 'cuentaId', etiqueta: 'Cuenta donde entró la plata', valor: cuentaPorDefecto(d) || '', opciones: opcionesCuentas(d) })}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoyF, max: hoyF, requerido: true })}
@@ -185,7 +186,7 @@ export async function abrirCobroServicio(id) {
       avisarCobro({
         mensaje: abono ? `Abono guardado. Faltan ${formatoPesos(cambios.valor)}` : `¡Cobrado! ${formatoPesos(valor)}`,
         origen: { col: 'serviciosPrestados', id: idCobrado },
-        enlace: cli && { texto: 'Avisar por WhatsApp', url: enlaceWhatsAppLibre(cli.telefono, textoAbono({ nombre: cli.nombre, trato: cli.trato, valor, resta: abono ? cambios.valor : 0 })) },
+        enlace: cli && { texto: 'Avisar por WhatsApp', url: enlaceWhatsAppLibre(cli.telefono, textoAbono({ nombre: cli.nombre, trato: cli.trato, valor, resta: abono ? cambios.valor : 0, total: debeEnTotal(store.datos(), s.clienteId, hoyF) })) },
         deshacer: async () => {
           if (abono) await store.borrar('serviciosPrestados', idCobrado);
           await store.actualizar('serviciosPrestados', id, antes);
@@ -286,7 +287,7 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
         </div>
         <div class="ng-plan" data-solo="por-cobrar" hidden>
           ${campoFecha({ nombre: 'fechaVence', etiqueta: 'Cuándo esperas cobrar (opcional)', valor: existente ? (existente.fechaVence || '') : sumarDias(hoyF, 15) })}
-          <p class="texto-3">Con fecha, te aparece en «Hoy» y en tu calendario el día del cobro.</p>
+          <p class="texto-3">Con fecha, te aparece en Inicio y en tu calendario el día del cobro.</p>
           ${existente ? '' : campoTexto({ nombre: 'pagos', etiqueta: '¿En cuántos pagos?', tipo: 'number', valor: '1', ayuda: 'Más de 1: un cobro cada mes, desde el día en que esperas cobrar.', attrs: { min: '1', max: '36', inputmode: 'numeric' } })}
         </div>
         <details class="detalles" ${existente?.partes?.length || d.equipo.some((p) => !p.archivado) ? 'open' : ''}>
@@ -497,7 +498,7 @@ export async function abrirFormIguala({ id = null } = {}) {
           </div>
         </details>
         ${r ? segmentado({ nombre: 'activo', etiqueta: 'Estado', valor: r.activo ? 'si' : 'no', opciones: [{ valor: 'si', texto: 'Activa' }, { valor: 'no', texto: 'Pausada' }] }) : ''}
-        <p class="texto-3">En cada fecha te aparece en «Hoy»: la marcas como recibida o por cobrar con un toque.</p>
+        <p class="texto-3">En cada fecha te aparece en Inicio: la marcas como recibida o por cobrar con un toque.</p>
         ${boton('Guardar', { tipo: 'submit', bloque: true })}
         ${r ? boton('Borrar servicio mensual', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-eliminar': '1' } }) : ''}
       </form>`,
@@ -537,6 +538,9 @@ export async function abrirFormIguala({ id = null } = {}) {
         toast('Cambios guardados', { tipo: 'ok' });
         cerrar(id);
       } else {
+        // El mismo aviso que al crear un ingreso fijo: si ya estaba anotado allá, saldría dos veces. Dos servicios del mismo cliente sí son normales.
+        const dup = fijoDuplicado({ id: null, ...comunes }, store.datos().recurrentes.filter((x) => x.tipo === 'ingreso'));
+        if (dup && !(await confirmar({ titulo: '¿Ya lo tienes?', mensaje: `Ya tienes «${dup.nombre}» por ${formatoPesos(dup.valor)} en tus ingresos fijos. Si creas este también, te saldría dos veces.`, aceptar: 'Crear igual', cancelar: 'No crear' }))) return;
         const nuevo = normalizarRecurrente({ ...comunes, fechaInicio: v.proximaFecha });
         const g = await store.crear('recurrentes', nuevo);
         celebrar('¡Servicio mensual creado!');

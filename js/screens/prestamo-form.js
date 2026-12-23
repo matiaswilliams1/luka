@@ -48,6 +48,8 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
     abierto: sencillo, entregado: null, totalDevolver: null, numCuotas: null, valorCuota: null, frecuencia: 'diaria',
     fechaInicio: hoyF, fechaPrimeraCuota: '', saltar: aj.saltarDefecto, mora: recargoEscogido(aj) ? { ...aj.moraDefecto } : { ...aj.moraDefecto, porcentaje: 0 },
     parcial: aj.parcialDefecto, exceso: aj.excesoDefecto,
+    // «Prestarle de nuevo» arranca con el trato del préstamo anterior; la plata y las fechas son nuevas.
+    ...(viejo ? Object.fromEntries(['abierto', 'numCuotas', 'frecuencia', 'saltar', 'mora', 'parcial', 'exceso'].filter((k) => viejo[k] != null).map((k) => [k, viejo[k]])) : {}),
   };
   const pctIni = existente ? calcularPorcentaje({ entregado: existente.entregado, arrastre: existente.arrastre, totalDevolver: existente.totalDevolver }) : null;
   const opcionesClientes = [{ valor: '', texto: 'Elige un cliente' },
@@ -86,7 +88,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         ${existente?.importado || existente?.origen === 'venta' ? '' : selector({ nombre: 'cuentaId', etiqueta: 'Cuenta de donde salió la plata', valor: cuentaIni, opciones: [{ valor: '', texto: 'Elige una cuenta' }, ...cuentas] })}
         <div class="pila pila--chica" data-recargo><label class="hilera"><input type="checkbox" name="cobrarRecargo" ${(v.mora?.porcentaje ?? 0) > 0 ? crudo('checked') : ''}> <span>Cobrar recargo si se atrasa</span></label>
         <div class="texto-2" data-recargo-linea></div>
-        ${!existente && recargoEscogido(aj) && aj.moraDefecto?.porcentaje > 0 ? html`<div class="texto-3">Viene marcado porque es tu recargo de Ajustes.</div>` : ''}</div>
+        ${!existente && !viejo && recargoEscogido(aj) && aj.moraDefecto?.porcentaje > 0 ? html`<div class="texto-3">Viene marcado porque es tu recargo de Ajustes.</div>` : ''}</div>
         <div class="tarjeta tarjeta--plana p-resumen-vivo" data-resumen aria-live="polite"></div>
         <details class="detalles" data-avanzadas>
           <summary>Opciones avanzadas</summary>
@@ -123,7 +125,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         ${existente?.importado || existente?.origen === 'venta' ? '' : selector({ nombre: 'cuentaId', etiqueta: 'Cuenta de donde salió la plata', valor: cuentaIni, opciones: [{ valor: '', texto: 'Elige una cuenta' }, ...cuentas] })}
         <div class="pila pila--chica" data-recargo><label class="hilera"><input type="checkbox" name="cobrarRecargo" ${(v.mora?.porcentaje ?? 0) > 0 ? crudo('checked') : ''}> <span>Cobrar recargo si se atrasa</span></label>
         <div class="texto-2" data-recargo-linea></div>
-        ${!existente && recargoEscogido(aj) && aj.moraDefecto?.porcentaje > 0 ? html`<div class="texto-3">Viene marcado porque es tu recargo de Ajustes.</div>` : ''}</div>
+        ${!existente && !viejo && recargoEscogido(aj) && aj.moraDefecto?.porcentaje > 0 ? html`<div class="texto-3">Viene marcado porque es tu recargo de Ajustes.</div>` : ''}</div>
         <div class="tarjeta tarjeta--plana p-resumen-vivo" data-resumen aria-live="polite"></div>
         <details class="detalles" data-avanzadas>
           <summary>Opciones avanzadas</summary>

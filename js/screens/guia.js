@@ -228,7 +228,7 @@ const opcionesPersonales = (est) => OPCIONES.filter((o) => !DE_TRABAJO.includes(
 
 function pasoPersonal(est) {
   return html`
-    ${cabeza('🧭', '¿Y en lo personal?', 'Elige todo lo que aplique. Lo puedes cambiar cuando quieras en Más › Mis módulos (las partes de la app que usas).')}
+    ${cabeza('🧭', '¿Y en lo personal?', 'Elige todo lo que aplique. Lo puedes cambiar cuando quieras en Ajustes › Otras opciones › Qué secciones uso.')}
     <div class="n-guia__opciones">${opcionesPersonales(est).map((o) => chip(est.mods.has(o.id), 'toggle-modulo', o))}</div>
     <div class="n-guia__subtitulo">¿Y en tu día a día?</div>
     <div class="n-guia__opciones">${PERFILES_GUIA.filter((o) => o.id !== 'conductor' && o.id !== 'domicilios').map((o) => chip(est.perfiles.has(o.id), 'toggle-perfil', o))}</div>
@@ -340,7 +340,7 @@ function pasoFijos(est) {
   const negocios = negociosTrabajo(est);
   const trabajo = negocios.length > 0;
   return html`
-    ${cabeza('📆', 'Gastos e ingresos fijos', 'Lo que se repite cada mes. Luka$ te lo muestra en «Hoy» el día que toca y con un toque queda registrado.')}
+    ${cabeza('📆', 'Gastos e ingresos fijos', 'Lo que se repite cada mes. Luka$ te lo muestra en Inicio y con un toque queda registrado.')}
     ${est.fijos.some((f) => f.tipo === 'ingreso' && f.fijo && !f.ya) ? html`<p class="campo__ayuda">¿Cuánto recibes y qué día? Lo usamos para saber cuánto puedes gastar hasta que llegue.</p>` : ''}
     ${opciones.length ? html`
       <label class="campo"><span class="campo__etiqueta">Se paga o se recibe en</span>
@@ -411,7 +411,7 @@ function preguntarPagados(atrasados, h) {
     const { cerrada } = abrirHoja({
       titulo: soloIngresos ? '¿Cuáles ya te pagaron este mes?' : soloGastos ? '¿Cuáles ya pagaste este mes?' : `¿Cuáles de ${mes} ya pagaste o te pagaron?`,
       contenido: html`<form class="pila" novalidate>
-        <p class="texto-2">Marca los que ya pasaron. Los demás saldrán en Hoy como atrasados.</p>
+        <p class="texto-2">Marca los que ya pasaron. Los demás saldrán en Inicio como atrasados.</p>
         ${atrasados.map((f) => html`<label class="rc-pagado"><input type="checkbox" value="${f.key}"><span>${f.nombre} · ${f.tipo === 'ingreso' ? 'Recibí el pago' : 'Ya lo pagué'}</span></label>`)}
         <p class="campo__ayuda">Esa plata ya debe estar en el saldo que escribiste: no se vuelve a sumar ni a restar.</p>
         <div class="rc-botones">${boton('Guardar', { tipo: 'submit', bloque: true })}${boton('Cancelar', { variante: 'texto', bloque: true, attrs: { 'data-cerrar': true } })}</div>
@@ -503,7 +503,7 @@ async function terminar(est, salir) {
   if (letra) document.documentElement.classList.toggle('letra-grande', est.letraGrande);
   celebrar('¡Luka$ está lista!');
   if (yaTenias.length) toast(`Ya tenías: ${yaTenias.join(', ')}. No se duplicaron.`, { duracion: 7000 });
-  if (omitidos) toast(`${omitidos} gasto${omitidos === 1 ? '' : 's'} fijo${omitidos === 1 ? '' : 's'} sin valor o sin cuenta no se guardó. Puedes agregarlo en Más › Gastos e ingresos fijos`, { duracion: 7000 });
+  if (omitidos) toast(`${omitidos} gasto${omitidos === 1 ? '' : 's'} fijo${omitidos === 1 ? '' : 's'} sin valor o sin cuenta no se guardó. Puedes agregarlo en Ajustes › Gastos e ingresos fijos`, { duracion: 7000 });
   await ofrecerRecordatorio();
   await pausa(); // la hoja cierra volviendo en el historial: sin esto, ese «atrás» deshace el salto a Inicio
   await salir();
@@ -518,7 +518,7 @@ async function saltar(est, salir) {
 
 registrarPantalla('guia', {
   titulo: 'Guía de inicio',
-  pestaña: 'mas',
+  pestaña: 'ajustes',
   vivo: false, // tiene campos a medio escribir: no se repinta sola
   render(cont) {
     const est = recuperarBorrador(estadoInicial());

@@ -13,9 +13,10 @@ import { generarICS, horasDeAviso } from '../core/ics.js';
 const MAX_EXTRA = 4; // avisos extra además de la hora principal
 import { descargarRecordatorios, descargarArchivo } from '../ui/recordatorios.js';
 import { modulosEfectivos } from '../data/esquema.js';
-import { activos as modulosActivos } from '../modulos/registro.js';
+import { activos as modulosActivos, enlaces, pestanas, secciones } from '../modulos/registro.js';
 
-const VERSION_APP = '30'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '31'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const C = globalThis.CUBIERTA; // preferencias de la animación: js/apertura/cubierta.js
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
 // «última copia en Drive: hoy 8:14 a. m.» (hora de Bogotá).
@@ -114,6 +115,15 @@ async function preguntarComoCargar({ cambios, fotos }) {
   return modo;
 }
 
+// A la vista solo lo de uso frecuente; lo demás, plegado en «Otras opciones». Agenda y deudas ya están en Inicio y Mi plata.
+const A_LA_VISTA = ['reportes', 'recurrentes', 'metas'];
+export function seccionesDeAjustes(d) {
+  const vistas = new Set(['agenda', 'deudas', ...secciones(d).flatMap((s) => [s.ruta, ...s.tabs.map((t) => t.ruta)])]);
+  const lista = [{ texto: 'Reportes', emoji: '📊', ruta: 'reportes' }, ...enlaces(d), ...pestanas(d).map((p) => ({ texto: p.texto, emoji: p.emoji || '📁', ruta: p.ruta }))]
+    .filter((e) => !vistas.has(e.ruta) && vistas.add(e.ruta));
+  return { ver: lista.filter((e) => A_LA_VISTA.includes(e.ruta)), otras: lista.filter((e) => !A_LA_VISTA.includes(e.ruta)) };
+}
+
 registrarPantalla('ajustes', {
   titulo: 'Ajustes',
   pestaña: 'ajustes',
@@ -123,6 +133,7 @@ registrarPantalla('ajustes', {
     const modCal = await import('./calendario-ajustes.js').catch(() => null);
     let cal = null;
     let quitarCal = null;
+    const abiertos = new Set(); // qué pliegues siguen abiertos al repintar
     function vista() {
       const d = store.datos();
       const aj = store.ajustes();
@@ -131,15 +142,19 @@ registrarPantalla('ajustes', {
       const mora = aj.moraDefecto || { porcentaje: 5, base: 'saldo', periodicidad: 'mensual' };
       const conPrestamos = modulosActivos(d).has('prestamos');
       const nModulos = modulosEfectivos(aj, d).size;
+      const sec = seccionesDeAjustes(d);
       try { cal = modCal?.seccionCalendario() || null; } catch (e) { console.error('Calendario en ajustes:', e?.message); cal = null; }
       const lista = (col, tipo) => d[col].filter((r) => !tipo || r.tipo === tipo).sort(porFecha);
       const filaCat = (c) => fila({ avatar: c.emoji || '📦', titulo: c.nombre, derecha: html`<span class="texto-3">Editar</span>`, attrs: { 'data-accion': 'editar', 'data-col': 'categorias', 'data-id': c.id, 'data-tipo': c.tipo } });
       const filaNeg = (n) => fila({ avatar: '🏷️', titulo: n.nombre, derecha: html`<span class="texto-3">Editar</span>`, attrs: { 'data-accion': 'editar', 'data-col': 'negocios', 'data-id': n.id } });
 
       return html`
-        <div class="pila pila--grande">
-          <section class="pila pila--chica">
-            <h2 class="seccion-titulo">Mi cuenta</h2>
+        <div class="pila aj">
+          <div class="lista">
+            ${sec.ver.map((e) => fila({ avatar: e.emoji, titulo: e.texto, ruta: e.ruta }))}
+          </div>
+          <h2 class="seccion-titulo">Configurar</h2>
+          <details class="detalles aj-pliegue" data-p="Mi cuenta" ${abiertos.has('Mi cuenta') ? 'open' : ''}><summary>Mi cuenta</summary><div class="pila pila--chica">
             <div class="tarjeta pila">
               ${modo === 'google'
                 ? html`<div><div class="negrita">Cuenta de Google</div><div class="texto-2">${sesion?.email || ''}</div><div class="campo__ayuda">Tus datos se guardan en tu Google Drive.</div><div class="texto-2 rc-ultima">Funciona sin internet · ${ultimaCopia()}</div></div>
@@ -147,25 +162,16 @@ registrarPantalla('ajustes', {
                 : html`<div><div class="negrita">Modo de prueba</div><div class="texto-2">Tus datos se guardan solo en este celular o computador. Para no perderlos, conecta tu Google Drive.</div><div class="campo__ayuda">Nada se sube a internet. Instala la app en tu pantalla de inicio y descarga una copia de vez en cuando, así no se pierde nada. Para pasar tus datos a una cuenta, descarga una copia y cárgala allá (la copia no incluye las fotos).</div></div>
                        ${boton('Salir del modo de prueba', { variante: 'secundario', attrs: { 'data-accion': 'salir-prueba' } })}`}
             </div>
-          </section>
+          </div></details>
 
-          <section class="pila pila--chica">
-            <h2 class="seccion-titulo">Pantalla</h2>
+          <section class="pila pila--chica" aria-label="Letra">
             <div class="tarjeta">
               <label class="rc-letra"><span><span class="negrita">Letra grande</span><span class="campo__ayuda" style="display:block">Agranda los textos de toda la app.</span></span><input type="checkbox" role="switch" data-ajuste="letraGrande" aria-label="Letra grande"${aj.letraGrande ? ' checked' : ''}></label>
             </div>
           </section>
 
-          <section class="pila pila--chica">
-            <h2 class="seccion-titulo">Mis módulos</h2>
-            <div class="lista">
-              ${fila({ avatar: '🧩', titulo: 'Mis módulos', subtitulo: 'Elige qué secciones ves: préstamos, compraventa, servicios, deudas…', derecha: html`<span class="texto-3">${nModulos} ${nModulos === 1 ? 'activo' : 'activos'}</span>`, ruta: 'modulos' })}
-              ${fila({ avatar: '🧭', titulo: 'Guía de inicio', subtitulo: 'Vuelve a hacer la guía paso a paso', derecha: html`<span class="texto-3">Repetir</span>`, ruta: 'guia' })}
-            </div>
-          </section>
 
-          <section class="pila pila--chica">
-            <h2 class="seccion-titulo">Recordatorio diario</h2>
+          <details class="detalles aj-pliegue" data-p="Recordatorios" ${abiertos.has('Recordatorios') ? 'open' : ''}><summary>Recordatorios</summary><div class="pila pila--chica">
             <div class="tarjeta pila">
               ${campoTexto({ nombre: 'hora', etiqueta: 'Hora del recordatorio', tipo: 'time', valor: aj.horaRecordatorio || '', ayuda: 'Si abres Luka$ después de esta hora sin registros del día, te lo recordamos.', attrs: { 'data-ajuste': 'hora' } })}
               ${(() => {
@@ -182,48 +188,51 @@ registrarPantalla('ajustes', {
               <p class="campo__ayuda">Un archivo con tus pagos, cuotas, cobros y tarjetas de los próximos 90 días, con aviso el día antes.</p>
               <p class="campo__ayuda">«Agregar a mi calendario» descarga un archivo que tu celular agrega al calendario: un aviso diario por cada hora («Luka: ¿ya registraste lo de hoy?»).</p>
             </div>
-          </section>
+          </div></details>
 
-          ${cal ? cal.html : ''}
+          ${cal ? html`<details class="detalles aj-pliegue" data-p="Google Calendar" ${abiertos.has('Google Calendar') ? 'open' : ''}><summary>Google Calendar</summary>${cal.html}</details>` : ''}
 
-          ${conPrestamos ? html`<section class="pila pila--chica">
-            <h2 class="seccion-titulo">Mora por defecto</h2>
+          ${conPrestamos ? html`<details class="detalles aj-pliegue" data-p="Mora de los préstamos" ${abiertos.has('Mora de los préstamos') ? 'open' : ''}><summary>Mora de los préstamos</summary><div class="pila pila--chica">
             <div class="tarjeta pila">
               ${campoTexto({ nombre: 'mora-porcentaje', etiqueta: 'Porcentaje de mora', tipo: 'number', valor: recargoEscogido(aj) ? mora.porcentaje : 0, ayuda: 'Escribe 0 si no quieres cobrar mora. Cada préstamo puede cambiarla.', attrs: { min: '0', max: '100', step: '0.5', inputmode: 'decimal', 'data-ajuste': 'mora' } })}
               ${selector({ nombre: 'mora-base', etiqueta: 'Se calcula sobre', valor: mora.base, opciones: [{ valor: 'saldo', texto: 'El saldo pendiente' }, { valor: 'total', texto: 'El total del préstamo' }] })}
               ${selector({ nombre: 'mora-periodicidad', etiqueta: 'Se cobra', valor: mora.periodicidad, opciones: [{ valor: 'unica', texto: 'Una sola vez' }, { valor: 'semanal', texto: 'Cada semana' }, { valor: 'mensual', texto: 'Cada mes' }] })}
             </div>
-          </section>`  : ''}
+          </div></details>`  : ''}
 
-          ${conPrestamos ? html`<section class="pila pila--chica">
-            <h2 class="seccion-titulo">Cobros por defecto</h2>
+          ${conPrestamos ? html`<details class="detalles aj-pliegue" data-p="Cobros de los préstamos" ${abiertos.has('Cobros de los préstamos') ? 'open' : ''}><summary>Cobros de los préstamos</summary><div class="pila pila--chica">
             <div class="tarjeta pila">
               ${selector({ nombre: 'saltarDefecto', etiqueta: 'Préstamos diarios: días de cobro', valor: aj.saltarDefecto, opciones: [{ valor: 'ninguno', texto: 'Todos los días' }, { valor: 'domingos', texto: 'Saltar domingos' }, { valor: 'festivos', texto: 'Saltar festivos de Colombia' }, { valor: 'ambos', texto: 'Saltar domingos y festivos' }] })}
               ${selector({ nombre: 'parcialDefecto', etiqueta: 'Si pagan solo una parte de la cuota', valor: aj.parcialDefecto, opciones: [{ valor: 'pendiente', texto: 'Lo que falta queda pendiente' }, { valor: 'proxima', texto: 'Se suma a la próxima cuota' }] })}
               ${selector({ nombre: 'excesoDefecto', etiqueta: 'Si pagan de más', valor: aj.excesoDefecto, opciones: [{ valor: 'adelanta', texto: 'Cubre las cuotas siguientes' }, { valor: 'saldo', texto: 'Solo baja el saldo' }] })}
             </div>
-          </section>`  : ''}
+          </div></details>`  : ''}
 
-          <section class="pila pila--chica">
-            <h2 class="seccion-titulo">Categorías de gastos</h2>
+          <details class="detalles aj-pliegue" data-p="Categorías de gastos" ${abiertos.has('Categorías de gastos') ? 'open' : ''}><summary>Categorías de gastos</summary><div class="pila pila--chica">
             <div class="lista">${lista('categorias', 'gasto').map(filaCat)}</div>
             ${boton('Agregar categoría de gasto', { variante: 'secundario', attrs: { 'data-accion': 'nueva', 'data-col': 'categorias', 'data-tipo': 'gasto' } })}
-          </section>
+          </div></details>
 
-          <section class="pila pila--chica">
-            <h2 class="seccion-titulo">Categorías de ingresos</h2>
+          <details class="detalles aj-pliegue" data-p="Categorías de ingresos" ${abiertos.has('Categorías de ingresos') ? 'open' : ''}><summary>Categorías de ingresos</summary><div class="pila pila--chica">
             <div class="lista">${lista('categorias', 'ingreso').map(filaCat)}</div>
             ${boton('Agregar categoría de ingreso', { variante: 'secundario', attrs: { 'data-accion': 'nueva', 'data-col': 'categorias', 'data-tipo': 'ingreso' } })}
-          </section>
+          </div></details>
 
-          <section class="pila pila--chica">
-            <h2 class="seccion-titulo">Negocios</h2>
+          <details class="detalles aj-pliegue" data-p="Negocios" ${abiertos.has('Negocios') ? 'open' : ''}><summary>Negocios</summary><div class="pila pila--chica">
             <div class="lista">${lista('negocios').map(filaNeg)}</div>
             ${boton('Agregar negocio', { variante: 'secundario', attrs: { 'data-accion': 'nueva', 'data-col': 'negocios' } })}
-          </section>
+          </div></details>
 
-          <section class="pila pila--chica">
-            <h2 class="seccion-titulo">Mis datos</h2>
+          <details class="detalles aj-pliegue" data-p="Animación al abrir" ${abiertos.has('Animación al abrir') ? 'open' : ''}><summary>Animación al abrir</summary>
+            <div class="tarjeta pila">
+              ${selector({ nombre: 'apertura', etiqueta: 'Cuál sale', valor: C?.lee('luka.apertura') || '', opciones: [{ valor: '', texto: 'Completa, la primera vez del día' }, { valor: 'corta', texto: 'Corta, siempre' }, { valor: 'no', texto: 'Ninguna' }] })}
+              <label class="rc-letra"><span class="negrita">Con sonido</span><input type="checkbox" role="switch" data-ajuste="sonido" ${C?.lee('luka.sonido') === 'no' ? '' : 'checked'}></label>
+              ${boton('Verla ahora', { variante: 'secundario', attrs: { 'data-accion': 'animacion' } })}
+              <p class="campo__ayuda">Solo cambia en este celular o computador.</p>
+            </div>
+          </details>
+
+          <details class="detalles aj-pliegue" data-p="Copia de seguridad y mis datos" ${abiertos.has('Copia de seguridad y mis datos') ? 'open' : ''}><summary>Copia de seguridad y mis datos</summary><div class="pila pila--chica">
             <div class="tarjeta pila">
               ${modulosEfectivos(store.ajustes(), store.datos()).has('prestamos') ? boton('Pegar mi lista de préstamos', { variante: 'secundario', attrs: { 'data-accion': 'importar' } }) : ''}
               ${boton('Descargar copia de seguridad', { variante: 'secundario', attrs: { 'data-accion': 'exportar' } })}
@@ -232,7 +241,15 @@ registrarPantalla('ajustes', {
               <p class="campo__ayuda">Al cargar una copia, sus datos se unen con los que ya tienes. Si la copia trae algo que aquí borraste o cambiaste, te preguntamos qué hacer. La copia no incluye las fotos.</p>
               ${boton('Borrar datos de este celular o computador', { variante: 'peligro', attrs: { 'data-accion': 'borrar-datos' } })}
             </div>
-          </section>
+          </div></details>
+
+          <details class="detalles aj-pliegue" data-p="Otras opciones" ${abiertos.has('Otras opciones') ? 'open' : ''}><summary>Otras opciones</summary>
+            <div class="lista">
+              ${sec.otras.map((e) => fila({ avatar: e.emoji, titulo: e.texto, ruta: e.ruta }))}
+              ${fila({ avatar: '🧩', titulo: 'Qué secciones uso', subtitulo: `${nModulos} ${nModulos === 1 ? 'activa' : 'activas'}`, ruta: 'modulos' })}
+              ${fila({ avatar: '🧭', titulo: 'Repetir la guía de inicio', ruta: 'guia' })}
+            </div>
+          </details>
 
           <p class="texto-3 pequeno centro">Luka$ · versión ${VERSION_APP}</p>
         </div>`;
@@ -241,6 +258,7 @@ registrarPantalla('ajustes', {
     const pintar = () => {
       const y = window.scrollY;
       quitarCal?.(); quitarCal = null;
+      cont.querySelectorAll('details[data-p]').forEach((x) => abiertos[x.open ? 'add' : 'delete'](x.dataset.p));
       montar(cont, vista());
       try { quitarCal = cal?.alMontar(cont, pintar) || null; } catch (e) { console.error('Calendario en ajustes:', e?.message); }
       window.scrollTo(0, y);
@@ -251,6 +269,7 @@ registrarPantalla('ajustes', {
       const a = el.dataset.accion;
       try {
         if (a === 'importar') ir('importar');
+        else if (a === 'animacion') (await import('../apertura/abrir.js')).repetir();
         else if (a === 'ics-pagos') await descargarRecordatorios();
         else if (a === 'ics') {
           const aj = store.ajustes();
@@ -324,7 +343,9 @@ registrarPantalla('ajustes', {
         } else if (el.dataset.ajuste === 'letraGrande') {
           await store.guardarAjustes({ letraGrande: el.checked });
           document.documentElement.classList.toggle('letra-grande', el.checked);
-        } else {
+        } else if (el.dataset.ajuste === 'sonido') C?.guarda('luka.sonido', el.checked ? 'si' : 'no');
+        else if (n === 'apertura') { C?.guarda('luka.apertura', el.value); C?.guarda('luka.apertura.falla', ''); } // si la escoge, se vuelve a intentar
+        else {
         if (n === 'hora') {
           await store.guardarAjustes({ horaRecordatorio: el.value || null });
           toast(el.value ? 'Hora guardada' : 'Recordatorio apagado', { tipo: 'ok' });

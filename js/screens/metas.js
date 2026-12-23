@@ -88,6 +88,7 @@ function tarjetaMeta(m, d, h) {
 registrarPantalla('metas', {
   titulo: 'Metas de ahorro',
   pestaña: 'metas',
+  atras: 'ajustes',
   vivo: true,
   render(cont) {
     const d = store.datos();

@@ -40,7 +40,7 @@ function tarjetaPersona(p, pagos) {
 }
 
 registrarPantalla('equipo', {
-  titulo: 'Equipo y socios', pestaña: 'equipo', atras: 'mas',
+  titulo: 'Equipo y socios', pestaña: 'equipo', atras: 'ajustes',
   render(cont) {
     const d = store.datos();
     // Quien se borró y ya no tiene cuentas pendientes no se muestra.

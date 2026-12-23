@@ -120,7 +120,7 @@ function bloqueExtracto(t, e, h, m, { avisoMinimo = false, inicial = null, proxi
     ${u.ajuste ? (u.intereses + u.manejo + u.ajuste > 0 ? html`<div class="texto-2 dt-pequeno">Incluye ${formatoPesos(u.intereses + u.manejo + u.ajuste)} de intereses y manejo, según tu extracto.</div>` : '')
       : u.intereses + u.manejo > 0 ? html`<div class="texto-2 dt-pequeno">Incluye ${formatoPesos(u.intereses)} de intereses ${ayuda('interes-tarjeta')} y ${formatoPesos(u.manejo)} de manejo ${ayuda('cuota-manejo')}.</div>` : ''}
     ${m.anteriores > 0 ? html`<div class="texto-2 dt-pequeno">Incluye ${formatoPesos(m.anteriores)} de extractos anteriores sin pagar.</div>` : ''}
-    ${avisoMinimo ? html`<div class="banner banner--info">${AVISO_MINIMO_36}</div>`
+    ${avisoMinimo && u.estimado ? html`<div class="banner banner--info">${AVISO_MINIMO_36}</div>`
     : u.estimado ? html`<div class="banner banner--info"><span class="banner__texto">${NOTA_ESTIMADO} ${ayuda('estimado-extracto')}</span></div>` : ''}
     ${t.tasaMensual == null && atrasoTarjeta(e) ? html`<p class="texto-2">Tu banco cobra intereses por el atraso: se ajustan al ver el extracto.</p>` : ''}
     <div class="hilera hilera--envolver">
@@ -151,7 +151,7 @@ async function renderTarjeta(cont, { id }) {
   const contenido = html`
     <div class="pila pila--grande">
       <div class="dt-tarjeta${t.archivada ? ' dt-tarjeta--archivada' : ''}" aria-label="Tarjeta ${t.nombre}">
-        <div class="dt-tarjeta__arriba"><span class="dt-tarjeta__banco">${t.banco || 'Tarjeta de crédito'}</span><span aria-hidden="true">💳</span></div>
+        <div class="dt-tarjeta__arriba"><span class="dt-tarjeta__banco">${t.banco || 'Tarjeta de crédito'}</span></div>
         <div class="dt-tarjeta__numero">${t.ultimos4 ? `•••• •••• •••• ${t.ultimos4}` : '•••• •••• •••• ••••'}</div>
         <div class="dt-tarjeta__abajo"><span class="dt-tarjeta__nombre">${t.nombre}</span><span class="dt-tarjeta__corte">Corte día ${t.diaCorte} · Pago día ${t.diaPago}</span></div>
       </div>

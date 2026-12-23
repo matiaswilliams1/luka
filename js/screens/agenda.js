@@ -1,7 +1,7 @@
 // «Pendientes › Por pagar»: lo vencido y lo que viene en los próximos 45 días, por día. Los cobros por fecha salen en «Me deben».
 import * as store from '../data/store.js';
 import { registrarPantalla } from '../ui/router.js';
-import { html, montar, delegar, $, toast, toqueRepetido, boton, cifra, etiqueta, listaVacia } from '../ui/ui.js';
+import { html, montar, delegar, $, toast, toqueRepetido, boton, cifra, etiqueta, listaVacia, signo } from '../ui/ui.js';
 import { itemsFecha, ejecutar } from '../modulos/registro.js';
 import * as tarjetas from '../core/tarjetas.js';
 import { agruparDiarias } from '../core/inicio.js';
@@ -13,14 +13,14 @@ const filaItem = (it, h, n) => {
   const accion = !it.marca && it.acciones?.[0];
   const l2 = it.marca ? etiqueta(it.marca.texto, it.marca.tono === 'ok' ? 'ok' : 'neutro')
     : [it.detalle, it.vencido && it.fecha < h ? etiqueta(`Vencido hace ${diasEntre(it.fecha, h)} día${diasEntre(it.fecha, h) === 1 ? '' : 's'}`, 'peligro') : ''].filter(Boolean).map((x, i) => html`${i ? ' · ' : ''}${x}`);
-  const cuerpo = html`<span class="fila__avatar" aria-hidden="true">${it.tipo === 'cobro' ? '💰' : '💸'}</span>
+  const cuerpo = html`<span class="fila__avatar" aria-hidden="true">${signo(it.tipo === 'cobro')}</span>
     <span class="cb-fila__texto">
       <span class="cb-fila__l1"><span class="cb-fila__titulo">${it.titulo}</span>${cifra(it.monto, { tam: 's' })}</span>
       ${String(l2) ? html`<span class="cb-fila__l2 texto-2">${l2}</span>` : ''}
     </span>`;
   return html`<div class="cb-fila">
     ${it.ruta ? html`<a class="cb-fila__enlace" href="#/${it.ruta}">${cuerpo}</a>` : html`<div class="cb-fila__enlace">${cuerpo}</div>`}
-    <span class="n-ag-accion">${accion ? html`${boton(accion.texto, { variante: 'secundario', chico: true, attrs: { 'data-ag-accion': String(n) } })}${it.cuentaTexto ? html`<small class="texto-3">${it.cuentaTexto}</small>` : ''}` : ''}${it.marca?.deshacer ? boton('Deshacer', { variante: 'texto', chico: true, attrs: { 'data-ag-accion': String(n), 'data-ag-clave': 'deshacer' } }) : ''}</span>
+    <span class="n-ag-accion">${accion ? html`${boton(accion.texto, { variante: it.tipo === 'cobro' ? 'cobra' : 'primario', chico: true, attrs: { 'data-ag-accion': String(n) } })}${it.cuentaTexto ? html`<small class="texto-3">${it.cuentaTexto}</small>` : ''}` : ''}${it.marca?.deshacer ? boton('Deshacer', { variante: 'texto', chico: true, attrs: { 'data-ag-accion': String(n), 'data-ag-clave': 'deshacer' } }) : ''}</span>
   </div>`;
 };
 

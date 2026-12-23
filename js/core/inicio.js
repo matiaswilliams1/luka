@@ -122,7 +122,7 @@ export function cifraLibre(datos, hoy, itemsFecha) {
 
 // Cuentas a las que aún no se les ha puesto el saldo: con ellas no hay cifra que sea cierta.
 export const sinSaldo = (datos) => vivos(datos?.cuentas).filter((c) => c.saldoPorPoner && !c.archivada);
-export const nombresCuentas = (cuentas) => cuentas.map((c) => c.nombre).join(', ').replace(/, ([^,]*)$/, ' y $1');
+export const nombresCuentas = (cuentas) => cuentas.map((c) => c.nombre).join(', ').replace(/, ([^,]*)$/, (_, x) => ` ${/^h?i(?![ae])/i.test(x) ? 'e' : 'y'} ${x}`); // «Celular e Internet»
 
 // «Deshacer» de una fila de cobro quita solo el último pago de hoy de ese préstamo.
 export const ultimoPagoDeHoy = (pagos, prestamoId, hoy) => vivos(pagos)

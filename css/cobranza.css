@@ -1,9 +1,12 @@
 /* Estado de cuenta del cliente: hoja con el texto y la impresión. Prefijo cb-. */
-.cb-cuenta__texto { width: 100%; min-height: 10rem; padding: var(--e-3); border: 1px solid var(--borde); border-radius: 12px; font: inherit; line-height: 1.5; resize: none; background: var(--superficie); color: inherit; }
+.cb-cuenta__texto { width: 100%; min-height: 10rem; padding: var(--e-3); border: 1.5px solid var(--borde); border-radius: var(--r-s); font: inherit; line-height: 1.5; resize: none; background: var(--ficha); color: inherit; }
 @media print {
+  html:has(.imprimiendo-cuenta), body.imprimiendo-cuenta .hoja { background: none !important; }
+  body.imprimiendo-cuenta::before { display: none; }
+  body.imprimiendo-cuenta .hoja * { color: #000 !important; }
   body.imprimiendo-cuenta > *:not(.hoja__fondo) { display: none !important; }
   body.imprimiendo-cuenta .hoja__fondo { position: static !important; background: none !important; display: block !important; }
   body.imprimiendo-cuenta .hoja { position: static !important; box-shadow: none !important; max-width: none !important; max-height: none !important; }
-  body.imprimiendo-cuenta .hoja__cabeza button, body.imprimiendo-cuenta .cb-cuenta .btn { display: none !important; }
-  body.imprimiendo-cuenta .cb-cuenta__texto { border: 0; height: auto; overflow: visible; }
+  body.imprimiendo-cuenta .hoja__cabeza::before, body.imprimiendo-cuenta .hoja__cabeza button, body.imprimiendo-cuenta .cb-cuenta .btn { display: none !important; }
+  body.imprimiendo-cuenta .cb-cuenta__texto { border: 0; outline: 0; box-shadow: none; height: auto; overflow: visible; }
 }

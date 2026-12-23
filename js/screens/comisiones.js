@@ -17,7 +17,7 @@ import { efectoBorrarCobro } from '../core/servicios.js';
 import { seccionPartes, conectarPartes } from './equipo.js';
 import { avisarCobro } from './repartir.js';
 
-registrarPantalla('comisiones', { titulo: 'Comisiones', pestaña: 'comisiones', render: renderComisiones });
+registrarPantalla('comisiones', { titulo: 'Comisiones', pestaña: 'comisiones', atras: 'ajustes', render: renderComisiones });
 
 const decimal = (s) => { const n = parseFloat(String(s ?? '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
 const negocioIni = (d) => (['neg-comisiones', 'neg-personal'].map((i) => d.negocios.find((n) => n.id === i)).find(Boolean) || d.negocios[0] || { id: 'neg-personal' }).id;
@@ -61,7 +61,7 @@ function renderComisiones(cont) {
               <div class="ng-item__titulo">${c.descripcion}</div>
               <div class="ng-item__sub">${c.deQuien ? `${c.deQuien} · ` : ''}<span class="${venc ? 'ng-item__sub--rojo' : ''}">${textoVence(c, hoyF)}</span>${tuParte(c) ? ` · ${tuParte(c)}` : ''}</div>
             </div>
-            <div class="ng-item__der">${cifra(c.valor, { tam: 's' })}${boton('Cobrada', { chico: true, attrs: { 'data-accion': 'cobrada', 'data-id': c.id } })}</div>
+            <div class="ng-item__der">${cifra(c.valor, { tam: 's' })}${boton('Cobrada', { variante: 'cobra', chico: true, attrs: { 'data-accion': 'cobrada', 'data-id': c.id } })}</div>
           </div>`;
         })}</div>` : listaVacia({ icono: '🤑', titulo: 'No tienes comisiones por cobrar', texto: 'Anota lo que ganas por referir o intermediar y cóbralo con un toque.' })}
       </div>

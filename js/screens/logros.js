@@ -10,7 +10,7 @@ import { ayuda } from '../ui/ayuda.js';
 
 registrarPantalla('logros', {
   titulo: 'Mi racha',
-  atras: 'mas',
+  atras: 'ajustes',
   vivo: true,
   render(cont) {
     const d = store.datos();

@@ -259,6 +259,7 @@ function mostrarDetalleMes(cont, el) {
 registrarPantalla('reportes', {
   titulo: 'Reportes',
   pestaña: 'reportes',
+  atras: 'ajustes',
   render: async (cont) => {
     escuchas.get(cont)?.();
     try { pintarReportes(cont); } catch (e) { console.error('Reportes:', e?.message); montar(cont, html`<div class="tarjeta"><p class="texto-2 centro">No pudimos armar los reportes. Tus datos están a salvo.</p></div>`); }

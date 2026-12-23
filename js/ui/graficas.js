@@ -116,7 +116,7 @@ export function barrasMeses(filas, { formato = formatoPesos } = {}) {
     const w = Math.max((v || 0) * esc, v ? 3 : 0); const txt = formatoPesos(v || 0); const tw = txt.length * 8.4 + 6;
     const dentro = ix + w + tw > W - ix && w >= tw + 6;
     return html`<rect class="${clase}" x="${ix}" y="${y}" width="${w.toFixed(1)}" height="24" rx="6"/>
-      ${v ? html`<text class="gr-texto gr-texto--valor${dentro ? ' gr-texto--blanco' : ''}" x="${dentro ? (ix + w - 6).toFixed(1) : Math.min(ix + w + 6, W - ix - tw + 6).toFixed(1)}" y="${y + 18}" text-anchor="${dentro ? 'end' : 'start'}">${txt}</text>` : ''}`;
+      ${v ? html`<text class="gr-texto gr-texto--valor${dentro ? ' gr-texto--dentro' : ''}" x="${dentro ? (ix + w - 6).toFixed(1) : Math.min(ix + w + 6, W - ix - tw + 6).toFixed(1)}" y="${y + 18}" text-anchor="${dentro ? 'end' : 'start'}">${txt}</text>` : ''}`;
   };
   return html`<svg class="gr gr--meses" viewBox="0 0 ${W} ${H}" role="group" aria-label="Entró y salió por mes">
     ${marcas.map((m, i) => html`<line class="gr-guia" x1="${(ix + m * esc).toFixed(1)}" x2="${(ix + m * esc).toFixed(1)}" y1="${sup}" y2="${yEje}"/>
@@ -127,11 +127,11 @@ export function barrasMeses(filas, { formato = formatoPesos } = {}) {
       return html`<g class="gr-mes" tabindex="0" role="button" data-gr-mes="${x.clave}" data-entro="${x.entro || 0}" data-salio="${x.salio || 0}" aria-label="${etiqueta}">
         <rect class="gr-mes__fondo" x="0" y="${y}" width="${W}" height="${fila - 2}" rx="8"/>
         <text class="gr-texto" x="${ix}" y="${y + 17}">${corto(x.nombre, 14)}</text>
-        ${barra(x.entro, y + 22, 'gr-barra')}
-        ${barra(x.salio, y + 48, 'gr-barra gr-barra--salio')}
+        ${barra(x.entro, y + 22, 'gr-barra gr-barra--entro')}
+        ${barra(x.salio, y + 48, 'gr-barra')}
       </g>`;
     })}
     <line class="gr-eje" x1="${ix}" x2="${W - ix}" y1="${yEje}" y2="${yEje}"/>
   </svg>
-  <div class="gr-leyenda" aria-hidden="true"><span><i class="gr-chip"></i>Entró</span><span><i class="gr-chip gr-chip--salio"></i>Salió</span></div>`;
+  <div class="gr-leyenda" aria-hidden="true"><span><i class="gr-chip gr-chip--entro"></i>Entró</span><span><i class="gr-chip"></i>Salió</span></div>`;
 }

@@ -53,7 +53,7 @@ export async function abrirCierre() {
   };
 
   abrirHoja({
-    titulo: 'Cerrar el día',
+    titulo: 'Cuadrar mis cuentas',
     contenido: html`<form class="pila ci-form" novalidate>
       ${cierreDe(d, h) ? html`<p class="texto-2">Ya cerraste hoy. Si cuentas otra vez, lo nuevo reemplaza lo que anotaste al cerrar.</p>` : ''}
       <p class="ci-resumen">Hoy entró <strong>${$p(dia.entro)}</strong> · salió <strong>${$p(dia.salio)}</strong>${ventas.vendido ? html` · Vendiste${servicios && ventas.productos === ventas.vendido ? ' en productos' : ''} <strong>${$p(ventas.vendido)}</strong>` : ''}${ventas.fiado ? html` · ${ventas.vendido ? 'Además fiaste' : 'Fiaste'} <strong>${$p(ventas.fiado)}</strong>` : ''}${servicios ? html` · Servicios <strong>${$p(servicios)}</strong>` : ''}</p>

@@ -144,7 +144,7 @@ export function abrirHoja({ titulo = '', contenido, alAbrir, ancho = 'normal' } 
   const fondo = document.createElement('div');
   fondo.className = 'hoja__fondo';
   const hoja = document.createElement('div');
-  hoja.className = 'hoja' + (ancho === 'ancho' ? ' hoja--ancho' : '');
+  hoja.className = 'hoja' + (ancho === 'normal' ? '' : ` hoja--${ancho}`); // ancho o noche
   hoja.setAttribute('role', 'dialog');
   hoja.setAttribute('aria-modal', 'true');
   hoja.setAttribute('aria-label', titulo || 'Ventana');
@@ -283,7 +283,7 @@ export function celebrar(mensaje = '¡Registrado!') {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const c = document.createElement('div');
   c.className = 'confeti'; c.setAttribute('aria-hidden', 'true');
-  const colores = ['#6D28D9', '#C4A1FF', '#FFB020'];
+  const colores = ['#F1EBFF', '#B79CF2', '#FFB27A', '#FFD08C'];
   for (let i = 0; i < 16; i++) {
     const p = document.createElement('span');
     p.className = 'confeti__pieza';
@@ -413,6 +413,12 @@ export function activarCamposDinero(raiz) {
   });
 }
 
+/** Perla = lo que pagas; moneda = lo que te llega. Los mismos signos del reloj de Inicio. */
+export const signo = (entra) => html`<i class="signo${entra ? ' signo--entra' : ''}"></i>`;
+
+/** Ancho aproximado de una cifra en letras (--n): con él las cifras grandes se encogen antes de salirse. */
+export const anchoCifra = (texto) => [...String(texto)].reduce((s, x) => s + (x === '.' ? 0.3 : 0.74), 0).toFixed(2);
+
 // Marca visual de los chips tipo radio (sin depender de :has). Quien marque un radio por código, la llama.
 export function marcarChips(radio) {
   const chips = radio.closest('.chips');
@@ -438,6 +444,7 @@ const ICONOS = {
   editar: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
   borrar: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   whatsapp: '<path d="M3 21l1.6-4.8A8.5 8.5 0 1 1 8 19.6L3 21z"/><path d="M9 9.5c.5 2.5 2.5 4.5 5 5l1.5-1.5-2-1-1 .8c-1-.5-1.8-1.3-2.3-2.3l.8-1-1-2L9 9.5z"/>',
+  telefono: '<path d="M6.2 3.5h2.9l1.6 4.2-2 1.6a12 12 0 006 6l1.6-2 4.2 1.6v2.9a2 2 0 01-2.2 2A16.6 16.6 0 014.200 5.700a2 2 0 012-2.200z"/>',
   camara: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   nube: '<path d="M7 18a4 4 0 010-8 5.5 5.5 0 0110.7 1.3A3.4 3.4 0 0117 18H7z"/>',
   'sin-red': '<path d="M2 8.8a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0M12 19.5h.01M3 3l18 18"/>',

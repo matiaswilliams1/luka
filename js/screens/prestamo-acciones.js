@@ -4,7 +4,8 @@ import {
   html, $, toast, confirmar, celebrar, mostrarErrores, boton, campoDinero, campoFecha, campoArea, selector, etiqueta, errorCampo,
 } from '../ui/ui.js';
 import { formatoPesos, formatoMiles, leerPesos, revisarPesos } from '../core/dinero.js';
-import { enlaceWhatsApp, enlaceWhatsAppLibre, textoRecordatorio, textoAbono, textoNoAbono, fechaDeCobro } from '../core/clientes.js';
+import { enlaceWhatsApp, enlaceWhatsAppLibre, textoCobroPrestamo, textoAbono, textoQueda, textoNoAbono, debeEnTotal } from '../core/clientes.js';
+import { fiadosAbiertos } from '../core/fiado.js';
 import { esFechaValida, formatoCorto, hoy, sumarDias } from '../core/fechas.js';
 import {
   estadoPrestamo, pagoSugerido, cuotasQueDebe, validarPago, vistaPreviaPago, textoVistaPago, marcarPerdida, cuentaParaCobro as cuentaCobroDe,
@@ -36,13 +37,19 @@ const AVISO_RENOVADO = 'Este préstamo ya se renovó; borra primero el préstamo
 
 /** Botón del aviso para contarle al cliente: recibo del abono o, sin valor, que hoy no abonó. */
 function avisarCliente(prestamoId, valor = null) {
-  const { p, pagos, hoyF } = contexto(prestamoId);
+  const { d, p, pagos, hoyF } = contexto(prestamoId);
   const c = store.obtener('clientes', p.clienteId);
   if (!c) return undefined;
   const est = estadoPrestamo(p, pagos, hoyF);
-  const texto = valor == null ? textoNoAbono({ nombre: c.nombre, trato: c.trato, est }) : textoAbono({ nombre: c.nombre, trato: c.trato, valor, resta: est.saldo, est });
+  // Un fiado es una sola cuenta con los demás fiados de la persona, y sin cuotas no hay «próximo pago» que anunciar.
+  const resta = p.fiado ? fiadosAbiertos(d, c.id, hoyF).reduce((s, x) => s + x.saldo, 0) : est.saldo;
+  const texto = valor == null ? textoNoAbono({ nombre: c.nombre, trato: c.trato, est })
+    : textoAbono({ nombre: c.nombre, trato: c.trato, valor, resta, total: debeEnTotal(d, c.id, hoyF), est: p.fiado || p.abierto ? null : est });
   return { texto: 'Avisar por WhatsApp', url: enlaceWhatsAppLibre(c.telefono, texto) };
 }
+
+// Un abono repartido entre fiados son varios pagos: el recibo dice el total que entregó la persona.
+const delAbono = (g) => store.datos().pagos.filter((x) => (x.abonoDe || x.id) === (g.abonoDe || g.id)).reduce((s, x) => s + x.valor, 0);
 
 // Núcleo del pago rápido, sin celebrar ni toast. Devuelve { pago } o { motivo } si no se pudo.
 async function pagarSugerido(prestamoId, { preguntar }) {
@@ -215,7 +222,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
   const chips = editado ? [] : chipsPago(valorIni || 0, { cuota: p.abierto ? 0 : p.valorCuota, saldo: est.saldo });
   if (vacio) chips.reverse(); // «Todo» primero
   const tel = ruta && cliente?.telefono ? String(cliente.telefono) : '';
-  const wa = tel ? enlaceWhatsApp(tel, textoRecordatorio({ nombre: cliente.nombre, trato: cliente.trato, cuota: pagoSugerido(p, est), saldo: est.saldo, fecha: fechaDeCobro(est, hoyF), hoy: hoyF })) : null;
+  const wa = tel ? enlaceWhatsApp(tel, textoCobroPrestamo(p, est, { nombre: cliente.nombre, trato: cliente.trato, hoy: hoyF })) : null;
   const sinMarcaHoy = !est.marcaHoy;
   const verNoPago = ruta && !editado && sinMarcaHoy && puedeMarcarNoPago(p, hoyF);
 
@@ -227,7 +234,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
           ${verNoPago ? boton('No pagó', { variante: 'secundario', attrs: { 'data-nopago': '1' } }) : ''}
           ${boton('Quedó de pagar…', { variante: 'secundario', attrs: { 'data-quedo': '1', 'aria-expanded': 'false' } })}
         </div><div data-quedo-caja hidden>${bloquePromesa(hoyF)}</div>` : ''}
-        <p class="texto-2">${cliente?.nombre || 'Cliente'} · ${editado ? html`Saldo antes de este pago: ${formatoPesos(est.saldo)} · Hoy debe: ${formatoPesos(estadoPrestamo(p, store.datos().pagos.filter((x) => x.prestamoId === prestamoId), hoyF).saldo)}` : html`Saldo ${formatoPesos(est.saldo)}`}</p>
+        <p class="texto-2">${cliente?.nombre || 'Cliente'} · ${editado ? html`En esta cuenta debía ${formatoPesos(est.saldo)} antes de este pago; ahora debe ${formatoPesos(estadoPrestamo(p, store.datos().pagos.filter((x) => x.prestamoId === prestamoId), hoyF).saldo)}` : html`Saldo ${formatoPesos(est.saldo)}`}</p>
         ${est.cuotasVencidas > 0 ? (() => { const n = cuotasQueDebe(est); const dias = `${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}`; return p.abierto || p.fiado ? html`<p class="hilera">${etiqueta(`Vencido hace ${dias}`, 'peligro')}</p>` : html`<p class="hilera">${etiqueta(`Debe ${n} cuota${n === 1 ? '' : 's'}`, 'peligro')}<span class="texto-2">${est.diasAtraso > 0 ? `Atrasado ${dias}` : 'No pagó hoy'}</span></p>`; })() : ''}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor recibido', valor: valorIni || null, requerido: true })}
         ${chips.length ? html`<div class="rc2-chips" role="group" aria-label="Valores rápidos">${chips.map((v) => html`<button type="button" class="chip rc2-chip" data-chip="${v}">${v === est.saldo ? 'Todo · ' : v === Math.ceil((p.valorCuota || 0) / 1000) * 1000 && !p.abierto ? 'La cuota · ' : 'La mitad · '}${formatoPesos(v)}</button>`)}</div>` : ''}
@@ -236,7 +243,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         <div class="p-vista-previa" data-vista aria-live="polite"></div>
         ${boton(editado ? 'Guardar cambios' : 'Registrar pago', { tipo: 'submit', bloque: true })}
-        ${editado && editado.tipo !== 'nopago' ? html`<a class="btn btn--secundario btn--bloque" href="${avisarCliente(prestamoId, editado.valor)?.url || '#'}" target="_blank" rel="noopener">Enviar recibo por WhatsApp</a>` : ''}
+        ${editado && editado.tipo !== 'nopago' ? html`<a class="btn btn--secundario btn--bloque" href="${avisarCliente(prestamoId, delAbono(editado))?.url || '#'}" target="_blank" rel="noopener">Enviar recibo por WhatsApp</a>` : ''}
         ${editado ? boton('Borrar pago', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
         ${ruta && !editado ? html`<div class="rc2-contacto">
           ${tel ? html`<a class="btn btn--secundario rc2-btn" href="tel:${tel}">Llamar</a>` : ''}
@@ -320,7 +327,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
           toast('Listo, se deshizo');
         } };
         if (queda === 0) celebrar('¡Terminó de pagar!');
-        toast(`Cobrado ${formatoPesos(v.valor)} · ${queda === 0 ? 'ya no debe nada' : `queda debiendo ${formatoPesos(queda)}`}`, { tipo: 'ok', enlace: avisarCliente(prestamoId, v.valor), accion: deshacer });
+        toast(`Cobrado ${formatoPesos(v.valor)} · ${textoQueda(queda, debeEnTotal(store.datos(), p.clienteId, hoyF))}`, { tipo: 'ok', enlace: avisarCliente(prestamoId, v.valor), accion: deshacer });
         cerrar(c.id);
       }
     });

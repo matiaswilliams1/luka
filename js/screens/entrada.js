@@ -1,6 +1,7 @@
 // Luka$ — pantalla de entrada: Google o modo local (pieza 4).
 import { registrarPantalla } from '../ui/router.js';
-import { html, montar, boton, delegar, toast, $ } from '../ui/ui.js';
+import { html, crudo, montar, boton, delegar, toast, $ } from '../ui/ui.js';
+import { nomSvg } from '../apertura/nombre.js';
 import * as auth from '../data/auth.js';
 
 function entrarYArrancar() {
@@ -16,9 +17,9 @@ registrarPantalla('entrada', {
     const hayGoogle = auth.disponible();
     montar(cont, html`
       <div class="entrada">
-        <div class="entrada__logo">
-          <div class="entrada__marca" aria-hidden="true">L$</div>
-          <div class="logo logo--grande" aria-label="Luka$">Luka<b>$</b></div>
+        <div class="entrada__logo" role="img" aria-label="Luka$">
+          <img src="./icons/logo.png" alt="" width="210" height="210">${crudo(nomSvg())}</div>
+        <div>
           <p class="entrada__frase">Tus lucas en orden</p>
         </div>
 

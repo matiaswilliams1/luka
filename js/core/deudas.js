@@ -796,12 +796,6 @@ export function pagadoTotal(datos, hoy) {
   return { pagado, total, bajado, debes, pct };
 }
 
-// V4: el gasto fijo y la cuota de la deuda caen en días distintos del mes.
-export function fechaDelFijo(rec, fechaDeuda) {
-  const fechaFijo = rec?.proximaFecha || null;
-  return { distinta: !!(fechaFijo && fechaDeuda && fechaFijo.slice(8, 10) !== fechaDeuda.slice(8, 10)), fechaFijo, fechaDeuda };
-}
-
 // R6 #30: mientras la persona no escriba cuánto puede pagar, el plan arranca con la suma de los mínimos (no con lo que sobra del sueldo, que se ve irreal).
 export function presupuestoInicial(d, minimos) {
   return Math.ceil(minimos || 0);
@@ -816,7 +810,7 @@ export function faltaDelPlanMes(datos, hoy, presupuesto, yaContado = 0) {
   return Math.max(0, Math.round(presupuesto - pagado - yaContado));
 }
 
-// E24: un gasto fijo vivo con valor y día (o nombre) parecidos a la cuota de la deuda: se contaría dos veces.
+// E24: un gasto fijo vivo que parece la misma cuota (nombre en común, o igual valor y día cercano): se contaría dos veces.
 const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const palabras = (t) => norm(t).split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
 export function gastoFijoParecido(deuda, recurrentes) {
@@ -825,10 +819,11 @@ export function gastoFijoParecido(deuda, recurrentes) {
   const diaD = deuda.fechaPrimeraCuota ? Number(deuda.fechaPrimeraCuota.slice(8, 10)) : null;
   const pa = palabras(deuda.acreedor);
   return vivos(recurrentes).find((r) => {
-    if (r.activo === false || r.tipo !== 'gasto' || Math.abs(r.valor - cuota) > cuota * 0.1) return false;
+    const dif = Math.abs(r.valor - cuota);
+    if (r.activo === false || r.tipo !== 'gasto' || dif > cuota * 0.1) return false;
     const diaR = r.proximaFecha ? Number(r.proximaFecha.slice(8, 10)) : null;
     const dia = diaD != null && diaR != null && Math.abs(diaD - diaR) <= 3;
-    return dia || palabras(r.nombre).some((w) => pa.includes(w));
+    return (dia && dif <= cuota * 0.02) || palabras(r.nombre).some((w) => pa.includes(w)); // la droguería de $90.000 no es la nevera de $100.000
   }) || null;
 }
 

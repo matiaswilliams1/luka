@@ -162,7 +162,7 @@ const FRASES_MOD = {
   prestamos: 'Inicio te muestra lo que cobras hoy y tu capital total',
   deudas: 'Inicio te muestra tu plan para salir de deudas y el siguiente pago',
   tarjetas: 'Ves la fecha de pago de cada tarjeta y la apartamos de lo que puedes gastar',
-  metas: 'Lo que apartes para tu meta se resta de lo que puedes gastar',
+  metas: 'Ves cuánto llevas ahorrado y cuánto te falta',
   compraventa: 'Vendes en pocos toques y ves cuánto ganas',
   servicios: 'Ves quién te debe y cobras con un toque',
   comisiones: 'Anotas tus comisiones por cobrar',

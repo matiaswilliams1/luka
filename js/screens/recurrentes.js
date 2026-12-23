@@ -1,7 +1,7 @@
 // Gastos e ingresos fijos (recurrentes): lista y formulario. Tipo 'servicio' (igualas) lo maneja Servicios.
 import * as store from '../data/store.js';
 import { mostrarNegocio, negocioAlGuardar, perfilesDe, PERFILES_GUIA } from '../core/perfil.js';
-import { html, $, toast, confirmar, mostrarErrores, boton, cifra, fila, listaVacia, campoTexto, campoDinero, campoFecha, campoArea, selector, segmentado, etiqueta } from '../ui/ui.js';
+import { html, $, toast, confirmar, mostrarErrores, boton, cifra, fila, listaVacia, campoTexto, campoDinero, campoFecha, campoArea, selector, segmentado, etiqueta, signo } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { hoy, formatoCorto, sumarDias } from '../core/fechas.js';
 import { formatoPesos, revisarPesos } from '../core/dinero.js';
@@ -148,7 +148,7 @@ async function abrir(editado, tipoIni) {
     $('[data-pausar]', form)?.addEventListener('click', async () => {
       const activo = editado.activo === false; // X55: actualizar cambia este mismo objeto
       await store.actualizar('recurrentes', editado.id, { activo });
-      toast(activo ? 'Reanudado' : 'En pausa: no aparecerá en Hoy', { tipo: 'ok' });
+      toast(activo ? 'Reanudado' : 'En pausa: no aparecerá en Inicio', { tipo: 'ok' });
       cerrar(editado.id);
     });
     $('[data-eliminar]', form)?.addEventListener('click', async () => {
@@ -199,7 +199,7 @@ async function abrir(editado, tipoIni) {
       }
       // Con «El 15 y a fin de mes», otra fecha se corre al siguiente día de pago: se dice.
       if (campos.proximaFecha !== fecha && !yaPagado) toast(`Guardado: la próxima es el ${formatoCorto(r.proximaFecha)} (15 o fin de mes)`, { tipo: 'ok', duracion: 6000 });
-      else toast(editado ? aviso : (yaPagado ? `Listo: aparecerá en Hoy el ${formatoCorto(r.proximaFecha)}` : (r.proximaFecha <= hoy() ? 'Listo: ya está en Hoy' : 'Listo: aparecerá en Hoy cuando llegue su fecha')), { tipo: 'ok' });
+      else toast(editado ? aviso : (yaPagado ? `Listo: aparecerá en Inicio el ${formatoCorto(r.proximaFecha)}` : (r.proximaFecha <= hoy() ? 'Listo: ya está en Inicio' : 'Listo: aparecerá en Inicio cuando se acerque su fecha')), { tipo: 'ok' });
       cerrar(r.id);
     });
   });
@@ -208,7 +208,7 @@ async function abrir(editado, tipoIni) {
 function filaRec(r) {
   const p = loQueFalta(r, store.datos().movimientos);
   return fila({
-    avatar: r.tipo === 'gasto' ? '💸' : '💰',
+    avatar: signo(r.tipo !== 'gasto'),
     titulo: r.nombre,
     subtitulo: `${r.activo === false ? 'En pausa · ' : ''}${p.abonado > 0 ? `Abonaste ${formatoPesos(p.abonado)}, faltan ${formatoPesos(p.falta)} · ` : ''}Próxima: ${formatoCorto(p.fecha)} · ${TEXTO_FRECUENCIA[r.frecuencia] || ''}`,
     derecha: html`${cifra(r.valor, { tam: 's' })}${r.activo === false ? etiqueta('Pausado', 'neutro') : ''}`,
@@ -218,8 +218,8 @@ function filaRec(r) {
 
 registrarPantalla('recurrentes', {
   titulo: 'Gastos e ingresos fijos',
-  pestaña: 'mas',
-  atras: 'mas',
+  pestaña: 'ajustes',
+  atras: 'ajustes',
   render(cont) {
     const recs = store.datos().recurrentes.filter((r) => r.tipo !== 'servicio').sort((a, b) => a.proximaFecha.localeCompare(b.proximaFecha));
     const gastos = recs.filter((r) => r.tipo === 'gasto');

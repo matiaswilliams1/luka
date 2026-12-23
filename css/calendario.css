@@ -3,16 +3,15 @@
 .cal-fila__texto { display: flex; flex-direction: column; gap: var(--e-1); min-width: 0; }
 .cal-switch {
   flex: none; position: relative; width: 52px; height: 32px; border: 0; border-radius: var(--r-full);
-  background: var(--borde); cursor: pointer; transition: background var(--dur) var(--curva);
+  background: #a592d6; cursor: pointer; transition: background var(--dur) var(--curva);
 }
 .cal-switch::after {
   content: ''; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%;
-  background: #fff; box-shadow: var(--sombra-1); transition: transform var(--dur) var(--curva);
+  background: #fff; box-shadow: 0 1px 3px #14024566; transition: transform var(--dur) var(--curva);
 }
-.cal-switch--on { background: var(--luka); }
+.cal-switch--on { background: var(--relleno); }
 .cal-switch--on::after { transform: translateX(20px); }
 .cal-switch:disabled { opacity: .5; cursor: not-allowed; }
-.cal-switch:focus-visible { outline: 3px solid var(--luka-100); outline-offset: 2px; }
 .cal-estado-fila { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); flex-wrap: wrap; }
 .cal-estado { font-size: var(--t-s); color: var(--texto-2); }
 .cal-estado--error { color: var(--peligro); font-weight: 600; }

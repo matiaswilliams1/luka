@@ -2,7 +2,7 @@
 import { esFechaValida } from './fechas.js';
 import { siguienteFecha } from './recurrentes.js';
 import { formatoPesos } from './dinero.js';
-import { contactoCobro, textoCobroServicio, lineaAlDia } from './clientes.js';
+import { contactoCobro, contactoFijo, textoCobroServicio, lineaAlDia } from './clientes.js';
 import { cuentasDeDiario } from './anotar.js';
 import { saldoCuenta } from './capital.js';
 import { aportesDeReparto } from './repartir.js';
@@ -94,7 +94,7 @@ export function fechasServicios(datos, { desde, hasta, hoy, cuentaId = null }) {
     const quien = nombreCliente(datos, s.clienteId) || s.descripcion || 'Servicio';
     const parcial = s.valorOriginal > s.valor;
     const cliS = vivos(datos.clientes).find((c) => c.id === s.clienteId);
-    const extra = { id: s.id, ...contactoCobro(cliS?.telefono, textoCobroServicio({ nombre: quien, trato: cliS?.trato, descripcion: s.descripcion || 'el servicio', valor: s.valor, fecha: s.fechaVence, hoy }), s.clienteId) };
+    const extra = { id: s.id, ...contactoCobro(cliS?.telefono, textoCobroServicio({ nombre: cliS?.nombre, trato: cliS?.trato, descripcion: s.descripcion || 'el servicio', valor: s.valor, fecha: s.fechaVence, hoy }), s.clienteId) };
     out.push({
       clave: `serv:${s.id}`, modulo: 'servicios', tipo: 'cobro', fecha: s.fechaVence,
       titulo: `Cobrar: ${quien}`,
@@ -120,7 +120,7 @@ export function fechasServicios(datos, { desde, hasta, hoy, cuentaId = null }) {
             { clave: 'por-cobrar', texto: 'Queda por cobrar', variante: 'secundario' },
             { clave: 'omitir', texto: 'No aplica este mes', variante: 'secundario' },
           ],
-          marca: null, extra: { recurrenteId: r.id }, cuentaTexto: nom ? `a ${nom}` : '',
+          marca: null, extra: { recurrenteId: r.id, ...contactoFijo(datos, r, f, hoy) }, cuentaTexto: nom ? `a ${nom}` : '',
         });
       }
       if (desde === null || desde === undefined) break;

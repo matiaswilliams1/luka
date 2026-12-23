@@ -3,6 +3,7 @@ import { sumarDias, sumarMeses, diasEntre, esFechaValida, formatoCorto } from '.
 import { formatoPesos } from './dinero.js';
 import { cuentaQueAlcance } from './capital.js';
 import { fechaPagoEquipo } from './equipo.js';
+import { contactoFijo } from './clientes.js';
 
 export const FRECUENCIAS_REC = ['semanal', 'dos-al-mes', 'quincenal', 'mensual', 'anual', 'cada-n'];
 
@@ -255,7 +256,7 @@ export function fechasRecurrentes(datos, { desde, hasta, hoy }) {
           { clave: 'omitir', texto: p.abonado > 0 ? 'No pagar el resto' : r.frecuencia === 'dos-al-mes' ? 'No aplica esta vez' : 'No aplica este mes', variante: 'secundario' },
         ] : [],
         cuentaTexto: cn ? `${gasto ? 'de' : 'a'} ${cn}` : '',
-        marca: null, extra: { recId: r.id },
+        marca: null, extra: { recId: r.id, ...(gasto ? {} : contactoFijo(datos, r, f, hoy)) },
       });
     }
   }

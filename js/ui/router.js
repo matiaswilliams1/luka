@@ -6,6 +6,8 @@ let limpiarActual = null; // función que devolvió su render
 let ficha = 0;            // invalida pintados viejos si llega uno nuevo
 let rutaInicial = 'inicio';
 let retrocediendo = false;
+const sitios = new Map(); // a qué altura iba cada pantalla: al volver atrás se sigue donde se estaba
+let entrada = 0;
 let pasos = 0;            // shortcut: cuenta navegaciones propias para saber si hay "atrás" dentro de la app; se desvía si el usuario usa el botón del navegador
 
 export function registrarPantalla(nombre, def) {
@@ -62,6 +64,7 @@ async function pintar(esRepintado = false) {
   const cont = document.createElement('div');
   cont.className = 'pantalla' + (esRepintado ? '' : ' entrar');
   const y = window.scrollY;
+  let alto = 0;
 
   if (esRepintado) {
     cont.hidden = true;
@@ -69,6 +72,11 @@ async function pintar(esRepintado = false) {
   } else {
     try { limpiarActual?.(); } catch { /* una pantalla que falla al salir no debe frenar la navegación */ }
     limpiarActual = null;
+    sitios.set(entrada, y);
+    const vuelve = history.state?.entrada; // solo la trae una pantalla por la que ya se pasó
+    entrada = vuelve || Date.now();
+    if (vuelve) alto = sitios.get(vuelve) || 0;
+    else history.replaceState({ ...history.state, entrada }, '');
     defActual = def;
     avisar(nombre, params, def);
     raiz.replaceChildren(cont);
@@ -96,7 +104,7 @@ async function pintar(esRepintado = false) {
   } else {
     raiz.setAttribute('aria-label', (nombre === 'inicio' ? 'Inicio' : tituloDe(def, params)) || 'Inicio'); // el lector anuncia el cambio al llevar el foco
     raiz.focus({ preventScroll: true });
-    requestAnimationFrame(() => { if (mia === ficha) window.scrollTo({ top: 0, left: 0, behavior: 'instant' }); });
+    requestAnimationFrame(() => { if (mia === ficha) window.scrollTo({ top: alto, left: 0, behavior: 'instant' }); });
   }
   limpiarActual = typeof limpiar === 'function' ? limpiar : null;
   defActual = def;
@@ -111,6 +119,7 @@ function mensajeError() {
 
 export function iniciarRouter({ inicial = 'inicio' } = {}) {
   rutaInicial = inicial;
+  history.scrollRestoration = 'manual';
   window.addEventListener('hashchange', () => {
     if (retrocediendo) { retrocediendo = false; pasos = Math.max(0, pasos - 1); } else pasos++;
     pintar();

@@ -39,7 +39,7 @@ export function tarjetaResumen(r, semana, categorias = []) {
   const primeroGanancia = hayNegocio(r.ganancia);
   const ganancia = (r.ganancia || []).length ? html`<h3 class="tarjeta__titulo mo-resumen__plata">Ganancia por negocio</h3>${bloqueGanancia(r.ganancia)}` : '';
   return html`
-    <section class="tarjeta mo-resumen di-oscuro" aria-label="Resumen de la semana">
+    <section class="tarjeta mo-resumen" aria-label="Resumen de la semana">
       <div class="mo-resumen__tit">Semana del ${formatoCorto(semana.desde)} al ${formatoCorto(semana.hasta)} ${ayuda('resumen-semanal')}</div>
       ${primeroGanancia ? ganancia : ''}
       <h3 class="tarjeta__titulo mo-resumen__plata">Tu plata esta semana</h3>
@@ -56,7 +56,7 @@ export function tarjetaResumen(r, semana, categorias = []) {
 
 registrarPantalla('resumen', {
   titulo: 'Resumen semanal',
-  atras: 'mas',
+  atras: 'ajustes',
   vivo: true,
   render(cont, params) {
     const d = store.datos();

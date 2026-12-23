@@ -478,7 +478,7 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
           ${campoTexto({ nombre: 'proveedor', etiqueta: 'Proveedor', valor: editado?.proveedor || deudaEd?.acreedor || '', placeholder: '¿A quién le debes?' })}
           <div${cuotasEnDeudas ? ' hidden' : ''}>${campoFecha({ nombre: 'fechaPago', etiqueta: '¿Cuándo le pagas?', valor: deudaEd?.fechaPrimeraCuota || sumarDias(fechaIni, 15) })}</div>
           ${cuotasEnDeudas ? html`<p class="texto-2">Las cuotas y las fechas de esta deuda se cambian en «Ver deuda».</p>` : ''}
-          <p class="texto-3">Sube el inventario y queda una deuda sin intereses con tu proveedor. Te avisa en «Hoy» cuando toque pagar.</p>
+          <p class="texto-3">Sube el inventario y queda una deuda sin intereses con tu proveedor. Te avisa en Inicio cuando toque pagar.</p>
         </div>
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: fechaIni, requerido: true })}
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '' })}
@@ -738,7 +738,7 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
             ${campoFecha({ nombre: 'fechaPrimeraCuota', etiqueta: 'Primera cuota', valor: '' })}
           </div>
           ${segmentado({ nombre: 'frecuencia', etiqueta: 'Frecuencia', valor: 'mensual', opciones: [{ valor: 'diaria', texto: 'Diaria' }, { valor: 'semanal', texto: 'Semanal' }, { valor: 'quincenal', texto: 'Quincenal' }, { valor: 'mensual', texto: 'Mensual' }] })}
-          <p class="texto-3">La venta queda a cuotas: te aparece en «Hoy» cada vez que toque cobrar.</p>
+          <p class="texto-3">La venta queda a cuotas: te aparece en Inicio cada vez que toque cobrar.</p>
         </div>
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: fecha || hoyF, requerido: true })}
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: nota })}
@@ -992,7 +992,7 @@ async function abrirEditarVenta({ productoId = null, id = null } = {}) {
             ${campoFecha({ nombre: 'fechaPrimeraCuota', etiqueta: 'Primera cuota', valor: '' })}
           </div>
           ${segmentado({ nombre: 'frecuencia', etiqueta: 'Frecuencia', valor: 'mensual', opciones: [{ valor: 'diaria', texto: 'Diaria' }, { valor: 'semanal', texto: 'Semanal' }, { valor: 'quincenal', texto: 'Quincenal' }, { valor: 'mensual', texto: 'Mensual' }] })}
-          <p class="texto-3">La venta queda como venta a crédito: te aparece en «Hoy» cada vez que toque cobrar.</p>
+          <p class="texto-3">La venta queda como venta a crédito: te aparece en Inicio cada vez que toque cobrar.</p>
         </div>
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true })}
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '' })}

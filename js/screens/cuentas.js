@@ -14,6 +14,9 @@ import { abrirMovimiento } from './registrar.js';
 import { abrirPagar } from './prestamo-acciones.js';
 import { abrirRef } from '../modulos/registro.js';
 import { BANCOS, bancoDe } from '../core/bancos.js';
+import { estadoDeuda, capitalPendienteDeuda } from '../core/deudas.js';
+import { proximoPagoTarjetas } from '../core/tarjetas.js';
+import { estadoDe as estadoTarjetaDe } from './tarjetas.js';
 
 // Sigla del banco sobre su color («NU» morado); null si el nombre no es de un banco conocido.
 export function iconoBanco(...textos) {
@@ -121,7 +124,7 @@ export async function asegurarCuenta() {
 
 // ---------- Lista de cuentas ----------
 
-registrarPantalla('cuentas', { titulo: 'Cuentas', pestaña: 'cuentas', render: renderCuentas });
+registrarPantalla('cuentas', { titulo: 'Mi plata', pestaña: 'cuentas', render: renderCuentas });
 registrarPantalla('cuenta', { titulo: 'Cuenta', pestaña: 'cuentas', atras: 'cuentas', render: renderCuenta });
 
 // El tipo solo sale si dice algo distinto del nombre («Efectivo / Efectivo» no).
@@ -146,30 +149,64 @@ function filaCuenta({ cuenta, saldo }) {
   });
 }
 
+// Lo que debo: tarjetas y deudas con su saldo y su próximo pago. El total es el mismo de «Deudas y tarjetas».
+function tarjetaDebo(d, h) {
+  const pagos = new Map(proximoPagoTarjetas(d, h).map((p) => [p.tarjetaId, p]));
+  const filas = [
+    ...(d.tarjetas || []).filter((t) => !t.archivada).map((t) => {
+      const p = pagos.get(t.id);
+      return { titulo: t.nombre, saldo: estadoTarjetaDe(d, t, h).saldo, sub: p && !p.cubierto ? `Paga ${formatoPesos(p.pagaTotal ? p.total : p.minimo)} el ${formatoCorto(p.fecha)}` : '', avatar: iconoBanco(t.banco, t.nombre) || '💳', ruta: `tarjeta?id=${t.id}` };
+    }),
+    ...(d.deudas || []).filter((x) => x.estado !== 'cerrada').map((x) => {
+      const e = estadoDeuda(x, d.pagosDeuda, h);
+      return { titulo: x.acreedor, saldo: capitalPendienteDeuda(x, d.pagosDeuda, h, e), sub: e.proximaCuota ? `Paga ${formatoPesos(e.proximaCuota.faltante)} el ${formatoCorto(e.proximaCuota.fecha)}` : '', avatar: iconoBanco(x.acreedor) || '🧾', ruta: `deuda?id=${x.id}` };
+    }),
+  ];
+  const conSaldo = filas.filter((f) => f.saldo > 0);
+  return { total: filas.reduce((s, f) => s + f.saldo, 0), tarjeta: html`<div class="tarjeta">
+    <h2 class="tarjeta__titulo">Debo</h2>
+    ${conSaldo.length ? html`<div class="pl-filas">${conSaldo.map((f) => fila({ titulo: f.titulo, subtitulo: f.sub, derecha: cifra(f.saldo, { tam: 's' }), avatar: f.avatar, ruta: f.ruta }))}</div>` : ''}
+    <div><a class="btn btn--texto btn--chico" href="#/deudas">${filas.length ? 'Deudas, tarjetas y plan de pagos' : 'Agregar deuda o tarjeta'}</a></div>
+  </div>` };
+}
+
+// Dos tubos a la misma escala: de un vistazo se ve si alcanza.
+function tubos(tengo, debo, enRojo) {
+  const mayor = Math.max(1, tengo, debo);
+  const tubo = (texto, valor, clase, signo = false) => html`<div class="pl-tubo${clase}"><p>${texto}</p>${cifra(valor, { tam: 'm', signo })}<i style="--h:${(Math.max(0, valor) / mayor).toFixed(3)}"></i></div>`;
+  return html`<section class="pl-tubos" aria-label="Resumen">${tubo('Tengo', tengo, '', enRojo)}${tubo('Debo', debo, ' pl-tubo--debo')}</section>`;
+}
+
 function renderCuentas(cont) {
   const filas = saldosCuentas(store.datos());
   const activas = filas.filter((x) => !x.cuenta.archivada);
   const archivadas = filas.filter((x) => x.cuenta.archivada);
   const cap = partesCapital(store.datos(), hoy());
   const total = filas.reduce((s, x) => s + x.saldo, 0); // igual que capitalTotal: incluye archivadas
+  const debo = tarjetaDebo(store.datos(), hoy());
   pintar(cont, html`
-    <div class="pila pila--grande">
+    <div class="in-cuerpo">
+      <div class="in-lado">${tubos(total, debo.total, total + faltaPorPoner(filas) < 0)}</div>
+      <div class="pila pila--grande">
       <div class="tarjeta">
-        <div class="texto-2">Total en cuentas</div>
-        ${cifra(total, { tam: 'xl', signo: total + faltaPorPoner(filas) < 0 })}
+        <h2 class="tarjeta__titulo">Tengo</h2>
         ${faltaPorPoner(filas) ? html`<div class="texto-2">Incluye cuentas donde falta poner cuánto tienes.</div>` : ''}
         ${cap.enLaCalle > 0 ? html`<div class="texto-2">Mi plata en total ${formatoPesos(cap.total)}. ${textoCapital(cap)}</div>` : ''}
+        ${activas.length
+          ? html`<div class="pl-filas">${activas.map(filaCuenta)}</div>`
+          : listaVacia({ icono: '👛', titulo: 'Aún no tienes cuentas', texto: 'Crea tu efectivo, Nequi, banco… y empieza con el saldo que tienes hoy.' })}
+        <div class="hilera hilera--envolver">${boton('Agregar cuenta', { variante: 'texto', chico: true, attrs: { 'data-accion': 'nueva' } })}
+        ${activas.length ? boton('Cuadrar mis cuentas', { variante: 'texto', chico: true, attrs: { 'data-accion': 'cuadrar' } }) : ''}</div>
       </div>
-      ${activas.length
-        ? html`<div class="lista">${activas.map(filaCuenta)}</div>`
-        : listaVacia({ icono: '👛', titulo: 'Aún no tienes cuentas', texto: 'Crea tu efectivo, Nequi, banco… y empieza con el saldo que tienes hoy.' })}
-      ${boton('Nueva cuenta', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nueva' } })}
+      ${debo.tarjeta}
+      <a class="btn btn--secundario btn--bloque" href="#/movimientos">Ver mis movimientos</a>
       ${archivadas.length ? html`
         <div class="pila pila--chica">
           <div class="seccion-titulo">Archivadas</div>
           <div class="lista">${archivadas.map(filaCuenta)}</div>
         </div>` : ''}
-    </div>`, { nueva: () => abrirFormCuenta() });
+      </div>
+    </div>`, { nueva: () => abrirFormCuenta(), cuadrar: async () => (await import('./cierre.js')).abrirCierre() });
 }
 
 // ---------- Detalle de cuenta ----------

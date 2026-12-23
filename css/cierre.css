@@ -3,7 +3,7 @@
 .ci-cuenta h3 { margin-top: var(--e-2); }
 .ci-estado { font-weight: 800; font-size: var(--t-l); min-height: 1.4em; }
 .ci-estado--ok { color: var(--luka-700); }
-.ci-estado--ojo { color: #8A5A00; }
+.ci-estado--ojo { color: var(--alerta); }
 .ci-que .chip { min-height: 44px; }
 .ci-otras > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: var(--luka-700); }
 .ci-ver { flex: none; min-height: 44px; }

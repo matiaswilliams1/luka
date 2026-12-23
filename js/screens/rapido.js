@@ -27,6 +27,7 @@ export async function abrirRapido({ modo = 'venta' } = {}) {
   let elegido = null; // servicio del catálogo
   let ultimo = null; // { deshacer }
   let ocupado = false;
+  let guardado = 0; // hora del último guardado: el segundo toque de un doble toque no es un error
   let ofrecido = null; // servicio recién cobrado, para «¿Repartir esa plata?»
   let despues = null; // lo que se abre al cerrar (fiado)
 
@@ -65,7 +66,7 @@ export async function abrirRapido({ modo = 'venta' } = {}) {
       montar($('[data-reg="van"]', form), veces ? html`<strong>${veces === 1 ? 'Va' : 'Van'} ${veces} ${cosa} hoy · ${formatoPesos(total)}</strong>
         ${ultimo ? boton('Deshacer', { variante: 'texto', chico: true, attrs: { 'data-deshacer': '1' } }) : ''}` : '');
     };
-    // shortcut: con productos el valor es la suma de sus precios; para rebajar se usa «Vender» en Inventario.
+    // Con productos el valor es la suma de sus precios; la rebaja se pone en la venta completa.
     const pintarProductos = () => {
       if (servicio) return;
       campo.readOnly = lineas.size > 0;
@@ -75,7 +76,8 @@ export async function abrirRapido({ modo = 'venta' } = {}) {
           ${boton(html`<span>${p.nombre}</span><span>${formatoPesos(p.precio)}</span>`, { variante: 'secundario', attrs: { 'data-mas': p.id, 'aria-label': `${p.nombre}, ${formatoPesos(p.precio)}${u ? `. Llevas ${u}` : ''}` } })}
           <strong aria-hidden="true">${u ? `× ${u}` : ''}</strong>
           ${boton('−', { variante: 'secundario', attrs: { 'data-menos': p.id, 'aria-label': `Quitar una de ${p.nombre}` } })}
-        </div>`; })}</div>` : ''}`);
+        </div>`; })}</div>` : ''}
+        ${lineas.size ? boton('¿Con rebaja? Cambiar el valor', { variante: 'texto', chico: true, attrs: { 'data-rebaja': '1' } }) : ''}`);
     };
     const sucia = () => form.dispatchEvent(new CustomEvent('hoja:sucia', { bubbles: true }));
     const cambiarUnidades = (id, delta) => {
@@ -160,13 +162,14 @@ export async function abrirRapido({ modo = 'venta' } = {}) {
       return () => store.borrar('movimientos', m.id);
     };
     delegar(el, 'click', '[data-cuenta]', async (ev, b) => {
-      if (ocupado) return;
+      if (ocupado || (!valor() && Date.now() - guardado < 1000)) return;
       ocupado = true;
       try {
         const total = valor();
         const deshacer = await (servicio ? guardarServicio : guardarVenta)(b.dataset.cuenta);
         if (deshacer) {
           ultimo = { deshacer };
+          guardado = Date.now();
           limpiar();
           pintarVan();
           toast(`Guardado: ${formatoPesos(total)} a ${store.obtener('cuentas', b.dataset.cuenta)?.nombre}`, { tipo: 'ok', duracion: 2000 });
@@ -174,7 +177,6 @@ export async function abrirRapido({ modo = 'venta' } = {}) {
           form.closest('.hoja__cuerpo')?.scrollTo(0, 0);
         }
       } catch (e) { console.error('Rápido:', e?.message); toast('No se pudo guardar. Intenta de nuevo', { tipo: 'error' }); }
-      // Un segundo toque seguido no repite: la hoja ya quedó limpia.
       finally { ocupado = false; }
     });
     delegar(el, 'click', '[data-deshacer]', async (ev, b) => {
@@ -183,8 +185,10 @@ export async function abrirRapido({ modo = 'venta' } = {}) {
       try { await ultimo.deshacer(); ultimo = null; pintarVan(); pintarProductos(); toast('Listo, se deshizo', { tipo: 'ok' }); }
       catch (e) { console.error('Deshacer:', e?.message); b.disabled = false; toast('No se pudo deshacer', { tipo: 'error' }); }
     });
+    const llevar = () => [...lineas].map(([productoId, unidades]) => ({ productoId, unidades }));
+    delegar(el, 'click', '[data-rebaja]', () => { const elegidos = llevar(); despues = () => abrirVenta({ elegidos }); cerrar(null); });
     $('[data-fiado]', form)?.addEventListener('click', () => {
-      const elegidos = [...lineas].map(([productoId, unidades]) => ({ productoId, unidades }));
+      const elegidos = llevar();
       const escrito = valor() || null;
       despues = elegidos.length ? () => abrirVenta({ elegidos, cobro: 'fiado' }) : () => abrirFiadoRapido({ valor: escrito });
       cerrar(null);

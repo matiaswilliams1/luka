@@ -43,25 +43,19 @@ export function pestanas(datos) {
   return out.sort((a, b) => a.orden - b.orden);
 }
 
-// Los botones fijos de abajo (Anotar va aparte, al centro). Cada uno reúne pantallas que se cambian con pestañas.
+// Los botones de abajo (Anotar va aparte, al centro): Inicio, Mi plata y, solo para quien presta o vende productos, su negocio.
+// `pantallas`: qué pantallas cuelgan de cada botón (para resaltarlo). Lo demás se abre desde Ajustes.
 export function secciones(datos) {
-  const p = pestanas(datos);
   // Clientes va de última: el negocio abre en lo suyo.
-  const negocio = p.filter((x) => x.id !== 'deudas' && x.id !== 'metas').sort((a, b) => (a.id === 'clientes') - (b.id === 'clientes'));
+  const p = pestanas(datos).filter((x) => x.id !== 'deudas' && x.id !== 'metas').sort((a, b) => (a.id === 'clientes') - (b.id === 'clientes'));
   // Quien presta servicios y no tiene productos no abre en un inventario vacío.
-  if (!(datos.productos || []).some((x) => !x.deleted)) negocio.sort((a, b) => (b.id === 'servicios') - (a.id === 'servicios'));
-  const soloPresta = negocio[0]?.id === 'prestamos' && negocio.every((x) => x.id === 'prestamos' || x.id === 'clientes');
-  // A quien solo lleva lo personal nadie le debe: «Me deben» aparece cuando hay negocio, préstamos o servicios.
-  const leDeben = negocio.length > 0 || ['prestamos', 'serviciosPrestados', 'comisiones'].some((c) => (datos[c] || []).some((x) => !x.deleted));
+  if (!(datos.productos || []).some((x) => !x.deleted)) p.sort((a, b) => (b.id === 'servicios') - (a.id === 'servicios'));
+  const conNegocio = p.some((x) => x.id === 'prestamos' || x.id === 'inventario');
+  const soloPresta = p[0]?.id === 'prestamos' && p.every((x) => x.id === 'prestamos' || x.id === 'clientes');
   return [
-    { id: 'inicio', texto: 'Inicio', icono: 'inicio', ruta: 'inicio', tabs: [] },
-    { id: 'pendientes', texto: 'Pendientes', icono: 'calendario', ruta: 'agenda', tabs: [{ id: 'agenda', texto: 'Por pagar', ruta: 'agenda' }, ...(leDeben ? [{ id: 'quien-debe', texto: 'Me deben', ruta: 'quien-debe' }] : [])] },
-    { id: 'plata', texto: 'Mi plata', icono: 'cuentas', ruta: 'cuentas', tabs: [
-      { id: 'cuentas', texto: 'Cuentas', ruta: 'cuentas' }, { id: 'movimientos', texto: 'Movimientos', ruta: 'movimientos' },
-      ...p.filter((x) => x.id === 'deudas'), { id: 'reportes', texto: 'Reportes', ruta: 'reportes' }] },
-    negocio.length
-      ? { id: 'negocio', texto: soloPresta ? 'Préstamos' : 'Mi negocio', icono: soloPresta ? 'prestamos' : 'negocio', ruta: negocio[0].ruta, tabs: negocio }
-      : { id: 'metas', texto: 'Metas', icono: 'metas', ruta: 'metas', tabs: [{ id: 'metas', texto: 'Metas', ruta: 'metas' }] },
+    { id: 'inicio', texto: 'Inicio', icono: 'inicio', ruta: 'inicio', tabs: [], pantallas: ['inicio', 'agenda', 'quien-debe'] },
+    { id: 'plata', texto: 'Mi plata', icono: 'cuentas', ruta: 'cuentas', tabs: [], pantallas: ['cuentas', 'movimientos', 'deudas'] },
+    ...(conNegocio ? [{ id: 'negocio', texto: soloPresta ? 'Préstamos' : 'Mi negocio', icono: soloPresta ? 'prestamos' : 'negocio', ruta: p[0].ruta, tabs: p, pantallas: p.map((x) => x.id) }] : []),
   ];
 }
 

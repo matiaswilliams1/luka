@@ -13,6 +13,7 @@ registrarModulo({
   emoji: '🧾',
   descripcion: 'Lo que tú debes: cuotas, saldo y cuál conviene pagar primero',
   orden: 50,
+  avisaSiempre: true, // como las tarjetas: la sección apagada no calla un pago
   activoCon: ['compraventa'], // la deuda con un proveedor sale en Hoy y Agenda aunque no se haya prendido Deudas
   pestana: { id: 'deudas', texto: 'Deudas', icono: 'deudas', ruta: 'deudas' },
   registrar: [

@@ -5,8 +5,8 @@ import { modulosEfectivos } from '../data/esquema.js';
 import { ir } from '../ui/router.js';
 import { toast } from '../ui/ui.js';
 import { formatoPesos } from '../core/dinero.js';
-import { diasEntre, formatoCorto, hoy as fechaHoy } from '../core/fechas.js';
-import { contactoCobro, nombreSaludo, textoRecordatorio, fechaDeCobro } from '../core/clientes.js';
+import { diasEntre, hoy as fechaHoy } from '../core/fechas.js';
+import { contactoCobro, textoCobroPrestamo } from '../core/clientes.js';
 import { cobrosDeHoy, cuotasQueDebe, estadoPrestamo, cobrosDiariosFuturos, marcaPagoHoy, pagoSugerido, cuentaParaCobro, hayCuotasPorCobrar } from '../core/prestamos.js';
 import { carteraPorCobrar, interesesCobrados } from '../core/capital.js';
 import { transaccionesFiado } from '../core/fiado.js';
@@ -30,15 +30,16 @@ const plural = (n, uno, varios) => (n === 1 ? uno : varios);
 
 function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = false }) {
   const nombre = nombreDe(datos, p);
-  const recargo = est.moraPendiente > 0 ? est.moraPendiente : 0;
+  // El atraso y el recargo son de la cuota vencida: las que vienen no los heredan.
+  const recargo = !futura && est.moraPendiente > 0 ? est.moraPendiente : 0, diasAtraso = futura ? 0 : est.diasAtraso || 0;
   const pagadoHoy = datos.pagos.filter((x) => !x.deleted && x.prestamoId === p.id && x.tipo === 'pago' && x.fecha === hoy).reduce((s, x) => s + x.valor, 0);
   const cli = datos.clientes.find((c) => c.id === p.clienteId);
   const ultimoNoPago = datos.pagos.filter((x) => !x.deleted && x.prestamoId === p.id && x.tipo === 'nopago' && x.fecha <= hoy).map((x) => x.fecha).sort().pop() || null;
   const item = {
     clave: `prestamo:${p.id}:${cuota.n}`, modulo: 'prestamos', tipo: 'cobro', fecha: cuota.fecha,
     titulo: `Cobrar: ${nombre}`, detalle: `Cuota ${cuota.n} de ${est.cuotas.length}`, monto: sugerido,
-    vencido: (cuota.fecha < hoy || est.cuotasVencidas > 0) && !marcaHoy, diasAtraso: est.diasAtraso, ruta: `prestamo?id=${p.id}`, enCalendario: p.frecuencia !== 'diaria',
-    acciones: [], marca: null, extra: { prestamoId: p.id, clienteId: p.clienteId, esVenta: p.origen === 'venta', debia: sugerido, pagadoHoy, nombre, barrio: cli?.direccion || '', mora: recargo, diasAtraso: est.diasAtraso || 0, ultimoNoPago },
+    vencido: !futura && !marcaHoy && (cuota.fecha < hoy || est.cuotasVencidas > 0), diasAtraso, ruta: `prestamo?id=${p.id}`, enCalendario: p.frecuencia !== 'diaria',
+    acciones: [], marca: null, extra: { prestamoId: p.id, clienteId: p.clienteId, esVenta: p.origen === 'venta', debia: sugerido, pagadoHoy, nombre, barrio: cli?.direccion || '', mora: recargo, diasAtraso, ultimoNoPago, saldo: est.saldo },
   };
   if (p.estado && p.estado !== 'activo') { // renovado o perdido: solo se ve lo cobrado hoy, sin botones
     Object.assign(item, { vencido: false, enCalendario: false, detalle: '', monto: pagadoHoy, marca: { texto: `Pagó ✓ ${$(pagadoHoy)} · ${p.estado === 'renovado' ? 'préstamo renovado' : 'ya no paga'}`, tono: 'ok' } });
@@ -49,7 +50,7 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
   const nomCta = (datos.cuentas || []).find((c) => c.id === cuentaParaCobro(datos, p))?.nombre;
   if (nomCta) item.cuentaTexto = `Se cobra en ${nomCta}`; // V37: la cuenta no se mezcla con el detalle
   // Mientras deba algo hoy (aunque haya abonado o dicho que no), se le puede escribir.
-  if (!futura && cuota.fecha <= hoy) Object.assign(item.extra, contactoCobro(cli?.telefono, textoRecordatorio({ nombre, trato: cli?.trato, cuota: est.aCobrarHoy > 0 ? est.aCobrarHoy : sugerido, saldo: est.saldo, fecha: fechaDeCobro(est, hoy), hoy }), p.clienteId));
+  if (!futura && cuota.fecha <= hoy) Object.assign(item.extra, contactoCobro(cli?.telefono, textoCobroPrestamo(p, est, { nombre, trato: cli?.trato, hoy }), p.clienteId));
   // C1 y V2: si el abono no deja al día, la fila sigue en Hoy con sus botones (vencida solo si de verdad hay atraso).
   const mHoy = marcaHoy && marcaHoy.tipo === 'pago' && !futura ? marcaPagoHoy(p, datos.pagos, hoy) : null;
   const atrasado = est.cuotasVencidas > 0 || est.vencido > 0;
@@ -130,14 +131,13 @@ function fechas(datos, { desde, hasta, hoy }) {
   for (const p of datos.prestamos) {
     if (p.deleted || p.estado !== 'activo' || !(p.fiado === true || p.abierto === true) || !p.fechaCobro || !visible(datos, p)) continue;
     if (!dentro(p.fechaCobro)) continue;
-    const { saldo, cerrado } = estadoPrestamo(p, datos.pagos, hoy);
+    const est = estadoPrestamo(p, datos.pagos, hoy), { saldo, cerrado } = est;
     if (cerrado || !(saldo > 0)) continue;
     const cliF = datos.clientes.find((c) => c.id === p.clienteId);
-    const textoF = `Hola ${nombreSaludo(cliF?.nombre, cliF?.trato)}, ${cliF?.trato ? 'le recuerdo su' : 'te recuerdo tu'} saldo pendiente: ${$(saldo)}${p.fechaCobro ? ` (pago acordado: ${formatoCorto(p.fechaCobro)})` : ''}. ¡Gracias!`;
     items.push({
       clave: `fiado:${p.id}`, modulo: 'prestamos', tipo: 'cobro', fecha: p.fechaCobro, titulo: `Cobrar fiado: ${nombreDe(datos, p)}`,
       detalle: `Debe ${$(saldo)}`, monto: saldo, vencido: p.fechaCobro < hoy, acciones: [{ clave: 'abonar', texto: 'Abonar' }],
-      extra: { prestamoId: p.id, nombre: nombreDe(datos, p), barrio: cliF?.direccion || '', ...contactoCobro(cliF?.telefono, textoF, p.clienteId) },
+      extra: { prestamoId: p.id, nombre: nombreDe(datos, p), barrio: cliF?.direccion || '', ...contactoCobro(cliF?.telefono, textoCobroPrestamo(p, est, { nombre: cliF?.nombre, trato: cliF?.trato, hoy }), p.clienteId) },
     });
   }
   // Próximos 7 días: una sola fila para todos los diarios; Agenda y recordatorios, por día.
@@ -162,7 +162,7 @@ function fechas(datos, { desde, hasta, hoy }) {
       detalle: `Debe ${$(est.saldo)}`, monto: sugerido, vencido: false, diasAtraso: 0, ruta: `prestamo?id=${p.id}`, enCalendario: false, marca: null,
       // debia 0: la promesa no suma a «lo que tocaba cobrar hoy».
       extra: { prestamoId: p.id, clienteId: p.clienteId, nombre: nombreDe(datos, p), barrio: cli?.direccion || '', debia: 0, promesa,
-        ...contactoCobro(cli?.telefono, textoRecordatorio({ nombre: nombreDe(datos, p), trato: cli?.trato, cuota: sugerido, saldo: est.saldo, fecha: hoy, hoy }), p.clienteId) },
+        ...contactoCobro(cli?.telefono, textoCobroPrestamo(p, est, { nombre: nombreDe(datos, p), trato: cli?.trato, hoy }), p.clienteId) },
       acciones: [{ clave: 'pago', texto: `Pagó · ${$(sugerido)}`, variante: 'primario' }, { clave: 'otro', texto: 'Otro valor', variante: 'secundario' }],
     });
   }

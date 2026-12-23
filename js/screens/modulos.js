@@ -10,7 +10,7 @@ import { html, delegar, montar, confirmar, toast } from '../ui/ui.js';
 const CATALOGO = {
   prestamos: ['🤝', 'Préstamos', 'Presta plata y cobra cuotas con mora y renovaciones; te muestra cuánto gana cada préstamo de verdad', ['prestamos']],
   compraventa: ['🛒', 'Compraventa', 'Compra y vende productos: inventario, ganancia por venta y ventas a crédito', ['productos', 'movInventario']],
-  servicios: ['💼', 'Servicios', 'Cobra lo que haces (asesorías, consultas, trabajos) y lleva lo que te deben', ['serviciosPrestados', 'servicios']],
+  servicios: ['💼', 'Trabajos por cobrar', 'Cobra lo que haces (asesorías, consultas, trabajos) y lleva lo que te deben', ['serviciosPrestados', 'servicios']],
   comisiones: ['🤑', 'Comisiones', 'Anota lo que ganas por referir o intermediar y cóbralo con un toque', ['comisiones']],
   deudas: ['🧾', 'Mis deudas', 'Lo que tú debes: cuotas, saldo y cuál conviene pagar primero', ['deudas']],
   tarjetas: ['💳', 'Tarjetas de crédito', 'Cupo, fecha de corte, pago mínimo y cuánto te cuestan los intereses', ['tarjetas', 'comprasTarjeta']],
@@ -24,9 +24,9 @@ const info = (id) => {
 };
 
 registrarPantalla('modulos', {
-  titulo: 'Mis módulos',
-  pestaña: 'mas',
-  atras: 'mas',
+  titulo: 'Qué secciones uso',
+  pestaña: 'ajustes',
+  atras: 'ajustes',
   render(cont) {
     const d = store.datos();
     const activos = modulosEfectivos(d.ajustes, d);
@@ -34,7 +34,7 @@ registrarPantalla('modulos', {
     montar(cont, html`
       <div class="pila pila--grande">
         ${perfil ? html`<div class="tarjeta"><div class="negrita">Tu perfil: ${perfil}</div><p class="texto-2 pequeno">Así cambia la app: tus categorías salen primero al anotar y tu Inicio muestra lo de tu oficio.</p></div>` : ''}
-        <p class="texto-2">Muestra solo lo que usas: Luka$ muestra únicamente esas secciones en el menú, en «+ Anotar» y en el inicio. Ocultar un módulo no borra nada.</p>
+        <p class="texto-2">Deja prendido solo lo que usas. Apagar una sección la esconde y no borra nada.</p>
         <div class="lista">
           ${MODULOS_ACTIVABLES.map((id) => {
             const m = info(id);

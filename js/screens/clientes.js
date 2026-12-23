@@ -230,7 +230,7 @@ function renderCliente(cont, { id } = {}) {
         <div class="lista">${debe.servicios.map((s) => html`<div class="cb-servicio">
           <div class="cb-servicio__fila">
             <div><div class="negrita">${s.descripcion}</div><div class="texto-3">${formatoPesos(s.valor)} · ${s.fechaVence ? 'vence el ' + formatoCorto(s.fechaVence) : 'sin fecha de cobro'}</div></div>
-            ${boton('Cobrar', { chico: true, attrs: { 'data-accion': 'cobrar-servicio', 'data-id': s.id } })}
+            ${boton('Cobrar', { variante: 'cobra', chico: true, attrs: { 'data-accion': 'cobrar-servicio', 'data-id': s.id } })}
           </div>
           ${contacto(s.id)}
         </div>`)}</div>

@@ -4,12 +4,13 @@ import * as sync from './data/sync.js';
 import * as auth from './data/auth.js';
 import * as registro from './modulos/registro.js';
 import { iniciarRouter, alCambiarRuta, repintar, atras } from './ui/router.js';
-import { html, montar, icono, $, $$, toast, delegar } from './ui/ui.js';
+import { html, montar, icono, crudo, $, $$, toast, delegar } from './ui/ui.js';
+import { nomSvg } from './apertura/nombre.js';
 
 // Pantallas y módulos se cargan por separado con import(): si uno falla, el resto de la app sigue.
 const PANTALLAS = [
   'entrada', 'inicio', 'ajustes', 'cuentas', 'clientes', 'prestamos', 'prestamo-form', 'prestamo-acciones',
-  'registrar', 'importar', 'guia', 'modulos', 'mas', 'agenda', 'recurrentes', 'movimientos', 'equipo',
+  'registrar', 'importar', 'guia', 'modulos', 'agenda', 'recurrentes', 'movimientos', 'equipo',
 ];
 const MODULOS = [
   'personal', 'prestamos', 'compraventa', 'servicios', 'comisiones', 'deudas', 'tarjetas', 'calendario', 'metas', 'equipo', 'motivacion', 'didactica',
@@ -37,18 +38,18 @@ function registrarSW() {
 function pintarEsqueleto(conIndicador) {
   montar($('#barra'), html`
     <div class="barra__in">
-      <button type="button" class="btn btn--texto btn--icono" id="btn-atras" aria-label="Volver" hidden>${icono('atras')}</button>
-      <span class="logo" id="logo" aria-label="Luka$">Luka<b>$</b></span>
+      <button type="button" class="redondo" id="btn-atras" aria-label="Volver" hidden>${icono('atras')}</button>
+      <button type="button" class="logo" id="logo" aria-label="Luka$, ver la animación">
+        <img src="./icons/logo.png" alt="" width="42" height="42"><span id="nombre">${crudo(nomSvg())}</span></button>
       <h1 class="barra__titulo" id="titulo-barra"></h1>
-      ${conIndicador ? html`<button type="button" class="btn btn--primario btn--chico" id="btn-anotar">+ Anotar</button>` : ''}
       ${conIndicador ? html`<button type="button" class="pill pill--off" id="indicador"></button>
-      <a class="btn btn--texto btn--chico n-boton-mas" id="btn-mas" href="#/mas">${icono('menu', { tam: 20 })}<span>Más</span></a>` : ''}
+      <a class="redondo" id="btn-mas" href="#/ajustes" aria-label="Ajustes" title="Ajustes">${icono('ajustes')}</a>` : ''}
     </div>`);
   const tabs = document.createElement('nav');
   tabs.id = 'pestanas'; tabs.className = 'n-pestanas'; tabs.hidden = true;
   $('#barra').after(tabs);
   $('#btn-atras').addEventListener('click', () => atras());
-  $('#btn-anotar')?.addEventListener('click', abrirAnotar);
+  $('#logo').addEventListener('click', async () => { try { (await import('./apertura/abrir.js')).repetir(); } catch (e) { console.error('Animación:', e?.message); } });
 }
 
 // La hoja «Anotar» se carga al tocar: si falla, la app sigue y se avisa.
@@ -57,15 +58,15 @@ async function abrirAnotar() {
   catch (e) { console.error('Anotar:', e?.message); toast('No se pudo abrir «Anotar». Intenta de nuevo', { tipo: 'error' }); }
 }
 
-// Cinco botones fijos, iguales en celular y computador: dos secciones, «Anotar», dos secciones. Lo demás vive en «Más», arriba.
+// Botones fijos, iguales en celular y computador, con «Anotar» en el centro. Lo demás vive en «Ajustes», arriba.
 function pintarNav() {
   if (!store.listo()) return;
   const secs = registro.secciones(store.datos());
   const firma = JSON.stringify(secs);
   if (firma !== firmaNav) { // si nada cambió, no se repinta
     firmaNav = firma;
-    const items = secs.map((s) => html`<a class="nav__item" href="#/${s.ruta}" data-seccion="${s.id}">${icono(s.icono)}<span>${s.texto}</span></a>`);
-    items.splice(2, 0, html`<button type="button" class="nav__item nav__anotar" data-anotar>${icono('mas')}<span>Anotar</span></button>`);
+    const items = secs.map((s) => html`<a class="nav__item" href="#/${s.ruta}" data-seccion="${s.id}">${s.texto}</a>`);
+    items.splice(Math.ceil(secs.length / 2), 0, html`<button type="button" class="nav__item nav__anotar" data-anotar aria-label="Anotar" title="Anotar">${icono('mas', { tam: 34 })}</button>`);
     montar($('#nav'), html`${items}`);
   }
   marcarNav(secs);
@@ -77,12 +78,13 @@ function marcarDesliz(c) {
   c.dataset.mas = `${izq ? 'izq ' : ''}${der ? 'der' : ''}`.trim();
 }
 
-// Resalta la sección, pinta sus pestañas y pone el título. Lo que no es de ninguna sección cuelga de «Más».
+// Resalta la sección, pinta sus pestañas y pone el título. Lo que no es de ninguna sección cuelga de «Ajustes».
 function marcarNav(secs) {
-  const sec = secs.find((s) => s.id === pestanaActual || s.tabs.some((t) => t.id === pestanaActual));
+  const sec = secs.find((s) => s.pantallas.includes(pestanaActual));
   if (document.activeElement?.classList?.contains('nav__item')) document.activeElement.blur(); // R6 #11: el botón tocado antes no se queda marcado junto al nuevo
   $$('.nav__item').forEach((a) => { if (sec && a.dataset.seccion === sec.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const mas = $('#btn-mas');
+  if (mas) mas.hidden = rutaVisible === 'ajustes';
   if (sec) mas?.removeAttribute('aria-current'); else mas?.setAttribute('aria-current', 'page');
   const enPestana = !!sec && sec.tabs.length > 1 && sec.tabs.some((t) => t.ruta === rutaVisible);
   const caja = $('#pestanas');
@@ -119,7 +121,9 @@ function conectarRutas() {
   alCambiarRuta(({ nombre, def, titulo }) => {
     document.body.dataset.pantalla = nombre;
     document.body.classList.toggle('sin-shell', SIN_MARCO.has(nombre));
-    const tieneAtras = !!def.atras;
+    // Todo lo que no se abre desde los botones de abajo ni es una pestaña lleva la flecha para volver.
+    const raices = store.listo() ? registro.secciones(store.datos()).flatMap((s) => [s.ruta, ...s.tabs.map((t) => t.ruta)]) : ['inicio'];
+    const tieneAtras = !SIN_MARCO.has(nombre) && !raices.includes(nombre);
     const atrasBtn = $('#btn-atras'); const logo = $('#logo'); const tit = $('#titulo-barra');
     if (!atrasBtn) return;
     atrasBtn.hidden = !tieneAtras;

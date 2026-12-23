@@ -7,12 +7,12 @@ import { formatoPesos } from '../core/dinero.js';
 
 registrarModulo({
   id: 'servicios',
-  nombre: 'Servicios',
+  nombre: 'Trabajos por cobrar',
   emoji: '💼',
   descripcion: 'Cobra lo que haces (asesorías, consultas, trabajos) y lleva lo que te deben',
   orden: 30,
   usaClientes: true,
-  pestana: { id: 'servicios', texto: 'Servicios', icono: 'servicios', ruta: 'servicios' },
+  pestana: { id: 'servicios', texto: 'Trabajos por cobrar', icono: 'servicios', ruta: 'servicios' },
   registrar: [{ clave: 'servicio', emoji: '💼', texto: 'Servicio prestado', abrir: () => abrirServicioPrestado() }],
   fechas: (datos, { desde, hasta, hoy }) => fechasServicios(datos, { desde, hasta, hoy, cuentaId: cuentaPorDefecto(datos) }),
   ejecutar: async (clave, item) => {

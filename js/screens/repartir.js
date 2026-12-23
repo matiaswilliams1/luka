@@ -17,8 +17,8 @@ import { seccionPartes, conectarPartes } from './equipo.js';
 /** Aviso «¿Repartir esa plata?» después de un cobro, si hay algo que repartir. */
 export function ofrecerRepartir(origen) {
   if (!hayQueRepartir(store.datos(), hoy(), origen)) return;
-  // En Inicio la tarjeta «Te entraron…» ya lo ofrece.
-  if (/^(#\/?(inicio)?)?$/.test(location.hash) && ingresoPorRepartir(store.datos(), hoy())) return;
+  // Con equipo, la tarjeta «Te entraron…» de Inicio ya lo ofrece.
+  if (usaEquipo(store.datos()) && /^(#\/?(inicio)?)?$/.test(location.hash) && ingresoPorRepartir(store.datos(), hoy())) return;
   toast('¿Repartir esa plata?', { accion: { texto: 'Repartir', alTocar: () => abrirRepartir({ origen }) } });
 }
 
@@ -28,7 +28,7 @@ export function avisarCobro({ mensaje, deshacer, origen, enlace }) {
     try { await deshacer(); toast('Listo, se deshizo'); }
     catch { toast('No se pudo deshacer', { tipo: 'error' }); }
   } } });
-  if (origen && !enlace) ofrecerRepartir(origen); // el aviso al cliente manda; Inicio igual ofrece repartir
+  if (origen && !enlace) ofrecerRepartir(origen); // el aviso al cliente manda
 }
 
 export async function abrirRepartir({ origen = null } = {}) {
