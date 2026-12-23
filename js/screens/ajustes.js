@@ -15,7 +15,7 @@ import { descargarRecordatorios, descargarArchivo } from '../ui/recordatorios.js
 import { modulosEfectivos } from '../data/esquema.js';
 import { activos as modulosActivos, enlaces, pestanas, secciones } from '../modulos/registro.js';
 
-const VERSION_APP = '31'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '32'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const C = globalThis.CUBIERTA; // preferencias de la animación: js/apertura/cubierta.js
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
@@ -344,7 +344,7 @@ registrarPantalla('ajustes', {
           await store.guardarAjustes({ letraGrande: el.checked });
           document.documentElement.classList.toggle('letra-grande', el.checked);
         } else if (el.dataset.ajuste === 'sonido') C?.guarda('luka.sonido', el.checked ? 'si' : 'no');
-        else if (n === 'apertura') { C?.guarda('luka.apertura', el.value); C?.guarda('luka.apertura.falla', ''); } // si la escoge, se vuelve a intentar
+        else if (n === 'apertura') { C?.guarda('luka.apertura', el.value); C?.guarda('luka.apertura.fallas', ''); } // si la escoge, se vuelve a intentar
         else {
         if (n === 'hora') {
           await store.guardarAjustes({ horaRecordatorio: el.value || null });

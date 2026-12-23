@@ -98,9 +98,9 @@ export function montar(caja, { destino, conservar = false }) {
 /**
  * Corre la entrada dentro de `caja` y al terminar la quita. Pase lo que pase, siempre llama a `alAterrizar`: la app nunca queda tapada.
  * destino(): dónde están el reloj y el nombre en Inicio, o null si no hay reloj: entonces no vuela, se funde · alVolar(): ya pueden entrar encabezado y tarjetas
- * appLista(): la app ya se pintó debajo · alFallar(): este equipo no puede con la animación · corta: la versión de las demás veces del día.
+ * appLista(): la app ya se pintó debajo · alFallar(): este equipo no puede con la animación · corta: la versión de las demás veces del día · primera: nunca se ha visto en este aparato, que puede tardar más en prepararla.
  */
-export function entrada(caja, { destino, appLista = () => true, alVolar = () => { }, alAterrizar = () => { }, alFallar = () => { }, corta = false, sonido = true }) {
+export function entrada(caja, { destino, appLista = () => true, alVolar = () => { }, alAterrizar = () => { }, alFallar = () => { }, corta = false, primera = false, sonido = true }) {
   if (corta) { caja.classList.add('ap--corta'); sonido = false; }
   const quita = []; let V = M.vuelo[1], cola = .28, vivo = true, m = null, son = null, rf = 0, base = corta ? 3 : 0, marca = 0, t = base, vel = 1, corre = false, volo = false, cayo = false, previo = 0, suma = 0, van = 0, menor = 1e3, congelo = 0, dedo = 0, red = setTimeout(() => cerrar(true), 7000);
   const falla = () => { try { alFallar(); } finally { cerrar(true); } };
@@ -122,6 +122,7 @@ export function entrada(caja, { destino, appLista = () => true, alVolar = () => 
     t = base + Math.max(0, ts - marca) / 1000 * vel;
     if (t > LISTO && !cayo && !appLista()) { marca += (t - LISTO) * 1000 / vel; t = LISTO; } // la app todavía carga: el logo la espera completo
     if (t >= 3.2 && t < V && !m.mira()) { V = t; cola = .45; caja.classList.add('ap--funde'); } // el reloj se puede mover y la moneda lo sigue; si no hay reloj, termina aquí y se funde
+    if (t >= 3.4) caja.classList.add('ap--abre'); // el dibujo empieza a transparentarse: antes de esto el fondo oscuro sigue puesto, o la app se asoma mientras aparece la ciudad
     if (t >= 3.60) vuela(); if (t >= V && !cayo) { caja.classList.add('ap--se-va'); aterriza(); } // la cubierta se vuelve invisible pero ataja toques un instante más
     if (t >= V + cola * vel && (ts - dedo > 400 || t > V + 1.5 * vel)) return cerrar(); // si siguen tocando, espera a que suelten: que nadie oprima «Ya pagué» sin querer
     m.pintar(Math.min(t, V));
@@ -129,7 +130,7 @@ export function entrada(caja, { destino, appLista = () => true, alVolar = () => 
     rf = requestAnimationFrame(cuadro);
   });
   const arranca = () => { corre = true; marca = 0; clearTimeout(red); red = setTimeout(() => cerrar(true), 9000); rf = requestAnimationFrame(cuadro); };
-  const cero = performance.now(), tope = cero + (corta ? 1200 : 2600);
+  const cero = performance.now(), tope = cero + (corta ? 1200 : primera ? 5000 : 2600);
   const lista = cuida(() => { // espera a la tarjeta de video y a la app, para que nada trabe la animación, sin congelar la pantalla
     const ya = m.escena.listo(), ahora = performance.now();
     if (!ya && ahora > tope) return falla();
