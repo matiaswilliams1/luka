@@ -1,4 +1,4 @@
-// Guion de la entrada, en segundos. La imagen y el sonido leen de aquí para ir siempre juntos.
+// Guion y reloj de la entrada. La imagen y el sonido leen de aquí para ir siempre juntos. Tiempos en segundos.
 export const M = {
   pulso: [0, .85],         // la luz corre por la avenida hacia el centro
   traza: [.82, 1.3],       // sube y dibuja la L como un hilo de neón
@@ -13,3 +13,27 @@ export const M = {
   bolas: 4.15,             // las bolitas del reloj, una por una
   fin: 4.5,
 };
+
+/**
+ * Reloj de la entrada: si el aparato se traba, lo espera y sigue donde iba. Nunca se salta un pedazo.
+ * `suena(t)` programa el sonido desde t. Hacerlo tarda en un celular lento: se pide 150 ms antes y la imagen espera quieta.
+ */
+export function crearReloj(base, suena) {
+  let t = base, marca = 0, previo = 0, vel = 1, trabas = 0, atraso = 0;
+  const retoma = (ts) => { base = t; marca = ts + 150; atraso = 0; suena(t - .15); };
+  return {
+    get t() { return t; }, get vel() { return vel; }, get anda() { return marca > 0; },
+    /** Pasa al cuadro del milisegundo `ts`. Devuelve lo que tardó el cuadro; una traba no cuenta. */
+    tic(ts) {
+      let dt = ts - previo; const hueco = ts - Math.max(previo, marca); previo = ts;
+      if (!marca) { dt = 0; retoma(ts); }
+      else if (hueco > 100 && trabas++ < 12) { dt = 17; marca += hueco - 17; atraso += hueco; if (atraso > 150 && vel === 1) retoma(ts); }
+      t = base + Math.max(0, ts - marca) / 1000 * vel;
+      return dt;
+    },
+    /** Se devuelve al segundo `x` y espera ahí hasta el próximo cuadro. */
+    frena(x) { marca += (t - x) * 1000 / vel; t = x; },
+    /** Pasa al segundo `x`, o sigue si ya iba más adelante, y termina más rápido. */
+    salta(x, ts) { base = t = Math.max(t, x); marca = ts; vel = 1.5; },
+  };
+}

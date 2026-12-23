@@ -157,6 +157,7 @@ export function crearSonido() {
     if (muerto) return;
     if (ctx.state === 'running') arrancar(); else ctx.resume().then(arrancar, () => { });
   });
+  intentar(() => sonBufs(ctx)); // desde ya, mientras la pantalla está en oscuro
   intentar(() => ctx.addEventListener('statechange', arrancar));
   return {
     desde(t) { intentar(() => { if (muerto) return; bajar(.05); bus = null; cero = performance.now() - t * 1000; activar(); }); },

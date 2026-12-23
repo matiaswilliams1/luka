@@ -15,7 +15,7 @@ import { descargarRecordatorios, descargarArchivo } from '../ui/recordatorios.js
 import { modulosEfectivos } from '../data/esquema.js';
 import { activos as modulosActivos, enlaces, pestanas, secciones } from '../modulos/registro.js';
 
-const VERSION_APP = '32'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '33'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const C = globalThis.CUBIERTA; // preferencias de la animación: js/apertura/cubierta.js
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
@@ -225,7 +225,7 @@ registrarPantalla('ajustes', {
 
           <details class="detalles aj-pliegue" data-p="Animación al abrir" ${abiertos.has('Animación al abrir') ? 'open' : ''}><summary>Animación al abrir</summary>
             <div class="tarjeta pila">
-              ${selector({ nombre: 'apertura', etiqueta: 'Cuál sale', valor: C?.lee('luka.apertura') || '', opciones: [{ valor: '', texto: 'Completa, la primera vez del día' }, { valor: 'corta', texto: 'Corta, siempre' }, { valor: 'no', texto: 'Ninguna' }] })}
+              ${selector({ nombre: 'apertura', etiqueta: 'Cuál sale', valor: C?.lee('luka.apertura') || '', opciones: [{ valor: '', texto: 'Completa' }, { valor: 'corta', texto: 'Corta' }, { valor: 'no', texto: 'Ninguna' }] })}
               <label class="rc-letra"><span class="negrita">Con sonido</span><input type="checkbox" role="switch" data-ajuste="sonido" ${C?.lee('luka.sonido') === 'no' ? '' : 'checked'}></label>
               ${boton('Verla ahora', { variante: 'secundario', attrs: { 'data-accion': 'animacion' } })}
               <p class="campo__ayuda">Solo cambia en este celular o computador.</p>

@@ -15,20 +15,18 @@ function destino() {
   return { ...donde(disco), nombre: n };
 }
 
-function corre(caja, corta, alFallar) {
+function corre(caja, corta, alFallar, calma) {
   clearTimeout(C.salva); C.salva = 0;
   let fallo = false;
   caja.addEventListener('sonido', (e) => C.guarda('luka.sonido', e.detail ? 'si' : 'no'));
   entrada(caja, {
-    destino, corta, primera: !C.lee('luka.apertura.dia'), sonido: C.lee('luka.sonido') !== 'no',
+    destino, corta, calma, sonido: C.lee('luka.sonido') !== 'no',
     appLista: () => !!$('#vista > .pantalla > *'),
     alVolar() { raiz.classList.add('vuela'); C.franja(false); },
     alAterrizar() {
       raiz.classList.add('posa'); raiz.classList.remove('cubre', 'vuela', 'corta');
       setTimeout(() => raiz.classList.remove('posa'), 1800);
-      if (fallo) return; // no se vio: la próxima vez sale la completa
-      C.guarda('luka.apertura.fallas', '');
-      if (!corta) C.guarda('luka.apertura.dia', C.hoy);
+      if (!fallo) C.guarda('luka.apertura.fallas', '');
     },
     alFallar() { fallo = true; alFallar(); },
   });
@@ -45,5 +43,5 @@ export function repetir() {
   corre(caja, false, async () => (await import('../ui/ui.js')).toast('Este aparato no puede mostrar la animación', { tipo: 'error' }));
 }
 
-if (C.salva) corre($('.ap'), C.cual === 'corta', C.fallo);
+if (C.salva) corre($('.ap'), C.cual === 'corta', C.fallo, 500); // 500: en una app instalada, Android tarda cerca de medio segundo en quitar su ícono y taparía el comienzo
 else $('.ap')?.remove();
