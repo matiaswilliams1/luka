@@ -15,15 +15,15 @@ function destino() {
   return { ...donde(disco), nombre: n };
 }
 
-function corre(caja, corta, alFallar, calma) {
+function corre(caja, alFallar, calma) {
   clearTimeout(C.salva); C.salva = 0;
   let fallo = false;
   entrada(caja, {
-    destino, corta, calma,
+    destino, calma,
     appLista: () => !!$('#vista > .pantalla > *'),
     alVolar() { raiz.classList.add('vuela'); C.franja(false); },
     alAterrizar() {
-      raiz.classList.add('posa'); raiz.classList.remove('cubre', 'vuela', 'corta');
+      raiz.classList.add('posa'); raiz.classList.remove('cubre', 'vuela');
       setTimeout(() => raiz.classList.remove('posa'), 1800);
       if (!fallo) C.guarda('luka.apertura.fallas', '');
     },
@@ -31,16 +31,16 @@ function corre(caja, corta, alFallar, calma) {
   });
 }
 
-/** Vuelve a mostrar la animación completa (logo de Inicio y Ajustes). */
+/** Vuelve a mostrar la animación (tocando el logo). */
 export function repetir() {
   if (!molde || $('.ap')) return;
   if (location.hash !== '#/inicio') location.hash = '#/inicio';
   scrollTo({ top: 0, behavior: 'instant' });
   const caja = molde.cloneNode(true);
   document.body.prepend(caja);
-  C.pon(false);
-  corre(caja, false, async () => (await import('../ui/ui.js')).toast('Este aparato no puede mostrar la animación', { tipo: 'error' }));
+  C.pon();
+  corre(caja, async () => (await import('../ui/ui.js')).toast('Este aparato no puede mostrar la animación', { tipo: 'error' }));
 }
 
-if (C.salva) corre($('.ap'), C.cual === 'corta', C.fallo, 500); // 500: en una app instalada, Android tarda cerca de medio segundo en quitar su ícono y taparía el comienzo
+if (C.salva) corre($('.ap'), C.fallo, 500); // 500: en una app instalada, Android tarda cerca de medio segundo en quitar su ícono y taparía el comienzo
 else $('.ap')?.remove();

@@ -163,17 +163,6 @@ export function crearSonido() {
     desde(t) { intentar(() => { if (muerto) return; bajar(.05); bus = null; cero = performance.now() - t * 1000; activar(); }); },
     activar,
     get suena() { return !muerto && ctx.state === 'running'; },
-    /** Pasa al aterrizaje, que ocurrirá dentro de `en` segundos. */
-    saltar(en = .15) {
-      intentar(() => {
-        const V = M.vuelo[1], ahora = performance.now();
-        if (muerto || cero === null || (ahora - cero) / 1000 >= V - .15) return;
-        cero = ahora + (en - V) * 1000;
-        bajar(.12); bus = null;
-        if (ctx.state === 'running') bus = programar(ctx, ctx.destination, ctx.currentTime + en - V, V);
-        else activar();
-      });
-    },
     callar() {
       if (muerto) return;
       muerto = true;

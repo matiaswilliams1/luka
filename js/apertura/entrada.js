@@ -98,11 +98,12 @@ export function montar(caja, { destino, conservar = false }) {
 /**
  * Corre la entrada dentro de `caja` y al terminar la quita. Pase lo que pase, siempre llama a `alAterrizar`: la app nunca queda tapada.
  * destino(): dónde están el reloj y el nombre en Inicio, o null si no hay reloj: entonces no vuela, se funde · alVolar(): ya pueden entrar encabezado y tarjetas
- * appLista(): la app ya se pintó debajo · alFallar(): este equipo no puede con la animación · corta: solo el final · calma: milisegundos seguidos sin tirones que espera, ya con todo listo, para empezar.
+ * appLista(): la app ya se pintó debajo · alFallar(): este equipo no puede con la animación · calma: milisegundos seguidos sin tirones que espera, ya con todo listo, para empezar.
  */
-export function entrada(caja, { destino, appLista = () => true, alVolar = () => { }, alAterrizar = () => { }, alFallar = () => { }, corta = false, calma = 200 }) {
-  if (corta) caja.classList.add('ap--corta');
-  const quita = [], reloj = crearReloj(corta ? 3 : 0, (t) => son?.desde(t)); let V = M.vuelo[1], cola = .28, vivo = true, m = null, son = null, rf = 0, corre = false, volo = false, cayo = false, suma = 0, van = 0, menor = 1e3, dedo = 0, toco = 0, red = setTimeout(() => cerrar(true), 7000);
+export function entrada(caja, { destino, appLista = () => true, alVolar = () => { }, alAterrizar = () => { }, alFallar = () => { }, calma = 200 }) {
+  const quita = [], reloj = crearReloj((t) => son?.desde(t)); let V = M.vuelo[1], cola = .28, vivo = true, m = null, son = null, rf = 0, corre = false, volo = false, cayo = false, suma = 0, van = 0, menor = 1e3, dedo = 0, toco = 0, red = setTimeout(() => cerrar(true), 7000);
+  let quieta = matchMedia('(prefers-reduced-motion: reduce)').matches; // a quien se marea y al equipo sin fuerza para 3D les sale el logo completo, quieto y con la misma música: así nadie se la pierde
+  const pinta = () => m.pintar(quieta ? LISTO : Math.min(reloj.t, V));
   const falla = () => { try { alFallar(); } finally { cerrar(true); } };
   const oye = (o, e, f, c) => { o.addEventListener(e, f, c); quita.push(() => o.removeEventListener(e, f, c)); };
   const vuela = () => { if (!volo) { volo = true; alVolar(); } }, aterriza = () => { if (!cayo) { cayo = true; vuela(); alAterrizar(); } };
@@ -111,41 +112,38 @@ export function entrada(caja, { destino, appLista = () => true, alVolar = () => 
     try { aterriza(); } finally { try { m?.cerrar(); } catch { } caja.remove(); if (son) mudo ? son.callar() : setTimeout(() => son.callar(), 2200); }
   }
   const cuida = (f) => (...a) => { if (!vivo) return; try { f(...a); } catch (e) { console.warn('Entrada:', e.message); falla(); } };
-  const saltar = cuida(() => { // no corta en seco: funde lo que se ve con el logo ya completo y de ahí aterriza. Pasarlo todo en cámara rápida parpadeaba demasiado
-    if (!corre || performance.now() - toco < 600) return; // en oscuro no hay qué saltar, y quien toca dos veces para empezar no quiere saltársela
-    if (!reloj.anda) { requestAnimationFrame(saltar); return; } const { t, vel } = reloj; if (vel > 1 || t > V - .45) return;
-    if (t < 3.15) { const f = document.createElement('canvas'), o = m.lienzo; f.width = o.width; f.height = o.height; f.style.cssText = o.style.cssText; m.pintar(t); f.getContext('2d').drawImage(o, 0, 0); o.after(f); f.animate([{ opacity: 1 }, { opacity: 0 }], 220).onfinish = () => f.remove(); }
-    reloj.salta(3.15, performance.now()); caja.classList.add('ap--salta'); son?.saltar((V - reloj.t) / reloj.vel); });
   const cuadro = cuida((ts) => {
     if (!reloj.anda) caja.classList.add('ap--corre');
     const dt = reloj.tic(ts); if (reloj.t > LISTO && !cayo && !appLista()) reloj.frena(LISTO); // la app todavía carga: el logo la espera completo
-    const { t, vel } = reloj;
-    if (t >= 3.2 && t < V && !m.mira()) { V = t; cola = .45; caja.classList.add('ap--funde'); } // el reloj se puede mover y la moneda lo sigue; si no hay reloj, termina aquí y se funde
+    const { t } = reloj;
+    if (t >= 3.2 && t < V && (quieta || !m.mira())) { V = t; cola = .45; caja.classList.add('ap--funde'); } // el reloj se puede mover y la moneda lo sigue; si no hay reloj, termina aquí y se funde
     if (t >= 3.4) caja.classList.add('ap--abre'); // el dibujo empieza a transparentarse: antes de esto el fondo oscuro sigue puesto, o la app se asoma mientras aparece la ciudad
     if (t >= 3.60) vuela(); if (t >= V && !cayo) { caja.classList.add('ap--se-va'); aterriza(); } // la cubierta se vuelve invisible pero ataja toques un instante más
-    if (t >= V + cola * vel && (ts - dedo > 400 || t > V + 1.5 * vel)) return cerrar(); // si siguen tocando, espera a que suelten: que nadie oprima «Ya pagué» sin querer
-    m.pintar(Math.min(t, V));
-    suma += dt; if (dt > 1) menor = Math.min(menor, dt); if (++van === 14) { const r = suma / van; if (r > 45 || (r > 27 && r > 1.4 * menor)) m.baja(); suma = van = 0; menor = 1e3; } // si el equipo va corto, baja la calidad; si va parejo a 30 es que ahorra batería
+    if (t >= V + cola && (ts - dedo > 400 || t > V + 1.5)) return cerrar(); // si siguen tocando, espera a que suelten: que nadie oprima «Ya pagué» sin querer
+    if (!quieta) { // quieta ya está pintada
+      pinta();
+      suma += dt; if (dt > 1) menor = Math.min(menor, dt); if (++van === 14) { const r = suma / van; if (r > 45 || (r > 27 && r > 1.4 * menor)) m.baja(); suma = van = 0; menor = 1e3; } // si el equipo va corto, baja la calidad; si va parejo a 30 es que ahorra batería
+    }
     rf = requestAnimationFrame(cuadro);
   });
   const arranca = () => { corre = true; clearTimeout(red); red = setTimeout(() => cerrar(true), 9000); rf = requestAnimationFrame(cuadro); };
   let cero = 0, visto = 0, tiron = 0, medida = false, puesta = false;
-  const nace = performance.now(), pide = caja.querySelector('.ap__toca'), empieza = () => { if (!corre) { toco = performance.now(); son?.activar(); } };
+  const nace = performance.now(), pide = caja.querySelector('.ap__toca'), empieza = () => { toco = performance.now(); son?.activar(); };
   const lista = cuida((ts) => { // espera en oscuro a que esté todo: el dibujo preparado, la app pintada debajo y el aparato tranquilo. Así sale desde el primer instante y sin tirones
-    const ya = m.escena.listo(), ahora = performance.now(); cero ||= ahora; const hay = ahora < cero + (corta ? 1200 : 5000); if (ts - visto > 50) tiron = ts; visto = ts;
+    const ya = m.escena.listo(), ahora = performance.now(); cero ||= ahora; const hay = ahora < cero + 5000; if (ts - visto > 50) tiron = ts; visto = ts;
     const mudo = !!son && esperaToque(son.suena, ahora, nace, toco); pide?.toggleAttribute('hidden', !mudo || toco > 0 || ahora < nace + 400); // 400: donde sí la dejan, tarda un instante en prender
     if (!ya && !hay) return falla();
     if (ya && !medida && (appLista() || !hay)) {
-      medida = true; m.escena.revisa(); const ms = m.ajusta(); caja.dataset.ms = ms.toFixed(1); caja.dataset.nivel = m.nivel; if (ms > 40) return falla(); // equipo sin fuerza para 3D: directo a la app
-      for (const x of [0, 1.1, 1.5, 2.25, 3, 3.6]) m.pintar(x); m.escena.termina(); // lo que se dibuja por primera vez tarda más: que no sea a la vista
-    } else if (medida && (!hay || ts - tiron > calma)) { if (!puesta) { puesta = true; m.pintar(reloj.t); caja.classList.add('ap--lista'); } if (!mudo) return arranca(); } // el toque se pide con el primer cuadro ya a la vista
+      medida = true; m.escena.revisa(); const ms = m.ajusta(); caja.dataset.ms = ms.toFixed(1); caja.dataset.nivel = m.nivel; quieta ||= ms > 40;
+      for (const x of quieta ? [] : [0, 1.1, 1.5, 2.25, 3, 3.6]) m.pintar(x); m.escena.termina(); // lo que se dibuja por primera vez tarda más: que no sea a la vista
+    } else if (medida && (!hay || ts - tiron > calma)) { if (!puesta) { puesta = true; pinta(); caja.classList.add('ap--lista'); } if (!mudo) return arranca(); } // el toque se pide con el primer cuadro ya a la vista
     rf = requestAnimationFrame(lista);
   });
   for (const n of ['pointerup', 'pointercancel']) oye(window, n, () => { dedo = performance.now(); });
-  oye(caja, 'pointerdown', (e) => { dedo = Infinity; if (!corre) return; e.preventDefault(); son?.activar(); saltar(); }); oye(caja, 'click', empieza);
+  oye(caja, 'pointerdown', (e) => { dedo = Infinity; if (corre) e.preventDefault(); }); oye(caja, 'click', empieza);
   oye(window, 'pointerdown', (e) => { if (!caja.contains(e.target)) cerrar(true); }, true); // la barra de abajo queda por encima: tocarla abre esa sección de una vez
-  oye(window, 'keydown', (e) => { if (e.ctrlKey || e.metaKey || e.altKey || /^(Tab|Shift|F\d+)$/.test(e.key)) return; e.preventDefault(); empieza(); saltar(); });
-  oye(window, 'resize', cuida(() => m?.medir())); oye(document, 'visibilitychange', () => { if (document.hidden && corre) cerrar(true); });
-  cuida(() => { if (!corta) { son = crearSonido(); son?.activar(); } m = montar(caja, { destino }); if (!m) return falla(); oye(m.lienzo, 'webglcontextlost', () => cerrar(true)); rf = requestAnimationFrame(lista); })();
-  return { saltar, cerrar };
+  oye(window, 'keydown', (e) => { if (e.ctrlKey || e.metaKey || e.altKey || /^(Tab|Shift|F\d+)$/.test(e.key)) return; e.preventDefault(); empieza(); });
+  oye(window, 'resize', cuida(() => { m?.medir(); if (puesta) pinta(); })); // cambiar de tamaño borra el dibujo
+  oye(document, 'visibilitychange', () => { if (document.hidden && corre) cerrar(true); });
+  cuida(() => { son = crearSonido(); son?.activar(); m = montar(caja, { destino }); if (!m) return falla(); oye(m.lienzo, 'webglcontextlost', () => cerrar(true)); rf = requestAnimationFrame(lista); })();
 }

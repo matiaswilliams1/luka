@@ -13,8 +13,7 @@ import { descargarRecordatorios, descargarArchivo, pasarAvisos } from '../ui/rec
 import { modulosEfectivos } from '../data/esquema.js';
 import { activos as modulosActivos, enlaces, pestanas, secciones } from '../modulos/registro.js';
 
-const VERSION_APP = '35'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
-const C = globalThis.CUBIERTA; // preferencias de la animación: js/apertura/cubierta.js
+const VERSION_APP = '36'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
 // «última copia en Drive: hoy 8:14 a. m.» (hora de Bogotá).
@@ -248,14 +247,6 @@ registrarPantalla('ajustes', {
             ${boton('Agregar negocio', { variante: 'secundario', attrs: { 'data-accion': 'nueva', 'data-col': 'negocios' } })}
           </div></details>
 
-          <details class="detalles aj-pliegue" data-p="Animación al abrir" ${abiertos.has('Animación al abrir') ? 'open' : ''}><summary>Animación al abrir</summary>
-            <div class="tarjeta pila">
-              ${selector({ nombre: 'apertura', etiqueta: 'Cuál sale', valor: C?.lee('luka.apertura') || '', opciones: [{ valor: '', texto: 'Completa, con sonido' }, { valor: 'corta', texto: 'Corta, sin sonido' }, { valor: 'no', texto: 'Ninguna' }] })}
-              ${boton('Verla ahora', { variante: 'secundario', attrs: { 'data-accion': 'animacion' } })}
-              <p class="campo__ayuda">Solo cambia en este celular o computador.</p>
-            </div>
-          </details>
-
           <details class="detalles aj-pliegue" data-p="Copia de seguridad y mis datos" ${abiertos.has('Copia de seguridad y mis datos') ? 'open' : ''}><summary>Copia de seguridad y mis datos</summary><div class="pila pila--chica">
             <div class="tarjeta pila">
               ${modulosEfectivos(store.ajustes(), store.datos()).has('prestamos') ? boton('Pegar mi lista de préstamos', { variante: 'secundario', attrs: { 'data-accion': 'importar' } }) : ''}
@@ -293,7 +284,6 @@ registrarPantalla('ajustes', {
       const a = el.dataset.accion;
       try {
         if (a === 'importar') ir('importar');
-        else if (a === 'animacion') (await import('../apertura/abrir.js')).repetir();
         else if (a === 'ics-pagos') await descargarRecordatorios();
         else if (a === 'ics') pasarAvisos();
         else if (a === 'agregar-aviso' || a === 'cambiar-aviso') hojaAviso(el.dataset.hora, pintar);
@@ -372,8 +362,7 @@ registrarPantalla('ajustes', {
         } else if (el.dataset.ajuste === 'letraGrande') {
           await store.guardarAjustes({ letraGrande: el.checked });
           document.documentElement.classList.toggle('letra-grande', el.checked);
-        } else if (n === 'apertura') { C?.guarda('luka.apertura', el.value); C?.guarda('luka.apertura.fallas', ''); } // si la escoge, se vuelve a intentar
-        else {
+        } else {
         if (n.startsWith('mora-')) {
           const porcentaje = Number($('[name="mora-porcentaje"]', cont).value);
           if (!Number.isFinite(porcentaje) || porcentaje < 0 || porcentaje > 100) { toast('La mora va de 0 a 100', { tipo: 'error' }); pintar(); return; }
