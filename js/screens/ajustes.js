@@ -16,7 +16,7 @@ import { palabraClientes } from '../core/perfil.js';
 import { cajita } from './registrar.js';
 import { sonidosPrendidos, ponerSonidos } from '../ui/sonidos.js';
 
-const VERSION_APP = '37'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '38'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
 // «última copia en Drive: hoy 8:14 a. m.» (hora de Bogotá).
@@ -209,7 +209,7 @@ registrarPantalla('ajustes', {
               <label class="rc-letra"><span><span class="negrita">Letra grande</span><span class="campo__ayuda" style="display:block">Agranda los textos de toda la app.</span></span><input type="checkbox" role="switch" data-ajuste="letraGrande" aria-label="Letra grande"${aj.letraGrande ? ' checked' : ''}></label>
             </div>
             <div class="tarjeta">
-              <label class="rc-letra"><span><span class="negrita">Sonidos al tocar</span><span class="campo__ayuda" style="display:block">Un sonido suave cada vez que tocas algo.</span></span><input type="checkbox" role="switch" data-ajuste="sonidos" aria-label="Sonidos al tocar"${sonidosPrendidos() ? ' checked' : ''}></label>
+              <label class="rc-letra"><span><span class="negrita">Sonidos</span><span class="campo__ayuda" style="display:block">Solo al anotar algo nuevo, al cobrar, al cumplir una meta o si algo falla.</span></span><input type="checkbox" role="switch" data-ajuste="sonidos" aria-label="Sonidos"${sonidosPrendidos() ? ' checked' : ''}></label>
             </div>
           </section>
 

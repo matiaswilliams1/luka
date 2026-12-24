@@ -125,8 +125,9 @@ export async function crear(col, campos) {
   const r = { ...campos, id: campos.id || nuevoId(), createdAt: t, updatedAt: t, deleted: false };
   doc.colecciones[col].push(r);
   pend.set(`${col}:${r.id}`, t);
-  if (CON_ACTIVIDAD.includes(col)) anotarActividad(hoy());
-  await confirmarCambio({ col, tipo: 'crear' });
+  const anoto = CON_ACTIVIDAD.includes(col); // en el aviso: la persona anotó algo nuevo o cobró, y suena (ui/sonidos.js)
+  if (anoto) anotarActividad(hoy());
+  await confirmarCambio({ col, tipo: 'crear', anoto });
   return r;
 }
 
@@ -140,7 +141,7 @@ export async function fijar(col, id, campos) {
   else { r = { ...campos, id, createdAt: t, updatedAt: t, deleted: false }; doc.colecciones[col].push(r); }
   pend.set(`${col}:${id}`, t);
   if (CON_ACTIVIDAD.includes(col)) anotarActividad(hoy());
-  await confirmarCambio({ col, tipo: existia ? 'actualizar' : 'crear' });
+  await confirmarCambio({ col, tipo: existia ? 'actualizar' : 'crear', anoto: !existia && CON_ACTIVIDAD.includes(col) });
   return r;
 }
 
@@ -154,10 +155,11 @@ export async function actualizar(col, id, cambios) {
     throw new Error('Esto ya se había borrado');
   }
   const t = ahora();
-  if (cambios.estado && cambios.estado !== r.estado && CON_ACTIVIDAD.includes(col)) anotarActividad(hoy()); // cobrar lo que estaba por cobrar también es anotar
+  const cambiaEstado = cambios.estado && cambios.estado !== r.estado && CON_ACTIVIDAD.includes(col);
+  if (cambiaEstado) anotarActividad(hoy()); // cobrar lo que estaba por cobrar también es anotar
   Object.assign(r, col === 'deudas' ? conBitacora(r, cambios, t) : cambios, { id, createdAt: r.createdAt, updatedAt: t });
   pend.set(`${col}:${id}`, r.updatedAt);
-  await confirmarCambio({ col, tipo: 'actualizar' });
+  await confirmarCambio({ col, tipo: 'actualizar', anoto: cambiaEstado && cambios.estado.startsWith('cobrad') });
   return r;
 }
 
