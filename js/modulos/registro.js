@@ -43,20 +43,59 @@ export function pestanas(datos) {
   return out.sort((a, b) => a.orden - b.orden);
 }
 
-// Los botones de abajo (Anotar va aparte, al centro): Inicio, Mi plata y, solo para quien presta o vende productos, su negocio.
-// `pantallas`: qué pantallas cuelgan de cada botón (para resaltarlo). Lo demás se abre desde Ajustes.
+// Los botones de abajo (Anotar va aparte, al centro): Inicio, Mi plata, lo suyo y Menú.
+// `pantallas`: qué pantallas cuelgan de cada botón (para resaltarlo). Lo que no es de ninguno cuelga de Menú.
 export function secciones(datos) {
+  const todas = pestanas(datos);
   // Clientes va de última: el negocio abre en lo suyo.
-  const p = pestanas(datos).filter((x) => x.id !== 'deudas' && x.id !== 'metas').sort((a, b) => (a.id === 'clientes') - (b.id === 'clientes'));
+  const p = todas.filter((x) => x.id !== 'deudas' && x.id !== 'metas').sort((a, b) => (a.id === 'clientes') - (b.id === 'clientes'));
   // Quien presta servicios y no tiene productos no abre en un inventario vacío.
   if (!(datos.productos || []).some((x) => !x.deleted)) p.sort((a, b) => (b.id === 'servicios') - (a.id === 'servicios'));
   const conNegocio = p.some((x) => x.id === 'prestamos' || x.id === 'inventario');
   const soloPresta = p[0]?.id === 'prestamos' && p.every((x) => x.id === 'prestamos' || x.id === 'clientes');
+  const deben = ['servicios', 'comisiones', 'clientes'].map((id) => todas.find((x) => x.id === id)).filter(Boolean)
+    .map((t) => (t.id === 'servicios' ? { ...t, texto: 'Trabajos' } : t));
+  const suya = conNegocio
+    ? { id: 'negocio', texto: soloPresta ? 'Préstamos' : 'Mi negocio', icono: soloPresta ? 'prestamos' : 'negocio', ruta: p[0].ruta, tabs: p, pantallas: p.map((x) => x.id) }
+    : deben.some((x) => x.id !== 'clientes')
+      ? { id: 'deben', texto: 'Me deben', icono: 'servicios', ruta: deben[0].ruta, tabs: deben, pantallas: deben.map((x) => x.id) }
+      : { id: 'metas', texto: 'Metas', icono: 'metas', ruta: 'metas', tabs: [], pantallas: ['metas'] };
+  const plata = [
+    { texto: 'Cuentas', ruta: 'cuentas' },
+    { texto: tieneTarjeta(datos) ? 'Tarjetas' : 'Deudas', ruta: 'deudas' },
+    { texto: 'Movimientos', ruta: 'movimientos' },
+    ...(suya.id === 'metas' ? [] : [{ texto: 'Metas', ruta: 'metas' }]),
+  ];
   return [
     { id: 'inicio', texto: 'Inicio', icono: 'inicio', ruta: 'inicio', tabs: [], pantallas: ['inicio', 'agenda', 'quien-debe'] },
-    { id: 'plata', texto: 'Mi plata', icono: 'cuentas', ruta: 'cuentas', tabs: [], pantallas: ['cuentas', 'movimientos', 'deudas'] },
-    ...(conNegocio ? [{ id: 'negocio', texto: soloPresta ? 'Préstamos' : 'Mi negocio', icono: soloPresta ? 'prestamos' : 'negocio', ruta: p[0].ruta, tabs: p, pantallas: p.map((x) => x.id) }] : []),
+    { id: 'plata', texto: 'Mi plata', icono: 'cuentas', ruta: 'cuentas', tabs: plata, pantallas: plata.map((t) => t.ruta) },
+    suya,
+    { id: 'menu', texto: 'Menú', icono: 'menu', ruta: 'ajustes', tabs: [], pantallas: [] },
   ];
+}
+
+export const tieneTarjeta = (datos) => (datos.tarjetas || []).some((t) => !t.deleted && !t.archivada);
+/** Cómo se llama esa pantalla en los botones: por lo que la persona tiene. */
+export const nombreDeudas = (datos) => (!tieneTarjeta(datos) ? 'Deudas' : (datos.deudas || []).some((x) => !x.deleted && x.estado !== 'cerrada') ? 'Tarjetas y\u00a0deudas' : 'Tarjetas');
+
+// Lo que la persona puede poner en sus accesos: lo que anota (con su `abrir`) y lo que mira (con su ruta),
+// sin repetir los botones de abajo. Las claves son las de core/atajos.js.
+export function accesos(datos) {
+  const out = new Map();
+  for (const g of entradasRegistrar(datos)) for (const e of g.entradas) out.set(e.clave, { abrir: e.abrir });
+  const abajo = new Set(secciones(datos).map((s) => s.ruta));
+  const hay = new Set(pestanas(datos).map((x) => x.id));
+  const ver = [
+    hay.has('deudas') && ['tarjetas', 'deudas', nombreDeudas(datos)],
+    ['movimientos', 'movimientos'],
+    hay.has('clientes') && ['clientes', 'clientes', palabraClientes(datos)],
+    hay.has('metas') && ['metas', 'metas'],
+    ['fijos', 'recurrentes'],
+    ['reportes', 'reportes'],
+    ['agenda', 'agenda'],
+  ];
+  for (const [clave, ruta, texto] of ver.filter(Boolean)) if (!abajo.has(ruta)) out.set(clave, { ruta, ...(texto ? { texto } : {}) });
+  return out;
 }
 
 export function enlaces(datos) {

@@ -4,7 +4,7 @@ import * as perfilMod from '../core/perfil.js';
 import * as inventario from './inventario.js';
 import { mostrarNegocio, negocioAlGuardar, usaEquipo, usaNegocios } from '../core/perfil.js';
 import {
-  html, $, delegar, montar, toast, abrirHoja, confirmar, mostrarErrores,
+  html, $, delegar, montar, toast, abrirHoja, confirmar, mostrarErrores, icono,
   boton, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado, marcarChips, anchoCifra,
 } from '../ui/ui.js';
 import { formatoPesos, formatoMiles, revisarPesos, leerPesos } from '../core/dinero.js';
@@ -25,6 +25,7 @@ import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuen
 import { abrirFormCliente } from './clientes.js';
 import { abrirPagar } from './prestamo-acciones.js';
 import { entradasRegistrar, usaClientes, activos } from '../modulos/registro.js';
+import { CATALOGO, atajosDe, anotarMasUsados } from '../core/atajos.js';
 
 // X37: ¿la fecha es anterior al día en que se creó la cuenta? Ahí el saldo escrito pudo incluir ya esa plata.
 const antesDeLaCuenta = (cuentaId, fecha) => {
@@ -72,6 +73,10 @@ function grupos() {
 
 const UMBRAL_MERCANCIA = 50000;
 
+/** Ícono en su cuadro y la palabra debajo: el mismo botón en Inicio, Anotar y Menú. */
+export const cajita = (ic, texto) => html`<span class="at-ico">${icono(ic)}</span><span class="at-txt">${texto}</span>`;
+// En «Más» también sale lo que no puede ser acceso de Inicio.
+const EXTRAS = { fijo: ['Fijo', 'fijos'], 'nueva-deuda': ['Nueva deuda', 'deudas'], factura: ['Llegó surtido', 'surtido'], producto: ['Producto', 'producto'], cliente: ['', 'cliente-nuevo'] };
 
 // Ids de categorías de los perfiles de la persona (perfilesDe es de core/perfil.js; si falta, usa ajustes.perfil).
 function idsDelPerfil(ajustes) {
@@ -114,12 +119,29 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
   const verNegocio = mostrarNegocio(d);
   const tipoIni = tipo === 'ingreso' ? 'ingreso' : 'gasto';
   const ventasActivo = activos(d).has('compraventa');
+  // Todo lo demás que se puede anotar, con su palabra corta; arriba van las dos que más usa.
+  const deMas = new Map(otros.flatMap((g) => g.entradas.map((a) => {
+    const cat = CATALOGO.find((x) => x.clave === a.clave);
+    const [texto, ic] = cat ? [cat.texto, cat.icono] : EXTRAS[a.clave] || ['', 'mas'];
+    return [a.clave, { accion: `${g.id}:${a.clave}`, texto: texto || a.texto, icono: ic }];
+  })));
+  const claves = [...deMas.keys()];
+  const suyas = atajosDe(d, claves).filter((k) => CATALOGO.some((x) => x.clave === k && x.tipo === 'anotar'));
+  const orden = (ks) => CATALOGO.map((x) => x.clave).filter((k) => ks.includes(k));
+  const dos = orden([...new Set([...anotarMasUsados(d, suyas, 2), ...anotarMasUsados(d, claves, claves.length)])].slice(0, 2));
+  const boton2 = (a) => html`<button type="button" class="at-modo__b" data-accion="${a.accion}">${icono(a.icono)}<span>${a.texto}</span></button>`;
 
   const h = abrirHoja({
     titulo: 'Anotar', ancho: 'noche',
     contenido: html`<div class="pila">
       <form class="pila p-anotar-form" novalidate>
-        <div class="p-modo">${segmentado({ nombre: 'tipo', etiqueta: '', valor: tipoIni, opciones: [{ valor: 'gasto', texto: 'Gasté' }, { valor: 'ingreso', texto: 'Me entró' }] })}</div>
+        <div class="p-modo at-modo">${segmentado({ nombre: 'tipo', etiqueta: '', valor: tipoIni, opciones: [{ valor: 'gasto', texto: html`${icono('gasto')}Gasté` }, { valor: 'ingreso', texto: html`${icono('ingreso')}Me\u00a0entró` }] })}
+          ${dos.map((k) => boton2(deMas.get(k)))}
+          <button type="button" class="at-modo__b" data-reg="mas" aria-expanded="false">${icono('menu')}<span>Más</span></button></div>
+        <div class="pila pila--chica" data-reg="mas-lista" hidden>
+          <div class="at">${[...deMas].filter(([k]) => !dos.includes(k)).map(([, a]) => html`<button type="button" class="at-b" data-accion="${a.accion}">${cajita(a.icono, a.texto)}</button>`)}</div>
+          <a class="btn btn--texto btn--chico" href="#/modulos">¿No está aquí? Prende más secciones ›</a>
+        </div>
         <div class="p-monto">${campoDinero({ nombre: 'valor', etiqueta: '¿Cuánto?', attrs: { autofocus: true, size: '1', 'aria-required': 'true' } })}
           <p class="p-anotar-eco" aria-live="polite"></p></div>
         <div class="p-teclas" hidden>${['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0'].map((k) => html`<button type="button">${k}</button>`)}<button type="button" aria-label="Borrar el último número">⌫</button></div>
@@ -156,16 +178,6 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         </details>
         <div class="p-anotar-guardar">${boton('Guardar', { tipo: 'submit', bloque: true })}</div>
       </form>
-      <details class="detalles p-anotar-otros"><summary>Otras cosas para anotar</summary><div class="detalles__cuerpo">
-        ${otros.map((g) => html`<section class="pila pila--chica">
-          ${otros.length > 1 ? html`<h3 class="seccion-titulo">${g.titulo}</h3>` : ''}
-          <div class="p-registrar">${g.entradas.map((a) => html`
-            <button type="button" class="p-registrar-btn" data-accion="${g.id}:${a.clave}">
-              <span class="p-registrar-emoji" aria-hidden="true">${a.emoji}</span>
-              <span>${a.texto}</span>
-            </button>`)}</div>
-        </section>`)}
-        <a class="btn btn--texto btn--chico" href="#/modulos">¿No está aquí? Prende más secciones ›</a></div></details>
     </div>`,
     alAbrir: (el, cerrar) => {
       const form = $('form', el);
@@ -247,8 +259,6 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         const casa = $('[data-reg="casa"]', form);
         if (casa) casa.hidden = t !== 'gasto';
         form.elements.nota.placeholder = t === 'gasto' ? 'Ej. galletas, gasolina, almuerzo' : 'Ej. sueldo, venta, consulta';
-        const otraCompra = el.querySelector('[data-accion$=":compra-tarjeta"]'); // en Ingreso no sale
-        if (otraCompra) otraCompra.hidden = t !== 'gasto';
         alCambiarPago();
         actualizarLinea();
       };
@@ -398,6 +408,10 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         cerrar();
       });
 
+      $('[data-reg="mas"]', form).addEventListener('click', (ev) => {
+        const caja = $('[data-reg="mas-lista"]', form);
+        caja.hidden = !caja.hidden; ev.currentTarget.setAttribute('aria-expanded', String(!caja.hidden));
+      });
       delegar(el, 'click', '[data-accion]', (ev, b) => {
         const [gid, clave] = b.dataset.accion.split(':');
         const a = otros.find((g) => g.id === gid)?.entradas.find((x) => x.clave === clave);
@@ -450,7 +464,7 @@ async function crearMovimiento(campos) {
   return m;
 }
 
-export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {}) {
+export async function abrirMovimiento({ tipo, id = null, cuentaId = null, destinoId = null, titulo = '' } = {}) {
   const editado = id ? store.obtener('movimientos', id) : null;
   if (id && !editado) { toast('No encontramos ese movimiento', { tipo: 'error' }); return null; }
   tipo = editado ? editado.tipo : tipo;
@@ -469,11 +483,12 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null } = {})
   const negocios = d.negocios.map((n) => ({ valor: n.id, texto: n.nombre }));
   const esTransf = tipo === 'transferencia';
   const origenPedido = !editado && esTransf && cuentas.some((c) => c.valor === cuentaId) ? cuentaId : null;
-  const cuentaIni = editado?.cuentaId || origenPedido || def.cuentaId;
-  const destinoIni = editado?.cuentaDestinoId || (def.destinoId && def.destinoId !== cuentaIni ? def.destinoId : cuentas.find((c) => c.valor !== cuentaIni)?.valor || '');
+  const destinoPedido = !editado && esTransf && cuentas.some((c) => c.valor === destinoId) ? destinoId : null;
+  const cuentaIni = editado?.cuentaId || origenPedido || (destinoPedido && def.cuentaId === destinoPedido ? cuentas.find((c) => c.valor !== destinoPedido)?.valor : def.cuentaId);
+  const destinoIni = editado?.cuentaDestinoId || destinoPedido || (def.destinoId && def.destinoId !== cuentaIni ? def.destinoId : cuentas.find((c) => c.valor !== cuentaIni)?.valor || '');
 
   return hojaForm({
-    titulo: editado ? 'Editar ' + TITULOS[tipo].toLowerCase() : TITULO_NUEVO[tipo],
+    titulo: editado ? 'Editar ' + TITULOS[tipo].toLowerCase() : titulo || TITULO_NUEVO[tipo],
     contenido: html`
       <form class="pila" novalidate>
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: editado?.valor || null, requerido: true, attrs: { autofocus: true } })}

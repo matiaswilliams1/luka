@@ -19,7 +19,7 @@
 .p-teclas button:active { background: #ffffff4d; }
 .p-anotar-linea { min-height: 44px; text-align: left; padding: var(--e-2) var(--e-3); border: 1.5px solid var(--borde); border-radius: var(--r-s); background: var(--ficha); color: var(--texto); font: inherit; font-weight: 600; cursor: pointer; }
 .p-anotar-aviso { margin: 0; color: var(--texto-2); }
-.p-anotar-guardar { position: sticky; bottom: calc(-1 * var(--e-5)); z-index: 2; margin-inline: calc(-1 * var(--e-5)); padding: var(--e-3) var(--e-5) var(--e-5); background: linear-gradient(to top, transparent, var(--piso) 8px 80%, transparent); } /* de borde a borde y difuminado: no se ve la franja */
+.p-anotar-guardar { position: sticky; bottom: calc(-1 * var(--e-5)); z-index: 2; margin-inline: calc(-1 * var(--e-5)); padding: var(--e-3) var(--e-5) var(--e-5); background: linear-gradient(to top, var(--piso) 80%, transparent); } /* de borde a borde y difuminado: no se ve la franja */
 .p-anotar-guardar .btn { min-height: 56px; border-radius: 28px; }
 /* Pantalla baja (un iPhone SE): el teclado completo cabe encima de «Guardar»; si ni así, «Guardar» va al final y no tapa teclas. */
 @media (max-height: 620px) {

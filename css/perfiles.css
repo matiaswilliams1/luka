@@ -8,5 +8,5 @@
 .pf-letra__texto { display: grid; gap: 2px; }
 .pf-letra__texto small { color: var(--texto-2); }
 .pf-letra .n-switch { display: block; }
-.pf-letra[aria-checked="true"] .n-switch { background: var(--relleno); }
+.pf-letra[aria-checked="true"] .n-switch { background: var(--prendido); }
 .pf-letra[aria-checked="true"] .n-switch__bola { transform: translateX(20px); }

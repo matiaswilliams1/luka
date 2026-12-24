@@ -10,7 +10,7 @@
 }
 .dt-tarjeta::after {
   content: ""; position: absolute; right: -34px; top: -46px; width: 130px; height: 130px; border-radius: 50%;
-  background: radial-gradient(circle at 34% 30%, #ffe0c4, #ffb27a 45%, #f58344); opacity: .9; pointer-events: none;
+  background: radial-gradient(circle at 34% 30%, #ffe0c4, #ffb27a 45%, #f58344); filter: blur(5px); pointer-events: none; /* una esfera detrás del vidrio */
 }
 .dt-tarjeta--archivada { filter: grayscale(.8); opacity: .8; }
 .dt-tarjeta__arriba, .dt-tarjeta__abajo { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); }

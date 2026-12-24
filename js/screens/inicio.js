@@ -18,7 +18,9 @@ import { accionCobro } from './quien-debe.js';
 import { apartadoMetas } from '../core/metas.js';
 import { calcularRacha } from '../core/racha.js';
 import { usaEquipo } from '../core/perfil.js';
-import { itemsFecha, aportesPatrimonio, ejecutar } from '../modulos/registro.js';
+import { itemsFecha, aportesPatrimonio, ejecutar, accesos } from '../modulos/registro.js';
+import { CATALOGO, MAX_ATAJOS, atajosDe } from '../core/atajos.js';
+import { cajita } from './registrar.js';
 
 // El botón «?» es de otra pieza: si no está, el inicio funciona igual.
 const { ayuda } = await import('../ui/ayuda.js').catch(() => ({ ayuda: () => '' }));
@@ -250,6 +252,58 @@ function reloj({ d, h, hoyItems, vienen, estado, todo, tarjetas }) {
     </div>
     ${bolas.length ? html`<div class="in-clave">${hay('pago') ? html`<span><i></i>Lo que pagas</span>` : ''}${hay('cobro') ? html`<span><i class="in-clave__entra"></i>Lo que te llega</span>` : ''}</div>` : ''}</section>`;
 }
+// ---------- Accesos rápidos: ocho botones debajo del reloj ----------
+const enCatalogo = (mapa) => CATALOGO.filter((x) => mapa.has(x.clave)).map((x) => ({ ...x, ...mapa.get(x.clave) }));
+/** Botones grandes de Inicio, para quien vende o atiende: [texto, clave]. */
+function botonesGrandes(d) {
+  const mods = modulosEfectivos(d.ajustes || {}, d);
+  return [
+    mods.has('compraventa') ? ['Vendí', 'venta'] : null,
+    mods.has('servicios') && ((d.ajustes?.tiposNegocio || []).includes('peluqueria') || [...(d.servicios || []), ...(d.equipo || [])].some((x) => !x.deleted && !x.archivado)) ? ['Hice un servicio', 'servicio'] : null,
+  ].filter(Boolean);
+}
+// Lo que ya tiene botón grande no se repite abajo, salvo que la persona lo haya escogido.
+function misAccesos(d, mapa) {
+  const grandes = d.ajustes?.atajos?.length ? [] : botonesGrandes(d).map(([, clave]) => clave);
+  return atajosDe(d, [...mapa.keys()].filter((k) => !grandes.includes(k)));
+}
+function accesosRapidos(d) {
+  const mapa = accesos(d);
+  const mios = misAccesos(d, mapa);
+  return html`<section class="at-caja" aria-label="Accesos rápidos">
+    <div class="at">${enCatalogo(mapa).filter((a) => mios.includes(a.clave)).map((a) => (a.ruta
+    ? html`<a class="at-b" href="#/${a.ruta}">${cajita(a.icono, a.texto)}</a>`
+    : html`<button type="button" class="at-b" data-accion="atajo" data-clave="${a.clave}">${cajita(a.icono, a.texto)}</button>`))}</div>
+    <button type="button" class="btn btn--texto btn--chico" data-accion="cambiar-atajos">Cambiar</button></section>`;
+}
+function abrirCambiarAtajos() {
+  const d = store.datos();
+  const mapa = accesos(d);
+  const sel = new Set(misAccesos(d, mapa));
+  abrirHoja({
+    titulo: 'Tus accesos',
+    contenido: html`<div class="pila">
+      <div class="at">${enCatalogo(mapa).map((a) => html`<button type="button" class="at-b" data-clave="${a.clave}" aria-pressed="${String(sel.has(a.clave))}">${cajita(a.icono, a.texto)}</button>`)}</div>
+      <p class="texto-2 centro" data-lleno aria-live="polite"></p>
+      ${boton('Guardar', { bloque: true, attrs: { 'data-guardar': '1' } })}
+    </div>`,
+    alAbrir: (el, cerrar) => {
+      const fichas = [...el.querySelectorAll('[data-clave]')];
+      const pintar = () => {
+        const lleno = sel.size >= MAX_ATAJOS;
+        for (const b of fichas) { const si = sel.has(b.dataset.clave); b.setAttribute('aria-pressed', String(si)); b.disabled = lleno && !si; }
+        el.querySelector('[data-lleno]').textContent = lleno ? 'Quita una para poner otra' : `Puedes marcar ${MAX_ATAJOS - sel.size} más`;
+      };
+      pintar();
+      delegar(el, 'click', '[data-clave]', (ev, b) => { if (!sel.delete(b.dataset.clave)) sel.add(b.dataset.clave); pintar(); });
+      el.querySelector('[data-guardar]').addEventListener('click', async () => {
+        try { await store.guardarAjustes({ atajos: [...sel] }); cerrar(); }
+        catch (e) { console.error('Accesos:', e?.message); toast('No se pudo guardar. Intenta de nuevo', { tipo: 'error' }); }
+      });
+    },
+  });
+}
+
 // Atajos del estudiante y del domiciliario, debajo del reloj.
 function atajosSimples(d, h) {
   const rasgos = perfilMod.rasgosPerfil?.(d.ajustes) || {};
@@ -624,10 +678,7 @@ registrarPantalla('inicio', {
       const nadaHoy = boton('Hoy no gasté nada', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'nada-hoy' } });
       const porRepartir = usaEquipo(d) ? seguro('repartir', () => ingresoPorRepartir(d, h)) || null : null; // sin equipo, basta el aviso al cobrar
       const mods = modulosEfectivos(aj, d);
-      const rapidos = [
-        mods.has('compraventa') ? ['Vendí', 'venta'] : null,
-        mods.has('servicios') && ((aj.tiposNegocio || []).includes('peluqueria') || [...(d.servicios || []), ...(d.equipo || [])].some((x) => !x.deleted && !x.archivado)) ? ['Hice un servicio', 'servicio'] : null,
-      ].filter(Boolean);
+      const rapidos = botonesGrandes(d);
       const perfil = perfilInicio({ explicitos: modulosEfectivos(aj, d), ajustes: aj, negocios: d.negocios });
       // Quien presta conserva su ruta de cobro; los demás ven «Me deben».
       const conRuta = mods.has('prestamos');
@@ -645,7 +696,7 @@ registrarPantalla('inicio', {
 
       montar(cont, html`
         <div class="in-cuerpo">
-          <div class="pila pila--grande in-lado">${simple ? html`${cifras}${botonesDeUso}${seguro('atajos', () => atajosSimples(d, h))}` : html`${botonesDeUso}${cifras}`}</div>
+          <div class="pila pila--grande in-lado">${simple ? html`${cifras}${botonesDeUso}${seguro('accesos', () => accesosRapidos(d))}${seguro('atajos', () => atajosSimples(d, h))}` : html`${botonesDeUso}${cifras}`}</div>
           <div class="pila pila--grande">
           ${nuevo ? html`<section class="tarjeta in-cerrar" aria-label="Empieza aquí">
             <p><strong>Empieza aquí:</strong> anota lo que gastaste o ganaste hoy</p>${boton('Anotar', { bloque: true, attrs: { 'data-accion': 'registrar' } })}</section>` : ''}
@@ -736,6 +787,12 @@ registrarPantalla('inicio', {
     cont.addEventListener('click', onFuera);
     const quitarClics = delegar(cont, 'click', '[data-accion]', async (ev, el) => {
       const accion = el.dataset.accion;
+      if (accion === 'cambiar-atajos') { abrirCambiarAtajos(); return; }
+      if (accion === 'atajo') {
+        try { await accesos(store.datos()).get(el.dataset.clave)?.abrir(); }
+        catch (e) { console.error('Acceso:', e?.message); toast('No se pudo abrir. Intenta de nuevo', { tipo: 'error' }); }
+        return;
+      }
       if (accion === 'cobrar-persona') { const p = restos.get(el.dataset.persona); if (p) await accionCobro(p)?.(); return; }
       if (accion === 'opciones') { const it = items.get(el.dataset.item); if (it) abrirOpciones(it, h); return; }
       if (accion === 'rapido') { // «+ Carrera» / «+ Gasolina»: Anotar ya con tipo y categoría; si falla, Anotar normal

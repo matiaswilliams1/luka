@@ -5,6 +5,7 @@ import { html } from '../ui/ui.js';
 import { hoy } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
 import { metaParaInicio } from '../core/metas.js';
+import { abrirMovimiento } from '../screens/registrar.js';
 import { abrirAporte, abrirFormMeta, barraMeta, progresoDe, textoRitmo, marcarCumplidas } from '../screens/metas.js';
 
 let temporizador = null;
@@ -18,7 +19,12 @@ registrarModulo({
   pestana: { id: 'metas', texto: 'Metas', icono: 'metas', ruta: 'metas' },
   registrar: [{
     clave: 'aporte-meta', emoji: '🎯', texto: 'Aporte a meta',
-    abrir: () => ((store.datos().metas || []).some((m) => m.estado === 'activa' && !m.cuentaId) ? abrirAporte() : abrirFormMeta()),
+    abrir: () => {
+      const activas = (store.datos().metas || []).filter((m) => m.estado === 'activa');
+      if (activas.some((m) => !m.cuentaId)) return abrirAporte();
+      // La meta atada a una cuenta avanza con su saldo: ahorrar ahí es pasarle plata a esa cuenta.
+      return activas.length ? abrirMovimiento({ tipo: 'transferencia', destinoId: activas[0].cuentaId, titulo: `Ahorro: ${activas[0].nombre}` }) : abrirFormMeta();
+    },
   }],
   bloques: [{
     id: 'meta-destacada', orden: 50,

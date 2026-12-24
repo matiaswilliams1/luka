@@ -152,21 +152,13 @@ async function renderDeudas(cont) {
     return `Paga ${formatoPesos(p.pagaTotal ? p.total : p.minimo)} el ${formatoCorto(p.fecha)}${p.estimado ? ' (aprox.)' : ''}`;
   };
 
-  const contenido = html`
-    <div class="pila pila--grande">
-      <div class="tarjeta pila pila--chica">
-        <div class="texto-2">Lo que debes en total ${ayuda('lo-que-debes')}</div>
-        ${cifra(totalDeudas + totalTarjetas, { tam: 'xl' })}
-        ${deudas.length && tarjetas.length ? html`<div class="texto-2 dt-pequeno">Deudas ${formatoPesos(totalDeudas)} · Tarjetas ${formatoPesos(totalTarjetas)}</div>` : ''}
-      </div>
-
-      ${mes.total > 0 || pag.debes > 0 || pag.bajado > 0 ? html`<div class="tarjeta pila pila--chica">
+  const esteMes = mes.total > 0 || pag.debes > 0 || pag.bajado > 0 ? html`<div class="tarjeta pila pila--chica">
         ${mes.total > 0 ? html`<div><strong>Este mes pagas ${formatoPesos(mes.total)} en cuotas y mínimos${totalMesTarjetas > 0 ? ` · tarjetas ${formatoPesos(totalMesTarjetas)}` : ''}</strong></div>` : ''}
         ${mes.atrasado > 0 ? html`<div>Para ponerte al día: <strong>${formatoPesos(mes.atrasado)}</strong> atrasados, ya sumados arriba</div>` : ''}
         ${mes.total > 0 ? html`<details class="detalles"><summary>Ver el detalle</summary><div class="lista">${detalleMes}</div></details>` : ''}
         ${pag.bajado > 0 || pag.debes > 0 ? barraAvance(pag.pct, `Has bajado ${formatoPesos(pag.bajado)} · te faltan ${formatoPesos(pag.debes)}`) : ''}
-      </div>` : ''}
-
+      </div>` : '';
+  const lasDeudas = html`
       <section class="pila pila--chica">
         <div class="hilera hilera--entre"><h2 class="seccion-titulo">Mis deudas ${ayuda('deuda-saldo')}</h2>${boton('Nueva deuda', { chico: true, attrs: { 'data-accion': 'nueva-deuda' } })}</div>
         ${deudas.length ? html`<div class="lista">${deudas.map(({ x, e, cap }) => fila({
@@ -176,8 +168,8 @@ async function renderDeudas(cont) {
           avatar: x.tipoAcreedor === 'persona' ? '🧑' : iconoBanco(x.acreedor) || (x.tipoAcreedor === 'banco' ? '🏦' : '🧾'), ruta: `deuda?id=${x.id}`,
         }))}</div>` : listaVacia({ icono: '🧾', titulo: 'No tienes deudas anotadas', texto: 'Anota un préstamo del banco o de una persona para ver cuánto falta y cuándo pagar.' })}
         ${cerradas.length ? html`<details class="detalles"><summary>Cerradas a mano (${cerradas.length})</summary><div class="lista">${cerradas.map((x) => fila({ titulo: x.acreedor, subtitulo: x.fechaEstado ? `Cerrada el ${formatoFecha(x.fechaEstado)}` : 'Cerrada', avatar: '🗂️', ruta: `deuda?id=${x.id}` }))}</div></details>` : ''}
-      </section>
-
+      </section>`;
+  const lasTarjetas = html`
       <section class="pila pila--chica">
         <div class="hilera hilera--entre"><h2 class="seccion-titulo">Tarjetas de crédito</h2>${boton('Nueva tarjeta', { chico: true, attrs: { 'data-accion': 'nueva-tarjeta' } })}</div>
         ${tarjetas.length ? html`<div class="lista">${tarjetas.map(({ t, e }) => fila({
@@ -186,7 +178,18 @@ async function renderDeudas(cont) {
           derecha: formatoPesos(e.saldo), avatar: iconoBanco(t.banco, t.nombre) || '💳', ruta: `tarjeta?id=${t.id}`,
         }))}</div>` : listaVacia({ icono: '💳', titulo: tarjetasArchivadas.length ? 'No tienes tarjetas activas' : 'No tienes tarjetas anotadas', texto: 'Anota tu tarjeta (sin el número completo) para ver tu cupo, tu extracto y cuánto te cuestan los intereses.' })}
         ${tarjetasArchivadas.length ? html`<details class="detalles"><summary>Archivadas (${tarjetasArchivadas.length})</summary><div class="lista">${tarjetasArchivadas.map((t) => fila({ titulo: t.nombre, subtitulo: 'Archivada', avatar: '🗂️', ruta: `tarjeta?id=${t.id}` }))}</div></details>` : ''}
-      </section>
+      </section>`;
+
+  // Quien tiene tarjetas entró por «Tarjetas»: van de primeras.
+  const contenido = html`
+    <div class="pila pila--grande">
+      <div class="tarjeta pila pila--chica">
+        <div class="texto-2">Lo que debes en total ${ayuda('lo-que-debes')}</div>
+        ${cifra(totalDeudas + totalTarjetas, { tam: 'xl' })}
+        ${deudas.length && tarjetas.length ? html`<div class="texto-2 dt-pequeno">Deudas ${formatoPesos(totalDeudas)} · Tarjetas ${formatoPesos(totalTarjetas)}</div>` : ''}
+      </div>
+
+      ${tarjetas.length ? html`${lasTarjetas}${esteMes}${lasDeudas}` : html`${esteMes}${lasDeudas}${lasTarjetas}`}
 
       ${items.length ? html`<section class="tarjeta pila pila--chica">
         <h2 class="seccion-titulo">Tu plan para salir de deudas</h2>

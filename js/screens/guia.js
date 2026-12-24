@@ -228,7 +228,7 @@ const opcionesPersonales = (est) => OPCIONES.filter((o) => !DE_TRABAJO.includes(
 
 function pasoPersonal(est) {
   return html`
-    ${cabeza('🧭', '¿Y en lo personal?', 'Elige todo lo que aplique. Lo puedes cambiar cuando quieras en Ajustes › Otras opciones › Qué secciones uso.')}
+    ${cabeza('🧭', '¿Y en lo personal?', 'Elige todo lo que aplique. Lo puedes cambiar cuando quieras en Menú › Mis secciones.')}
     <div class="n-guia__opciones">${opcionesPersonales(est).map((o) => chip(est.mods.has(o.id), 'toggle-modulo', o))}</div>
     <div class="n-guia__subtitulo">¿Y en tu día a día?</div>
     <div class="n-guia__opciones">${PERFILES_GUIA.filter((o) => o.id !== 'conductor' && o.id !== 'domicilios').map((o) => chip(est.perfiles.has(o.id), 'toggle-perfil', o))}</div>

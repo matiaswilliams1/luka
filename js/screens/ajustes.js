@@ -11,9 +11,12 @@ import { hoy, sumarDias, formatoHora } from '../core/fechas.js';
 import { horasDeAviso, cambiarAviso, horaLibre } from '../core/ics.js';
 import { descargarRecordatorios, descargarArchivo, pasarAvisos } from '../ui/recordatorios.js';
 import { modulosEfectivos } from '../data/esquema.js';
-import { activos as modulosActivos, enlaces, pestanas, secciones } from '../modulos/registro.js';
+import { activos as modulosActivos, enlaces, nombreDeudas, pestanas, tieneTarjeta, usaClientes } from '../modulos/registro.js';
+import { palabraClientes } from '../core/perfil.js';
+import { cajita } from './registrar.js';
+import { sonidosPrendidos, ponerSonidos } from '../ui/sonidos.js';
 
-const VERSION_APP = '36'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '37'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
 // «última copia en Drive: hoy 8:14 a. m.» (hora de Bogotá).
@@ -139,17 +142,32 @@ async function preguntarComoCargar({ cambios, fotos }) {
   return modo;
 }
 
-// A la vista solo lo de uso frecuente; lo demás, plegado en «Otras opciones». Agenda y deudas ya están en Inicio y Mi plata.
-const A_LA_VISTA = ['reportes', 'recurrentes', 'metas'];
-export function seccionesDeAjustes(d) {
-  const vistas = new Set(['agenda', 'deudas', ...secciones(d).flatMap((s) => [s.ruta, ...s.tabs.map((t) => t.ruta)])]);
-  const lista = [{ texto: 'Reportes', emoji: '📊', ruta: 'reportes' }, ...enlaces(d), ...pestanas(d).map((p) => ({ texto: p.texto, emoji: p.emoji || '📁', ruta: p.ruta }))]
-    .filter((e) => !vistas.has(e.ruta) && vistas.add(e.ruta));
-  return { ver: lista.filter((e) => A_LA_VISTA.includes(e.ruta)), otras: lista.filter((e) => !A_LA_VISTA.includes(e.ruta)) };
+// Todas las secciones de la persona, a la vista y sin repetir.
+function seccionesDelMenu(d) {
+  const hay = new Set(pestanas(d).map((p) => p.id));
+  const conEquipo = enlaces(d).some((e) => e.ruta === 'equipo');
+  return [
+    hay.has('prestamos') && ['prestamos', 'Préstamos', 'prestamos'],
+    hay.has('inventario') && ['inventario', 'Inventario', 'negocio'],
+    hay.has('servicios') && ['servicios', 'Trabajos', 'servicios'],
+    hay.has('comisiones') && ['comisiones', 'Comisiones', 'comision'],
+    hay.has('clientes') && ['clientes', palabraClientes(d), 'clientes'],
+    ['deudas', nombreDeudas(d), tieneTarjeta(d) ? 'tarjeta' : 'deudas'],
+    ['movimientos', 'Movimientos', 'movimientos'],
+    ['metas', 'Metas', 'metas'],
+    ['reportes', 'Reportes', 'reportes'],
+    ['recurrentes', 'Fijos', 'fijos'],
+    ['agenda', 'Agenda', 'calendario'],
+    usaClientes(d) && ['quien-debe', 'Quién me debe', 'cobro'],
+    conEquipo && ['equipo', 'Equipo', 'equipo'],
+    ['logros', 'Mi racha', 'racha'],
+    ['resumen', 'Mi semana', 'resumen'],
+    ['modulos', 'Mis secciones', 'menu'],
+  ].filter(Boolean);
 }
 
 registrarPantalla('ajustes', {
-  titulo: 'Ajustes',
+  titulo: 'Menú',
   pestaña: 'ajustes',
   vivo: false, // tiene campos de texto: se repinta a mano
   async render(cont) {
@@ -166,8 +184,6 @@ registrarPantalla('ajustes', {
       const mora = aj.moraDefecto || { porcentaje: 5, base: 'saldo', periodicidad: 'mensual' };
       const avisos = horasDeAviso(aj);
       const conPrestamos = modulosActivos(d).has('prestamos');
-      const nModulos = modulosEfectivos(aj, d).size;
-      const sec = seccionesDeAjustes(d);
       try { cal = modCal?.seccionCalendario() || null; } catch (e) { console.error('Calendario en ajustes:', e?.message); cal = null; }
       const lista = (col, tipo) => d[col].filter((r) => !tipo || r.tipo === tipo).sort(porFecha);
       const filaCat = (c) => fila({ avatar: c.emoji || '📦', titulo: c.nombre, derecha: html`<span class="texto-3">Editar</span>`, attrs: { 'data-accion': 'editar', 'data-col': 'categorias', 'data-id': c.id, 'data-tipo': c.tipo } });
@@ -175,10 +191,9 @@ registrarPantalla('ajustes', {
 
       return html`
         <div class="pila aj">
-          <div class="lista">
-            ${sec.ver.map((e) => fila({ avatar: e.emoji, titulo: e.texto, ruta: e.ruta }))}
-          </div>
-          <h2 class="seccion-titulo">Configurar</h2>
+          <nav class="at" aria-label="Mis secciones">${seccionesDelMenu(d).map(([ruta, texto, ic]) => html`<a class="at-b" href="#/${ruta}">${cajita(ic, texto)}</a>`)}
+            <button type="button" class="at-b" data-accion="cuadrar">${cajita('cuadrar', 'Cuadrar cuentas')}</button></nav>
+          <h2 class="seccion-titulo">Ajustes</h2>
           <details class="detalles aj-pliegue" data-p="Mi cuenta" ${abiertos.has('Mi cuenta') ? 'open' : ''}><summary>Mi cuenta</summary><div class="pila pila--chica">
             <div class="tarjeta pila">
               ${modo === 'google'
@@ -189,12 +204,14 @@ registrarPantalla('ajustes', {
             </div>
           </div></details>
 
-          <section class="pila pila--chica" aria-label="Letra">
+          <section class="pila pila--chica" aria-label="Letra y sonidos">
             <div class="tarjeta">
               <label class="rc-letra"><span><span class="negrita">Letra grande</span><span class="campo__ayuda" style="display:block">Agranda los textos de toda la app.</span></span><input type="checkbox" role="switch" data-ajuste="letraGrande" aria-label="Letra grande"${aj.letraGrande ? ' checked' : ''}></label>
             </div>
+            <div class="tarjeta">
+              <label class="rc-letra"><span><span class="negrita">Sonidos al tocar</span><span class="campo__ayuda" style="display:block">Un sonido suave cada vez que tocas algo.</span></span><input type="checkbox" role="switch" data-ajuste="sonidos" aria-label="Sonidos al tocar"${sonidosPrendidos() ? ' checked' : ''}></label>
+            </div>
           </section>
-
 
           <details class="detalles aj-pliegue" data-p="Avisos" ${abiertos.has('Avisos') ? 'open' : ''}><summary>Avisos</summary>
             <div class="tarjeta pila">
@@ -258,13 +275,7 @@ registrarPantalla('ajustes', {
             </div>
           </div></details>
 
-          <details class="detalles aj-pliegue" data-p="Otras opciones" ${abiertos.has('Otras opciones') ? 'open' : ''}><summary>Otras opciones</summary>
-            <div class="lista">
-              ${sec.otras.map((e) => fila({ avatar: e.emoji, titulo: e.texto, ruta: e.ruta }))}
-              ${fila({ avatar: '🧩', titulo: 'Qué secciones uso', subtitulo: `${nModulos} ${nModulos === 1 ? 'activa' : 'activas'}`, ruta: 'modulos' })}
-              ${fila({ avatar: '🧭', titulo: 'Repetir la guía de inicio', ruta: 'guia' })}
-            </div>
-          </details>
+          <div class="lista">${fila({ avatar: '🧭', titulo: 'Repetir la guía de inicio', ruta: 'guia' })}</div>
 
           <p class="texto-3 pequeno centro">Luka$ · versión ${VERSION_APP}</p>
         </div>`;
@@ -284,6 +295,7 @@ registrarPantalla('ajustes', {
       const a = el.dataset.accion;
       try {
         if (a === 'importar') ir('importar');
+        else if (a === 'cuadrar') (await import('./cierre.js')).abrirCierre();
         else if (a === 'ics-pagos') await descargarRecordatorios();
         else if (a === 'ics') pasarAvisos();
         else if (a === 'agregar-aviso' || a === 'cambiar-aviso') hojaAviso(el.dataset.hora, pintar);
@@ -359,6 +371,8 @@ registrarPantalla('ajustes', {
             toast(r.nuevos ? `Copia cargada: ${r.nuevos === 1 ? '1 registro nuevo' : `${r.nuevos} registros nuevos`}` : 'Copia cargada: no había nada nuevo', { tipo: 'ok' });
           }
           pintar();
+        } else if (el.dataset.ajuste === 'sonidos') {
+          ponerSonidos(el.checked);
         } else if (el.dataset.ajuste === 'letraGrande') {
           await store.guardarAjustes({ letraGrande: el.checked });
           document.documentElement.classList.toggle('letra-grande', el.checked);

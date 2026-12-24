@@ -494,7 +494,7 @@ export async function abrirPagarTarjeta(tarjetaId = null, { pagoId = null, vacio
   const editado = pagoId ? store.obtener('pagosTarjeta', pagoId) : null;
   if (pagoId && !editado) { toast('No encontramos ese pago', { tipo: 'error' }); return null; }
   const tid = editado?.tarjetaId || tarjetaId;
-  if (!tid && !tarjetasActivas(d0).length) { toast('Primero crea una tarjeta.', { tipo: 'info' }); return null; }
+  if (!tid && !tarjetasActivas(d0).length) { toast('Primero crea una tarjeta.', { tipo: 'info' }); return (await abrirFormTarjeta()) ? abrirPagarTarjeta() : null; }
   if (!editado && !(await asegurarCuenta())) return null;
   const hoyF = hoy();
   const inicial = store.obtener('tarjetas', tid || tarjetasActivas(d0)[0].id);

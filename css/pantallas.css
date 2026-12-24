@@ -19,17 +19,6 @@
 .p-foto span { padding: var(--e-1) var(--e-2) var(--e-2); }
 .p-foto-grande { width: 100%; max-height: 70vh; object-fit: contain; border-radius: var(--r-m); background: var(--fondo); }
 
-.p-registrar { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e-3); }
-.p-registrar-btn {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--e-2);
-  min-height: 96px; padding: var(--e-4); border: 0; border-radius: var(--r-l);
-  background: var(--superficie); color: var(--texto); font: inherit; font-weight: 600; cursor: pointer;
-  transition: transform var(--dur) var(--curva), background var(--dur) var(--curva);
-}
-.p-registrar-btn:hover { background: var(--luka-50); }
-.p-registrar-btn:active { transform: scale(.97); }
-.p-registrar-emoji { font-size: 32px; line-height: 1; }
-
 .p-vista-previa { min-height: 1.4em; color: var(--luka-700); font-weight: 600; font-size: var(--t-s); }
 .p-resumen-vivo { font-size: var(--t-s); }
 

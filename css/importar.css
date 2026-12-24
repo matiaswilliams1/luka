@@ -4,7 +4,7 @@
 @media (max-width: 600px) {
   .im-tabla, .im-tabla tbody, .im-tabla tr, .im-tabla td { display: block; width: 100%; box-sizing: border-box; }
   .im-tabla thead { position: absolute; left: -9999px; }
-  .im-tabla tr { border-radius: var(--r-l); padding: var(--e-4); margin-bottom: 12px; background: #f3efff; }
+  .im-tabla tr { border-radius: var(--r-l); padding: var(--e-4); margin-bottom: 12px; background: var(--superficie); }
   .im-tabla td { padding: 6px 0; border: 0; }
   .im-tabla td::before { content: attr(data-etiqueta); display: block; font-size: 14px; font-weight: 600; color: var(--texto-2); margin-bottom: 2px; }
   .im-tabla td:empty { display: none; }

@@ -99,6 +99,7 @@ registrarModulo({
     { clave: 'ingreso', emoji: '💰', texto: 'Ingreso', abrir: () => abrirMovimiento({ tipo: 'ingreso' }) },
     { clave: 'transferencia', emoji: '🔁', texto: 'Transferencia', abrir: () => abrirMovimiento({ tipo: 'transferencia' }) },
     { clave: 'fijo', emoji: '📆', texto: 'Gasto o ingreso fijo', abrir: () => abrirFormRecurrente() },
+    { clave: 'cuadrar', emoji: '⚖️', texto: 'Cuadrar cuentas', abrir: async () => (await import('../screens/cierre.js')).abrirCierre(), si: (d) => (d.cuentas || []).some((c) => !c.deleted && !c.archivada) },
   ],
   fechas: (datos, o) => fechasRecurrentes(datos, o),
   async ejecutar(clave, item) {

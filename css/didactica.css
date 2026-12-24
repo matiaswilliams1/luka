@@ -4,7 +4,7 @@
 .di-ayuda {
   position: relative; display: inline-grid; place-items: center; vertical-align: middle;
   width: 22px; height: 22px; margin: 0 2px; padding: 0; border: 0; border-radius: var(--r-full);
-  background: var(--luka-50); color: var(--luka-700); font-size: 14px; font-weight: 800; line-height: 1;
+  background: var(--ficha); box-shadow: inset 0 0 0 1px var(--borde); color: var(--luka-700); font-size: 14px; font-weight: 800; line-height: 1;
   transition: transform var(--dur) var(--curva), background var(--dur) var(--curva);
 }
 .di-ayuda::after { content: ""; position: absolute; inset: -11px; }
@@ -62,7 +62,7 @@ a.di-consejo:active { transform: scale(.985); }
 .gr-eje--cero { stroke-dasharray: 4 4; }
 .gr-area { fill: var(--luka); opacity: .12; }
 .gr-linea { fill: none; stroke: var(--luka); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.gr-punto { fill: var(--superficie); stroke: var(--luka); stroke-width: 2.5; }
+.gr-punto { fill: var(--piso); stroke: var(--luka); stroke-width: 2.5; }
 .gr-vacio { text-align: center; color: var(--texto-3); padding: var(--e-5) var(--e-3); font-size: var(--t-s); }
 .gr-leyenda { display: flex; justify-content: center; gap: var(--e-4); margin-top: var(--e-2); font-size: var(--t-xs); color: var(--texto-2); }
 .gr-leyenda span { display: inline-flex; align-items: center; gap: 6px; }
@@ -70,7 +70,7 @@ a.di-consejo:active { transform: scale(.985); }
 .gr-chip--neg { background: var(--peligro); }
 .gr-chip--entro { background: #ff9d62; }
 .gr-barra--entro { fill: #ff9d62; }
-.gr-texto--dentro { fill: #fff; }
+.gr-texto--dentro { fill: var(--sobre); }
 .gr-barra--entro + .gr-texto--dentro { fill: #4a1700; }
 .gr-guia { stroke: var(--borde); stroke-width: 1; stroke-dasharray: 3 4; }
 .gr-mes { cursor: pointer; outline: none; }

@@ -155,18 +155,20 @@ function tarjetaDebo(d, h) {
   const filas = [
     ...(d.tarjetas || []).filter((t) => !t.archivada).map((t) => {
       const p = pagos.get(t.id);
-      return { titulo: t.nombre, saldo: estadoTarjetaDe(d, t, h).saldo, sub: p && !p.cubierto ? `Paga ${formatoPesos(p.pagaTotal ? p.total : p.minimo)} el ${formatoCorto(p.fecha)}` : '', avatar: iconoBanco(t.banco, t.nombre) || '💳', ruta: `tarjeta?id=${t.id}` };
+      return { titulo: t.nombre, saldo: estadoTarjetaDe(d, t, h).saldo, sub: p && !p.cubierto ? `Paga ${formatoPesos(p.pagaTotal ? p.total : p.minimo)} el ${formatoCorto(p.fecha)}` : '', tarjeta: t, avatar: iconoBanco(t.banco, t.nombre) || '💳', ruta: `tarjeta?id=${t.id}` };
     }),
     ...(d.deudas || []).filter((x) => x.estado !== 'cerrada').map((x) => {
       const e = estadoDeuda(x, d.pagosDeuda, h);
       return { titulo: x.acreedor, saldo: capitalPendienteDeuda(x, d.pagosDeuda, h, e), sub: e.proximaCuota ? `Paga ${formatoPesos(e.proximaCuota.faltante)} el ${formatoCorto(e.proximaCuota.fecha)}` : '', avatar: iconoBanco(x.acreedor) || '🧾', ruta: `deuda?id=${x.id}` };
     }),
   ];
-  const conSaldo = filas.filter((f) => f.saldo > 0);
+  // Las tarjetas salen todas; la que está en $0 dice cuánto cupo queda.
+  for (const f of filas) if (f.tarjeta && f.saldo <= 0 && f.tarjeta.cupo > 0) f.sub = `Libre ${formatoPesos(f.tarjeta.cupo - f.saldo)}`;
+  const visibles = filas.filter((f) => f.tarjeta || f.saldo > 0);
   return { total: filas.reduce((s, f) => s + f.saldo, 0), tarjeta: html`<div class="tarjeta">
     <h2 class="tarjeta__titulo">Debo</h2>
-    ${conSaldo.length ? html`<div class="pl-filas">${conSaldo.map((f) => fila({ titulo: f.titulo, subtitulo: f.sub, derecha: cifra(f.saldo, { tam: 's' }), avatar: f.avatar, ruta: f.ruta }))}</div>` : ''}
-    <div><a class="btn btn--texto btn--chico" href="#/deudas">${filas.length ? 'Deudas, tarjetas y plan de pagos' : 'Agregar deuda o tarjeta'}</a></div>
+    ${visibles.length ? html`<div class="pl-filas">${visibles.map((f) => fila({ titulo: f.titulo, subtitulo: f.sub, derecha: cifra(f.saldo, { tam: 's' }), avatar: f.avatar, ruta: f.ruta }))}</div>` : ''}
+    ${filas.length ? '' : html`<div><a class="btn btn--texto btn--chico" href="#/deudas">Agregar deuda o tarjeta</a></div>`}
   </div>` };
 }
 
@@ -199,7 +201,6 @@ function renderCuentas(cont) {
         ${activas.length ? boton('Cuadrar mis cuentas', { variante: 'texto', chico: true, attrs: { 'data-accion': 'cuadrar' } }) : ''}</div>
       </div>
       ${debo.tarjeta}
-      <a class="btn btn--secundario btn--bloque" href="#/movimientos">Ver mis movimientos</a>
       ${archivadas.length ? html`
         <div class="pila pila--chica">
           <div class="seccion-titulo">Archivadas</div>
