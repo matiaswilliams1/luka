@@ -57,7 +57,7 @@ async function reactivar(id) {
 }
 
 async function borrarMeta(id) {
-  if (!(await confirmar({ titulo: '¿Borrar esta meta?', mensaje: 'También se borran sus aportes. La plata de tus cuentas no cambia.', aceptar: 'Borrar', peligro: true }))) return false;
+  if (!(await confirmar({ titulo: '¿Borrar esta meta?', mensaje: 'También se borra lo que anotaste como ahorro. La plata de tus cuentas no cambia.', aceptar: 'Borrar', peligro: true }))) return false;
   const aportes = L(store.datos(), 'aportesMeta').filter((a) => a.metaId === id);
   for (const x of aportes) await store.borrar('aportesMeta', x.id);
   await store.borrar('metas', id);
@@ -110,10 +110,10 @@ registrarPantalla('metas', {
           <section class="pila pila--chica"><h2 class="seccion-titulo">Cumplidas 🏅</h2>
             <div class="pila">${cumplidas.map((m) => tarjetaMeta(m, d, h))}</div></section>` : ''}
         ${archivadas.length ? html`
-          <section class="pila pila--chica"><h2 class="seccion-titulo">Archivadas</h2>
+          <section class="pila pila--chica"><h2 class="seccion-titulo">Ocultas</h2>
             ${archivadas.map((m) => html`<div class="pila pila--chica">${tarjetaMeta(m, d, h)}
               <div class="hilera hilera--envolver">
-                ${boton('Reactivar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'reactivar', 'data-id': m.id } })}
+                ${boton('Mostrar otra vez', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'reactivar', 'data-id': m.id } })}
                 ${boton('Borrar', { variante: 'texto', chico: true, attrs: { 'data-borra': '1', 'data-accion': 'borrar', 'data-id': m.id } })}
               </div></div>`)}
           </section>` : ''}
@@ -152,35 +152,35 @@ registrarPantalla('meta', {
           <div>${cifra(p.ahorrado, { tam: 'xl' })}</div>
           <div class="mo-meta-grande__sub">de ${formatoPesos(m.objetivo)} · ${Math.round(p.porcentaje * 100)} %</div>
           ${barraMeta(p)}
-          <div class="mo-meta-grande__sub">${m.estado === 'activa' ? textoRitmo(p) : m.estado === 'cumplida' ? '¡Meta cumplida! 🎉' : 'Meta archivada'}</div>
+          <div class="mo-meta-grande__sub">${m.estado === 'activa' ? textoRitmo(p) : m.estado === 'cumplida' ? '¡Meta cumplida! 🎉' : 'Meta oculta'}</div>
         </section>
         <section class="tarjeta pila pila--chica">
           ${m.fechaObjetivo ? html`<div class="desglose"><span>Fecha objetivo</span><span>${formatoFecha(m.fechaObjetivo)}${p.diasRestantes !== null && p.diasRestantes > 0 ? ` · faltan ${p.diasRestantes} días` : ''}</span></div>` : ''}
-          <div class="desglose"><span>Cómo ahorras</span><span>${cuenta ? `Con el saldo de ${cuenta.nombre}` : 'Con aportes que tú anotas'}</span></div>
-          ${m.cuentaId ? html`<p class="texto-2">${cuenta ? `Esta meta avanza sola con el saldo de ${cuenta.nombre}: no hace falta anotar aportes.` : 'Esta meta avanza con el saldo de una cuenta que ya no está.'}</p>` : ''}
+          <div class="desglose"><span>Cómo ahorras</span><span>${cuenta ? `Con el saldo de ${cuenta.nombre}` : 'Con lo que tú anotas'}</span></div>
+          ${m.cuentaId ? html`<p class="texto-2">${cuenta ? `Esta meta avanza sola con el saldo de ${cuenta.nombre}: no hace falta anotar nada.` : 'Esta meta avanza con el saldo de una cuenta que ya no está.'}</p>` : ''}
           <div class="desglose"><span>Te falta</span><strong>${formatoPesos(p.falta)}</strong></div>
           ${m.apartar && m.estado !== 'archivada' ? html`<div class="desglose"><span>${etiqueta('Apartada', 'luka')} Apartado: ${formatoPesos(Math.max(0, sumaAportes(m, d.aportesMeta)))}</span><span class="texto-2">(se resta de lo libre)</span></div>` : ''}
         </section>
         <div class="hilera hilera--envolver">
-          ${m.estado === 'activa' && !m.cuentaId ? boton('Aportar', { icono: 'mas', attrs: { 'data-accion': 'aportar' } }) : ''}
+          ${m.estado === 'activa' && !m.cuentaId ? boton('Ahorré', { icono: 'mas', attrs: { 'data-accion': 'aportar' } }) : ''}
           ${m.estado === 'activa' && !m.destacada ? boton('Mostrar en inicio', { variante: 'secundario', attrs: { 'data-accion': 'destacar' } }) : ''}
           ${boton('Editar', { variante: 'secundario', icono: 'editar', attrs: { 'data-accion': 'editar' } })}
-          ${m.estado === 'activa' ? boton('Archivar', { variante: 'texto', attrs: { 'data-accion': 'archivar' } }) : ''}
+          ${m.estado === 'activa' ? boton('Ocultar', { variante: 'texto', attrs: { 'data-accion': 'archivar' } }) : ''}
           ${m.estado === 'cumplida' && m.apartar ? boton('Ya usé esta plata', { variante: 'secundario', attrs: { 'data-accion': 'archivar' } }) : ''}
-          ${m.estado === 'archivada' ? boton('Reactivar', { variante: 'texto', attrs: { 'data-accion': 'reactivar' } }) : ''}
+          ${m.estado === 'archivada' ? boton('Mostrar otra vez', { variante: 'texto', attrs: { 'data-accion': 'reactivar' } }) : ''}
         </div>
         ${boton('Borrar', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-accion': 'borrar' } })}
         ${!m.cuentaId ? html`
-          <section class="pila pila--chica"><h2 class="seccion-titulo">Aportes</h2>
+          <section class="pila pila--chica"><h2 class="seccion-titulo">Lo que he anotado</h2>
             ${aportes.length
               ? html`<div class="lista">${aportes.map((a) => fila({
                   avatar: a.valor > 0 ? '⬆️' : '⬇️',
-                  titulo: a.valor > 0 ? 'Aporte' : 'Retiro',
+                  titulo: a.valor > 0 ? 'Ahorré' : 'Saqué',
                   subtitulo: `${formatoCorto(a.fecha)}${a.nota ? ' · ' + a.nota : ''}`,
                   derecha: cifra(a.valor, { tam: 's', signo: true }),
                   attrs: { 'data-accion': 'editar-aporte', 'data-aporte': a.id },
                 }))}</div>`
-              : html`<div class="tarjeta"><p class="texto-2 centro">Aún no hay aportes. Anota lo que vayas apartando.</p></div>`}
+              : html`<div class="tarjeta"><p class="texto-2 centro">Aún no has anotado nada. Toca «Ahorré» cuando apartes plata.</p></div>`}
           </section>` : ''}
       </div>`);
 
@@ -191,7 +191,7 @@ registrarPantalla('meta', {
         else if (a === 'editar-aporte') await abrirAporte({ id: el.dataset.aporte });
         else if (a === 'editar') await abrirFormMeta({ id: m.id });
         else if (a === 'destacar') await destacar(m.id);
-        else if (a === 'archivar') { await store.actualizar('metas', m.id, { estado: 'archivada', destacada: false }); toast('Meta archivada'); }
+        else if (a === 'archivar') { await store.actualizar('metas', m.id, { estado: 'archivada', destacada: false }); toast('Meta oculta'); }
         else if (a === 'reactivar') await reactivar(m.id);
         else if (a === 'borrar') { if (await borrarMeta(m.id)) ir('metas'); }
       } catch (e) {
@@ -224,7 +224,7 @@ export function abrirFormMeta({ id = null } = {}) {
           ${campoTexto({ nombre: 'emoji', etiqueta: 'Emoji', valor: m?.emoji || '🎯', attrs: { maxlength: 4 } })}
           ${campoDinero({ nombre: 'objetivo', etiqueta: '¿Cuánto quieres ahorrar?', valor: m?.objetivo ?? null, requerido: true })}
           ${campoFecha({ nombre: 'fechaObjetivo', etiqueta: 'Fecha objetivo (opcional)', valor: m?.fechaObjetivo || '' })}
-          ${selector({ nombre: 'cuentaId', etiqueta: '¿Dónde la guardas?', valor: m?.cuentaId || '', opciones: [{ valor: '', texto: 'Anotaré aportes a mano' }, ...cuentas.map((c) => ({ valor: c.id, texto: `Todo el saldo de ${c.nombre}` }))] })}
+          ${selector({ nombre: 'cuentaId', etiqueta: '¿Dónde la guardas?', valor: m?.cuentaId || '', opciones: [{ valor: '', texto: 'Anoto yo lo que voy ahorrando' }, ...cuentas.map((c) => ({ valor: c.id, texto: `Todo el saldo de ${c.nombre}` }))] })}
           <p class="campo__ayuda">Si eliges una cuenta, la meta avanza sola con el saldo de esa cuenta.</p>
           <label class="mo-check"><input type="checkbox" name="destacada"${m ? (m.destacada ? ' checked' : '') : ' checked'}><span>Mostrar esta meta en el inicio</span></label>
           <label class="mo-check"><input type="checkbox" name="apartar"${m?.apartar ? ' checked' : ''}><span>Apartar de verdad</span></label>
@@ -275,22 +275,22 @@ export function abrirAporte({ metaId = null, id = null } = {}) {
   const metas = L(d, 'metas').filter((x) => x.estado === 'activa' && !x.cuentaId);
   const idMeta = ap ? ap.metaId : metaId;
   if (!ap && !metas.length) {
-    toast('Crea una meta (sin cuenta asociada) para poder aportar', { tipo: 'info' });
+    toast('Primero crea una meta donde tú anotes lo que vas ahorrando', { tipo: 'info' });
     return Promise.resolve(null);
   }
   if (!ap && idMeta && !metas.some((x) => x.id === idMeta)) {
-    toast('Esa meta usa el saldo de una cuenta: no necesita aportes', { tipo: 'info' });
+    toast('Esa meta avanza sola con el saldo de una cuenta', { tipo: 'info' });
     return Promise.resolve(null);
   }
   const h = hoy();
   return new Promise((resolve) => {
     let guardado = null;
     const { cerrada } = abrirHoja({
-      titulo: ap ? 'Editar aporte' : 'Aporte a meta',
+      titulo: ap ? 'Editar ahorro' : 'Ahorré',
       contenido: html`
         <form class="pila" novalidate>
           ${selector({ nombre: 'metaId', etiqueta: 'Meta', valor: idMeta || metas[0]?.id, opciones: (ap ? L(d, 'metas').filter((x) => x.id === ap.metaId) : metas).map((x) => ({ valor: x.id, texto: `${x.emoji || '🎯'} ${x.nombre}` })) })}
-          ${segmentado({ nombre: 'sentido', etiqueta: '¿Qué hiciste?', valor: ap && ap.valor < 0 ? 'retiro' : 'aporte', opciones: [{ valor: 'aporte', texto: 'Aporté' }, { valor: 'retiro', texto: 'Retiré' }] })}
+          ${segmentado({ nombre: 'sentido', etiqueta: '¿Qué hiciste?', valor: ap && ap.valor < 0 ? 'retiro' : 'aporte', opciones: [{ valor: 'aporte', texto: 'Ahorré' }, { valor: 'retiro', texto: 'Saqué' }] })}
           ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: ap ? Math.abs(ap.valor) : null, requerido: true })}
           ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: ap?.fecha || h, max: h })}
           ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: ap?.nota || '' })}
@@ -304,9 +304,9 @@ export function abrirAporte({ metaId = null, id = null } = {}) {
       alAbrir: (el, cerrar) => {
         const form = el.querySelector('form');
         el.querySelector('[data-borrar]')?.addEventListener('click', async () => {
-          if (!(await confirmar({ titulo: '¿Borrar este aporte?', aceptar: 'Borrar', peligro: true }))) return;
+          if (!(await confirmar({ titulo: '¿Borrar esta anotación?', aceptar: 'Borrar', peligro: true }))) return;
           await store.borrar('aportesMeta', ap.id); guardado = ap; cerrar(); await marcarCumplidas();
-          toast('Aporte borrado', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => { await store.fijar('aportesMeta', ap.id, {}); await marcarCumplidas(); } } });
+          toast('Anotación borrada', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => { await store.fijar('aportesMeta', ap.id, {}); await marcarCumplidas(); } } });
         });
         form.addEventListener('submit', async (ev) => {
           ev.preventDefault();
@@ -327,7 +327,7 @@ export function abrirAporte({ metaId = null, id = null } = {}) {
           }
           try {
             guardado = ap ? await store.actualizar('aportesMeta', ap.id, campos) : await store.crear('aportesMeta', campos);
-            if (!ap) celebrar(valor > 0 ? '¡Aporte anotado!' : 'Retiro anotado');
+            if (!ap) celebrar(valor > 0 ? '¡Ahorro anotado!' : 'Anotado: sacaste plata');
             cerrar();
             await marcarCumplidas();
           } catch (e) {

@@ -16,8 +16,8 @@ registrarModulo({
   activoCon: ['deudas'], // comparten pantalla: sin esto, la tarjeta salía en Deudas y no en la Agenda
   pestana: { id: 'deudas', texto: 'Deudas y tarjetas', icono: 'deudas', ruta: 'deudas' },
   registrar: [
-    { clave: 'compra-tarjeta', emoji: '💳', texto: 'Compra con tarjeta', abrir: () => abrirCompraTarjeta({}) },
-    { clave: 'pago-tarjeta', emoji: '✅', texto: 'Pago de tarjeta', abrir: () => abrirPagarTarjeta() },
+    { clave: 'compra-tarjeta', emoji: '💳', texto: 'Compré con tarjeta', abrir: () => abrirCompraTarjeta({}) },
+    { clave: 'pago-tarjeta', emoji: '✅', texto: 'Pagué la tarjeta', abrir: () => abrirPagarTarjeta() },
   ],
   // Si Deudas está prendido, el bloque «Tus deudas» ya lo pinta ese módulo (incluye las tarjetas).
   bloques: [{ id: 'plan-tarjetas', orden: 20, pintar: (ctx) => (ctx?.activos?.has('deudas') ? '' : pintarBloqueDeudas(ctx)) }],

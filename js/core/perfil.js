@@ -164,7 +164,7 @@ const FRASES_MOD = {
   tarjetas: 'Ves la fecha de pago de cada tarjeta y la apartamos de lo que puedes gastar',
   metas: 'Ves cuánto llevas ahorrado y cuánto te falta',
   compraventa: 'Vendes en pocos toques y ves cuánto ganas',
-  servicios: 'Ves quién te debe y cobras con un toque',
+  servicios: 'Ves quién te debe y anotas cuando te pagan',
   comisiones: 'Anotas tus comisiones por cobrar',
 };
 const NOMBRE_MOD = { prestamos: 'Presto plata', compraventa: 'Compro y vendo', servicios: 'Presto servicios', comisiones: 'Gano comisiones' };

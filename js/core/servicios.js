@@ -13,7 +13,7 @@ const enRango = (f, desde, hasta) => !(desde && f < desde) && !(hasta && f > has
 
 export function validarServicioPrestado(s) {
   const e = {};
-  if (!s.servicioId && !String(s.descripcion || '').trim()) e.descripcion = 'Escribe qué servicio prestaste';
+  if (!s.servicioId && !String(s.descripcion || '').trim()) e.descripcion = 'Escribe qué hiciste';
   if (!esEntero(s.valor) || s.valor < 1) e.valor = 'Escribe un valor mayor que cero';
   if (!esFechaValida(s.fecha)) e.fecha = 'Elige una fecha válida';
   if (s.estado === 'cobrado') {
@@ -85,9 +85,9 @@ export function cuentaIguala(datos, rec) {
 
 export function fechasServicios(datos, { desde, hasta, hoy, cuentaId = null }) {
   const out = [];
-  // V12: la cuenta recordada se ve en la fila («a Nequi»).
+  // V12: la cuenta recordada se ve en la fila («se anota en Nequi»).
   const cn = cuentaId ? vivos(datos.cuentas).find((c) => c.id === cuentaId)?.nombre : '';
-  const cuentaTexto = cn ? `a ${cn}` : '';
+  const cuentaTexto = cn ? `se anota en ${cn}` : '';
   for (const s of vivos(datos.serviciosPrestados)) {
     if (s.estado !== 'por-cobrar' || !s.fechaVence) continue;
     if (s.fechaVence > hasta || (desde && s.fechaVence < desde)) continue;
@@ -100,7 +100,7 @@ export function fechasServicios(datos, { desde, hasta, hoy, cuentaId = null }) {
       titulo: `Cobrar: ${quien}`,
       detalle: parcial ? `Abonó ${formatoPesos(s.valorOriginal - s.valor)} de ${formatoPesos(s.valorOriginal)} · faltan ${formatoPesos(s.valor)}` : (s.descripcion || ''), monto: s.valor,
       vencido: s.fechaVence < hoy, ruta: 'servicios', enCalendario: true,
-      acciones: [{ clave: 'cobrado', texto: 'Cobrar' }], marca: null, extra, cuentaTexto,
+      acciones: [{ clave: 'cobrado', texto: 'Me pagó' }], marca: null, extra, cuentaTexto,
     });
   }
   // Igualas: con desde null solo la próxima (si ya llegó); con desde, todas las del rango.
@@ -116,11 +116,11 @@ export function fechasServicios(datos, { desde, hasta, hoy, cuentaId = null }) {
           titulo: `Cobrar: ${quien}`, detalle: `Servicio mensual · ${r.nombre}`, monto: r.valor,
           vencido: f < hoy, ruta: 'servicios', enCalendario: true,
           acciones: [
-            { clave: 'recibido', texto: 'Recibí el pago' },
+            { clave: 'recibido', texto: 'Me pagó' },
             { clave: 'por-cobrar', texto: 'Queda por cobrar', variante: 'secundario' },
             { clave: 'omitir', texto: 'No aplica este mes', variante: 'secundario' },
           ],
-          marca: null, extra: { recurrenteId: r.id, ...contactoFijo(datos, r, f, hoy) }, cuentaTexto: nom ? `a ${nom}` : '',
+          marca: null, extra: { recurrenteId: r.id, ...contactoFijo(datos, r, f, hoy) }, cuentaTexto: nom ? `se anota en ${nom}` : '',
         });
       }
       if (desde === null || desde === undefined) break;
@@ -143,7 +143,7 @@ export function generarDesdeRecurrente(rec, fecha, { cobrado = false, cuentaId =
 }
 
 export function aportePatrimonio(datos, hoy) {
-  return { tienes: [{ id: 'servicios', emoji: '💼', texto: 'Servicios por cobrar', valor: porCobrar(datos, hoy).total, ayuda: 'por-cobrar', ruta: 'servicios' }], debes: [] };
+  return { tienes: [{ id: 'servicios', emoji: '💼', texto: 'Trabajos por cobrar', valor: porCobrar(datos, hoy).total, ayuda: 'por-cobrar', ruta: 'servicios' }], debes: [] };
 }
 
 export function transaccionesServicios(datos, desde, hasta) {

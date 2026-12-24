@@ -7,7 +7,7 @@ import { cuentaQueAlcance } from './capital.js';
 
 // V1/V6: toda pantalla proyecta igual de lejos, así el mínimo y la fecha son los mismos en Pagar, Inicio y Agenda.
 export const HORIZONTE_DIAS = 400;
-export const AVISO_MINIMO_36 = 'Calculamos el mínimo como si pagaras esta deuda en 36 cuotas. Si tu extracto dice otra cifra, toca «Ajustar al extracto»: sale en la tarjeta cuando ya hay un extracto.';
+export const AVISO_MINIMO_36 = 'Calculamos el mínimo como si pagaras esta deuda en 36 cuotas. Si tu extracto dice otra cifra, toca «Corregir con mi extracto»: sale en la tarjeta cuando ya hay un extracto.';
 
 const esEntero = (n) => Number.isInteger(n);
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
@@ -456,11 +456,10 @@ export function fechasTarjetas(datos, { desde = null, hasta, hoy }) {
   for (const t of tarjetasActivas(datos)) {
     const est = estadoDe(datos, t, hoy, { proyectarHasta: sumarDias(hoy, HORIZONTE_DIAS) });
     const base = { modulo: 'tarjetas', tipo: 'pago', titulo: `Pagar tarjeta: ${t.nombre}`, ruta: `tarjeta?id=${t.id}`, enCalendario: true, marca: null };
-    const pagar = (monto) => [{ clave: 'pagar', texto: `Pagar ${formatoPesos(monto)}`, variante: 'primario' }];
     for (const p of pedidosConAtraso(est, pagaTodo(datos, t))) {
       if (!dentro(p.fechaLimite)) continue;
       const cuenta = cuentaDePago(datos, Math.min(p.valor, est.saldo)); // el mismo valor que paga el botón
-      items.push({ ...base, cuentaTexto: cuenta.nombre ? `de ${cuenta.nombre}` : undefined, clave: `tarjeta:${t.id}:${p.fechaCorte}`, fecha: p.fechaLimite, detalle: p.atraso ? 'Atrasada' : `Pago total ${formatoPesos(p.total)}${p.anteriores > 0 ? ` · incluye ${formatoPesos(p.anteriores)} de extractos anteriores` : ''}${p.masAtraso ? ` · y ${formatoPesos(p.masAtraso)} atrasados` : ''}`, monto: p.valor, acciones: pagar(p.valor), vencido: p.fechaLimite < hoy, extra: { tarjetaId: t.id, fechaCorte: p.fechaCorte, anteriores: p.anteriores, atraso: !!p.atraso } });
+      items.push({ ...base, cuentaTexto: cuenta.nombre ? `se anota en ${cuenta.nombre}` : undefined, clave: `tarjeta:${t.id}:${p.fechaCorte}`, fecha: p.fechaLimite, detalle: p.atraso ? 'Atrasada' : `Pago total ${formatoPesos(p.total)}${p.anteriores > 0 ? ` · incluye ${formatoPesos(p.anteriores)} de extractos anteriores` : ''}${p.masAtraso ? ` · y ${formatoPesos(p.masAtraso)} atrasados` : ''}`, monto: p.valor, acciones: [{ clave: 'pagar', texto: 'Ya pagué', variante: 'primario' }], vencido: p.fechaLimite < hoy, extra: { tarjetaId: t.id, fechaCorte: p.fechaCorte, anteriores: p.anteriores, atraso: !!p.atraso } });
     }
   }
   return items.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.titulo.localeCompare(b.titulo, 'es'));

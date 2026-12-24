@@ -50,7 +50,7 @@ function renderComisiones(cont) {
           <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(cobradoTotal)}</div><div class="ng-stat__rotulo">ya cobrado</div></div>
         </div>
       </div>
-      ${boton('Registrar comisión', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nueva' } })}
+      ${boton('Nueva comisión', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nueva' } })}
 
       <div class="pila pila--chica">
         <div class="seccion-titulo">Por cobrar</div>
@@ -61,9 +61,9 @@ function renderComisiones(cont) {
               <div class="ng-item__titulo">${c.descripcion}</div>
               <div class="ng-item__sub">${c.deQuien ? `${c.deQuien} · ` : ''}<span class="${venc ? 'ng-item__sub--rojo' : ''}">${textoVence(c, hoyF)}</span>${tuParte(c) ? ` · ${tuParte(c)}` : ''}</div>
             </div>
-            <div class="ng-item__der">${cifra(c.valor, { tam: 's' })}${boton('Cobrada', { variante: 'cobra', chico: true, attrs: { 'data-accion': 'cobrada', 'data-id': c.id } })}</div>
+            <div class="ng-item__der">${cifra(c.valor, { tam: 's' })}${boton('Me pagó', { variante: 'cobra', chico: true, attrs: { 'data-accion': 'cobrada', 'data-id': c.id } })}</div>
           </div>`;
-        })}</div>` : listaVacia({ icono: '🤑', titulo: 'No tienes comisiones por cobrar', texto: 'Anota lo que ganas por referir o intermediar y cóbralo con un toque.' })}
+        })}</div>` : listaVacia({ icono: '🤑', titulo: 'No tienes comisiones por cobrar', texto: 'Anota lo que ganas por referir o intermediar y toca «Me pagó» cuando te paguen.' })}
       </div>
 
       ${cobradas.length ? html`<div class="pila pila--chica">
@@ -102,7 +102,7 @@ export async function abrirFormComision({ id = null } = {}) {
   const porPct = !!(c && c.base != null && c.porcentaje != null);
 
   return hojaForm({
-    titulo: c ? 'Editar comisión' : 'Comisión ganada',
+    titulo: c ? 'Editar comisión' : 'Nueva comisión',
     ancho: 'ancho',
     contenido: html`
       <form class="pila" novalidate>

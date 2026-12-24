@@ -11,10 +11,10 @@ import { patrimonioNeto, saldosCuentas } from '../core/capital.js';
 import { quienMeDebe, deudasSinFila, ordenarPorRuta, textoCobroPersona, enlaceWhatsAppLibre } from '../core/clientes.js';
 import { textoPromesa, quedaronDePagar } from '../core/promesa.js';
 import { ingresoPorRepartir } from '../core/repartir.js';
-import { perfilInicio, resumenCobros, limpioHoy, cuotaCarro, cuentasNegativas, ordenarHoy, ventasDeHoy, porAcabarse, textoVencido, resumenHechoDetalle, actividadHoy, partesCapital, agruparDiarias, cifraLibre, sinSaldo, nombresCuentas, ultimoPagoDeHoy, textoFalta, textoAtraso, hormigaMes, claveFila, fraseCobros, nombrePago } from '../core/inicio.js';
+import { perfilInicio, resumenCobros, limpioHoy, cuotaCarro, cuentasNegativas, ordenarHoy, ventasDeHoy, porAcabarse, textoVencido, resumenHechoDetalle, actividadHoy, partesCapital, agruparDiarias, cifraLibre, sinSaldo, nombresCuentas, ultimoPagoDeHoy, textoFalta, textoAtraso, hormigaMes, claveFila, fraseCobros, nombrePago, nombreItem } from '../core/inicio.js';
 import { bolitas } from '../core/reloj.js';
 import { todosLosMovimientos } from '../core/movimientos.js';
-import { accionCobro } from './quien-debe.js';
+import { accionCobro, diceCobro } from './quien-debe.js';
 import { apartadoMetas } from '../core/metas.js';
 import { calcularRacha } from '../core/racha.js';
 import { usaEquipo } from '../core/perfil.js';
@@ -147,7 +147,7 @@ function puedes({ d, h, hoyItems, vienen, estado }) {
     <p class="texto-2">Cuenta lo que vence hasta el ${hastaLargo}${hz.ingreso ? `, cuando te llega ${hz.ingreso.nombre}` : ''}. No cuenta lo que te van a pagar.</p>
     ${fila('Plata en tus cuentas', L.enCuentas)}
     ${L.inversiones ? fila('− Ahorro en inversión', L.inversiones) : ''}
-    ${L.restados.map((r) => fila(`− ${r.titulo} · ${formatoCorto(r.fecha)}${r.fechaFin ? ` al ${formatoCorto(r.fechaFin)}` : ''}`, r.monto))}
+    ${L.restados.map((r) => fila(`− ${nombrePago(r)} · ${formatoCorto(r.fecha)}${r.fechaFin ? ` al ${formatoCorto(r.fechaFin)}` : ''}`, r.monto))}
     ${L.tarjetas.map((t) => fila(`− Tarjeta ${t.nombre} · ${formatoCorto(t.fecha)}`, t.monto))}
     ${ap.lista.map((m) => fila((d.metas || []).find((x) => x.id === m.id)?.estado === 'cumplida' ? `− Apartado en la meta cumplida ${m.nombre} (si ya lo usaste, ve a Metas y toca «Ya usé esta plata»)` : `− Apartado para ${m.nombre}`, m.valor))}
     <div class="desglose desglose--total"><strong>${f.falta > 0 ? `Te faltan${ap.total > 0 ? ' (sin contar las metas)' : ''}` : 'Puedes gastar'}</strong><strong>${formatoPesos(f.falta || L.libre)}</strong></div>
@@ -259,7 +259,7 @@ function botonesGrandes(d) {
   const mods = modulosEfectivos(d.ajustes || {}, d);
   return [
     mods.has('compraventa') ? ['Vendí', 'venta'] : null,
-    mods.has('servicios') && ((d.ajustes?.tiposNegocio || []).includes('peluqueria') || [...(d.servicios || []), ...(d.equipo || [])].some((x) => !x.deleted && !x.archivado)) ? ['Hice un servicio', 'servicio'] : null,
+    mods.has('servicios') && ((d.ajustes?.tiposNegocio || []).includes('peluqueria') || [...(d.servicios || []), ...(d.equipo || [])].some((x) => !x.deleted && !x.archivado)) ? ['Nuevo trabajo', 'servicio'] : null,
   ].filter(Boolean);
 }
 // Lo que ya tiene botón grande no se repite abajo, salvo que la persona lo haya escogido.
@@ -274,14 +274,14 @@ function accesosRapidos(d) {
     <div class="at">${enCatalogo(mapa).filter((a) => mios.includes(a.clave)).map((a) => (a.ruta
     ? html`<a class="at-b" href="#/${a.ruta}">${cajita(a.icono, a.texto)}</a>`
     : html`<button type="button" class="at-b" data-accion="atajo" data-clave="${a.clave}">${cajita(a.icono, a.texto)}</button>`))}</div>
-    <button type="button" class="btn btn--texto btn--chico" data-accion="cambiar-atajos">Cambiar</button></section>`;
+    <button type="button" class="btn btn--texto btn--chico" data-accion="cambiar-atajos">Cambiar botones</button></section>`;
 }
 function abrirCambiarAtajos() {
   const d = store.datos();
   const mapa = accesos(d);
   const sel = new Set(misAccesos(d, mapa));
   abrirHoja({
-    titulo: 'Tus accesos',
+    titulo: 'Tus botones',
     contenido: html`<div class="pila">
       <div class="at">${enCatalogo(mapa).map((a) => html`<button type="button" class="at-b" data-clave="${a.clave}" aria-pressed="${String(sel.has(a.clave))}">${cajita(a.icono, a.texto)}</button>`)}</div>
       <p class="texto-2 centro" data-lleno aria-live="polite"></p>
@@ -313,21 +313,21 @@ function atajosSimples(d, h) {
 
 // ---------- «Por pagar» y «Me deben»: una fila por cosa, con un solo botón; lo demás sale al tocar la fila ----------
 const MAX_FILAS = 4;
-const nombreItem = (it) => (it.tipo === 'cobro' ? it.extra?.nombre || String(it.titulo || '').replace(/^(Cobrar( comisión)?|Recibir): /, '') : nombrePago(it));
 const cuando = (it, h) => {
   const n = it.vencido ? it.diasAtraso || diasEntre(it.fecha, h) : 0;
   return n > 0 ? html`<span class="in-corta__rojo">Vencido hace ${dias(n)}</span>` : it.fecha <= h ? 'Hoy' : `${formatoCorto(it.fecha)}${it.extra?.fechaFin ? ` al ${formatoCorto(it.extra.fechaFin)}` : ''}`;
 };
 const filaBase = (nombre, sub, der) => html`<div class="in-corta">${nombre(html`<span class="in-corta__sub">${sub}</span>`)}${der}</div>`;
-const iconoWa = (enlace, nombre) => html`<a class="in-icono" href="${enlace}" target="_blank" rel="noopener" aria-label="Cobrar por WhatsApp a ${nombre}">${icono('whatsapp', { tam: 22 })}</a>`;
+const iconoWa = (enlace, nombre) => html`<a class="in-icono" href="${enlace}" target="_blank" rel="noopener" aria-label="Abrir WhatsApp de ${nombre}">${icono('whatsapp', { tam: 22 })}</a>`;
 function filaCorta(it, h) {
   const nombre = nombreItem(it), cobro = it.tipo === 'cobro';
   const a = it.marca ? null : it.acciones?.find((x) => !esNo(x)) || it.acciones?.[0];
+  const dice = it.modulo === 'prestamos' ? 'Me pagó' : a?.texto; // el mismo nombre que en «Por pagar» y «Me deben»
   const texto = (sub) => html`<button type="button" class="in-corta__texto" data-accion="opciones" data-item="${it.clave}"><span class="in-corta__nombre">${nombre}</span>${sub}</button>`;
   return filaBase(texto, it.marca ? it.marca.texto : html`${cuando(it, h)} · ${$p(it.monto)}${it.extra?.saldo > it.monto ? ` de ${$p(it.extra.saldo)}` : ''}`, html`
     ${cobro && !it.marca && it.extra?.wa ? iconoWa(it.extra.wa, nombre) : ''}
     ${it.marca?.deshacer ? boton('Deshacer', { variante: 'texto', chico: true, attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': it.marca.deshacer } }) : ''}
-    ${a ? boton(cobro ? 'Me pagó' : 'Ya pagué', { variante: cobro ? 'cobra' : 'primario', chico: true, attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': a.clave, 'aria-label': `${cobro ? 'Me pagó' : 'Ya pagué'} ${nombre} ${$p(it.monto)}` } }) : ''}`);
+    ${a ? boton(dice, { variante: cobro ? 'cobra' : 'primario', chico: true, attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': a.clave, 'aria-label': `${dice} ${nombre} ${$p(it.monto)}` } }) : ''}`);
 }
 const enlaceFila = (nombre, ruta) => (sub) => html`<a class="in-corta__texto" href="#/${ruta}"><span class="in-corta__nombre">${nombre}</span>${sub}</a>`;
 const listaCorta = (titulo, filas, ruta, vacio, total = 0) => html`<section class="tarjeta in-cortas" aria-label="${titulo}">
@@ -352,7 +352,7 @@ function meDeben(cosas, d, h, total) {
   restos.clear(); for (const p of sinFecha) restos.set(p.clave, p);
   const filas = [...cosas.map((it) => filaCorta(it, h)),
     ...sinFecha.map((p) => filaBase(enlaceFila(p.nombre, p.clienteId ? `cliente?id=${p.clienteId}` : p.items[0]?.ruta || 'quien-debe'), $p(p.total), html`${iconoWa(enlaceWhatsAppLibre(p.tel, textoCobroPersona(p, h)), p.nombre)}
-      ${accionCobro(p) ? boton('Me pagó', { variante: 'cobra', chico: true, attrs: { 'data-accion': 'cobrar-persona', 'data-persona': p.clave, 'aria-label': `Me pagó ${p.nombre} ${$p(p.total)}` } }) : ''}`))];
+      ${accionCobro(p) ? boton(diceCobro(p), { variante: 'cobra', chico: true, attrs: { 'data-accion': 'cobrar-persona', 'data-persona': p.clave, 'aria-label': `${diceCobro(p)} ${p.nombre} ${$p(p.total)}` } }) : ''}`))];
   if (!filas.length) return '';
   // Un ingreso fijo (pensión, iguala) no es una deuda: si hay, la lista se llama «Por recibir». El total ya trae los que llegaron; faltan los que vienen.
   const fijos = cosas.filter((it) => !it.marca && /^(rec|iguala):/.test(it.clave));
@@ -366,7 +366,7 @@ function abrirOpciones(it, h) {
     contenido: html`<div class="pila pila--chica">
       <p class="texto-2">${it.marca ? it.marca.texto : html`${cuando(it, h)} · ${$p(it.monto)}${it.detalle ? ` · ${it.detalle}` : ''}`}</p>
       ${(it.marca ? [] : it.acciones || []).map((a, i) => boton(a.texto, { variante: i ? 'secundario' : 'primario', bloque: true, attrs: { 'data-op': a.clave } }))}
-      ${it.extra?.wa && !it.marca ? html`<a class="btn btn--secundario btn--bloque" href="${it.extra.wa}" target="_blank" rel="noopener">Cobrar por WhatsApp</a>` : ''}
+      ${it.extra?.wa && !it.marca ? html`<a class="btn btn--secundario btn--bloque" href="${it.extra.wa}" target="_blank" rel="noopener">Abrir WhatsApp</a>` : ''}
       ${it.ruta ? boton('Ver el detalle', { variante: 'texto', bloque: true, attrs: { 'data-op': 'ver' } }) : ''}
     </div>`,
     alAbrir: (el, cerrar) => delegar(el, 'click', '[data-op]', (ev, b) => {
@@ -413,7 +413,7 @@ const registroDe = ({ extra: x = {} }) => (x.movId ? ['movimientos', x.movId] : 
 const botonMov = ([col, ref], cuerpo) => html`<button type="button" class="cobro__cabeza in-mov" data-accion="abrir-mov" data-col="${col}" data-ref="${ref}">${cuerpo}</button>`;
 
 function itemHoy(it, h, { varios = false, hecho = false } = {}) {
-  const cobro = it.tipo === 'cobro';
+  const cobro = it.tipo === 'cobro', nombre = nombreItem(it);
   const dd = it.vencido ? it.diasAtraso || diasEntre(it.fecha, h) : 0;
   const rotulo = it.vencido ? (textoVencido(it.fecha, h) || (dd > 0 ? `Vencido hace ${dias(dd)}` : 'Atrasada')) : '';
   const etiq = it.vencido
@@ -427,7 +427,7 @@ function itemHoy(it, h, { varios = false, hecho = false } = {}) {
   const cabeza = html`
     <span class="n-item__emoji" aria-hidden="true">${signo(cobro)}</span>
     <div class="fila__cuerpo">
-      <div class="fila__titulo in-completo">${it.titulo}</div>
+      <div class="fila__titulo in-completo">${nombre}</div>
       ${sub ? html`<div class="fila__sub">${sub}</div>` : ''}
       ${!it.marca && !it.acciones?.length && it.cuentaTexto ? html`<div class="fila__sub in-cuenta-linea">${it.cuentaTexto}</div>` : ''}
       ${it.marca && !it.vencido ? '' : html`<div class="in-etiq">${etiq}</div>`}
@@ -436,8 +436,8 @@ function itemHoy(it, h, { varios = false, hecho = false } = {}) {
   const tel = telLimpio(it.extra?.tel);
   const conWa = cobro && !it.marca && it.extra?.wa;
   const contacto = !it.marca && (tel || conWa) ? html`
-    ${tel ? html`<a class="in-icono" href="tel:${tel}" aria-label="Llamar a ${it.titulo}">${icono('telefono', { tam: 20 })}</a>` : ''}
-    ${conWa ? iconoWa(it.extra.wa, it.titulo) : ''}
+    ${tel ? html`<a class="in-icono" href="tel:${tel}" aria-label="Llamar a ${nombre}">${icono('telefono', { tam: 20 })}</a>` : ''}
+    ${conWa ? iconoWa(it.extra.wa, nombre) : ''}
     ${conWa && it.extra.waLibre && it.extra.clienteId ? html`<a class="in-wa-tel" href="#/cliente?id=${encodeURIComponent(it.extra.clienteId)}">Agregar teléfono</a>` : ''}` : '';
   let pie = '';
   if (it.marca) {
@@ -454,7 +454,7 @@ function itemHoy(it, h, { varios = false, hecho = false } = {}) {
   return html`
     <div class="cobro n-item ${it.vencido ? 'n-item--vencido in-item--vencido' : ''}">
       <div class="in-fila">
-        ${sel ? html`<label class="in-casilla"><input type="checkbox" id="sel-${it.clave}" data-sel="${it.clave}" ${seleccion.has(it.clave) ? 'checked' : ''} aria-label="Seleccionar a ${it.titulo}"></label>` : ''}
+        ${sel ? html`<label class="in-casilla"><input type="checkbox" id="sel-${it.clave}" data-sel="${it.clave}" ${seleccion.has(it.clave) ? 'checked' : ''} aria-label="Seleccionar a ${nombre}"></label>` : ''}
         ${sel ? html`<label class="cobro__cabeza" for="sel-${it.clave}">${cabeza}</label>` : hecho && it.marca && registroDe(it) ? botonMov(registroDe(it), cabeza)
           : it.ruta ? html`<a class="cobro__cabeza" href="#/${it.ruta}">${cabeza}</a>` : html`<div class="cobro__cabeza">${cabeza}</div>`}
       </div>
@@ -469,7 +469,7 @@ async function deshacerUltimoCobro(prestamoId) {
   toast(`Listo, se deshizo el pago de ${$p(g.valor)}`);
 }
 
-// En la ruta la fila ya trae «Deshacer»: el aviso del cobro va sin botón (quedaba sobre «✓ Pagó») y solo.
+// En la ruta la fila ya trae «Deshacer»: el aviso del cobro va sin botón (quedaba sobre «Me pagó») y solo.
 async function cobrarEnRuta(item, clave) {
   const antes = new Set(document.querySelectorAll('.toast'));
   await ejecutar(item, clave);
@@ -481,12 +481,12 @@ async function cobrarEnRuta(item, clave) {
 
 const sePuedePagar = (it) => it.modulo === 'prestamos' && it.extra?.prestamoId && !it.marca && it.acciones?.some((a) => a.clave === 'pago');
 
-// Cobro de la ruta: fila compacta (nombre, monto, ✓ Pagó). Fiados y demás siguen con la fila de siempre.
+// Cobro de la ruta: fila compacta (nombre, monto, Me pagó). Fiados y demás siguen con la fila de siempre.
 const esRuta = (it) => it.modulo === 'prestamos' && !!it.extra?.prestamoId && (!!it.marca || !!it.acciones?.some((a) => a.clave === 'pago'));
 
 function filaRuta(it, h, { varios = false } = {}) {
   const x = it.extra || {};
-  const nombre = x.nombre || String(it.titulo || '').replace(/^Cobrar: /, '');
+  const nombre = nombreItem(it);
   const noPago = !!x.noPago;
   const parcial = !it.marca && x.pagadoHoy > 0 && x.debia > x.pagadoHoy;
   const mora = x.mora || 0;
@@ -512,8 +512,8 @@ function filaRuta(it, h, { varios = false } = {}) {
     ${sel ? html`<label class="in-casilla"><input type="checkbox" id="sel-${it.clave}" data-sel="${it.clave}" ${seleccion.has(it.clave) ? 'checked' : ''} aria-label="Seleccionar a ${nombre}"></label>` : ''}
     ${hecho ? html`<div class="in-ruta__nombre">${cuerpo()}</div>` : sel ? html`<label class="in-ruta__nombre" for="sel-${it.clave}">${cuerpo()}</label>`
       : html`<button type="button" class="in-ruta__nombre" data-accion="hoy" data-item="${it.clave}" data-hoy="otro">${cuerpo()}<span class="solo-lector"> · toca para otra cantidad o contacto</span></button>`}
-    ${x.wa && !varios && !hecho ? html`<a class="in-ruta__wa" href="${x.wa}" target="_blank" rel="noopener" aria-label="Cobrar por WhatsApp a ${nombre}">${icono('whatsapp', { tam: 22 })}</a>` : ''}
-    ${hecho ? html`<span class="in-ruta__cobrado">✓ Cobrado</span>` : noPago || varios ? '' : boton('✓ Pagó', { variante: 'cobra', attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': 'pago', 'data-largo': '1', 'aria-label': `Pagó ${nombre} ${$p(it.monto || 0)}` } })}
+    ${x.wa && !varios && !hecho ? html`<a class="in-ruta__wa" href="${x.wa}" target="_blank" rel="noopener" aria-label="Abrir WhatsApp de ${nombre}">${icono('whatsapp', { tam: 22 })}</a>` : ''}
+    ${hecho ? html`<span class="in-ruta__cobrado">✓ Cobrado</span>` : noPago || varios ? '' : boton('Me pagó', { variante: 'cobra', attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': 'pago', 'data-largo': '1', 'aria-label': `Me pagó ${nombre} ${$p(it.monto || 0)}` } })}
     ${deshacer ? html`<div class="in-ruta__deshacer">${deshacer}</div>` : ''}
   </div>`;
 }
@@ -581,7 +581,7 @@ function seccionHoy(hoyItems, h, perfil) {
         return html`<div class="in-ruta" data-nombre="${sinTildes(n)}"><a class="in-ruta__nombre rc2-enlace" href="#/prestamo?id=${p.id}"><span class="in-ruta__titulo">${n}</span><span class="rc2-nota">${textoPromesa(promesa, h)} · debe ${$p(est.saldo)}</span></a></div>`;
       })}</div></details>` : ''}
       ${varios ? html`<div class="in-varios" role="region" aria-label="Marcar varios">
-        ${boton(`Pagó a los seleccionados (${[...seleccion].filter((k) => candidatos.some((x) => x.clave === k)).length}) · ${formatoPesos(suma)}`, { attrs: { 'data-accion': 'varios-pagar', id: 'in-varios-pagar' } })}
+        ${boton(`Me pagaron (${[...seleccion].filter((k) => candidatos.some((x) => x.clave === k)).length}) · ${formatoPesos(suma)}`, { attrs: { 'data-accion': 'varios-pagar', id: 'in-varios-pagar' } })}
         ${boton('Cancelar', { variante: 'secundario', attrs: { 'data-accion': 'varios-cancelar' } })}
       </div>` : ''}
     </section>`;
@@ -711,10 +711,10 @@ registrarPantalla('inicio', {
               <span class="hilera in-banner-botones">${boton('Anotar', { chico: true, attrs: { 'data-accion': 'registrar' } })}${nadaHoy}</span>
             </div>` : ''}
           ${porRepartir ? html`
-            <section class="tarjeta in-cerrar" aria-label="Repartir">
+            <section class="tarjeta in-cerrar" aria-label="Apartar para pagos y metas">
               <h2 class="seccion-titulo">Te entraron ${$p(porRepartir.valor)}</h2>
-              ${porRepartir.texto || porRepartir.otros ? html`<p class="texto-2">${[porRepartir.texto, porRepartir.otros ? `${porRepartir.otros === 1 ? 'hay otro cobro' : `hay otros ${porRepartir.otros} cobros`} por repartir` : ''].filter(Boolean).join(' · ')}</p>` : ''}
-              <div class="hilera in-banner-botones">${boton('Repartir', { attrs: { 'data-accion': 'repartir' } })}${boton('Ahora no', { variante: 'texto', attrs: { 'data-accion': 'repartir-no' } })}</div>
+              ${porRepartir.texto || porRepartir.otros ? html`<p class="texto-2">${[porRepartir.texto, porRepartir.otros ? `${porRepartir.otros === 1 ? 'hay otro cobro' : `hay otros ${porRepartir.otros} cobros`} por apartar` : ''].filter(Boolean).join(' · ')}</p>` : ''}
+              <div class="hilera in-banner-botones">${boton('Apartar para pagos y metas', { attrs: { 'data-accion': 'repartir' } })}${boton('Ahora no', { variante: 'texto', attrs: { 'data-accion': 'repartir-no' } })}</div>
             </section>` : ''}
           ${seguro('rojas', () => lineasRojas(d))}
           ${listas}
@@ -743,7 +743,7 @@ registrarPantalla('inicio', {
     const actualizarBarra = () => {
       const marcados = [...seleccion].map((k) => items.get(k)).filter(Boolean);
       const b = cont.querySelector('#in-varios-pagar');
-      if (b) b.textContent = `Pagó a los seleccionados (${marcados.length}) · ${formatoPesos(marcados.reduce((s, it) => s + (it.monto || 0), 0))}`;
+      if (b) b.textContent = `Me pagaron (${marcados.length}) · ${formatoPesos(marcados.reduce((s, it) => s + (it.monto || 0), 0))}`;
     };
     const onCambio = (ev) => {
       const k = ev.target?.dataset?.sel;

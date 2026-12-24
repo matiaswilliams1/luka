@@ -42,7 +42,7 @@ const cuentaPorDefecto = (d, valor) => cuentaDePago(d, valor).id; // V12: la úl
 
 // `incluir`: la tarjeta de lo que se está mirando sale aunque esté archivada (X60).
 const opcionesTarjetas = (d, incluir = null) => (d.tarjetas || []).filter((t) => !t.archivada || t.id === incluir)
-  .map((t) => ({ valor: t.id, texto: `${t.nombre}${t.ultimos4 ? ` ••${t.ultimos4}` : ''}${t.archivada ? ' (archivada)' : ''}` }));
+  .map((t) => ({ valor: t.id, texto: `${t.nombre}${t.ultimos4 ? ` ••${t.ultimos4}` : ''}${t.archivada ? ' (oculta)' : ''}` }));
 // X47: `fijar` revive el registro borrado tal como estaba.
 const conDeshacer = (col, id) => ({ tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: () => store.fijar(col, id, {}) } });
 // El extracto escrito al crear la tarjeta tenía como total lo que se debía: se corrige y se borra con esa deuda.
@@ -59,7 +59,7 @@ const opcionesNegocios = (d) => d.negocios.map((n) => ({ valor: n.id, texto: n.n
 const mesLargoDe = (m) => `${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][Number(m.slice(5, 7)) - 1]} de ${m.slice(0, 4)}`;
 
 const YA_CONTADO = 'ya venía en lo que anotaste que debías';
-const NOTA_ESTIMADO = 'Valores estimados. Si tu extracto dice otra cosa, toca «Ajustar al extracto».';
+const NOTA_ESTIMADO = 'Valores estimados. Si tu extracto dice otra cosa, toca «Corregir con mi extracto».';
 
 // «Va 3 de 12 cuotas pagadas · cuota promedio $X (la primera $Y y baja cada mes)»: la cuota incluye los intereses si hay tasa.
 function textoCuotas({ valor, n, k, tarjeta }) {
@@ -91,7 +91,7 @@ function bloqueExtracto(t, e, h, m, { avisoMinimo = false, inicial = null, proxi
       <h2 class="seccion-titulo">Tu extracto</h2>
       <p class="dt-ok"><strong>Pagada por completo</strong> ✓</p>
       <p class="texto-2">No debes nada en esta tarjeta. Tu próximo corte es el ${formatoFecha(e.proximoCorte)}.</p>
-      ${u ? html`<div>${boton(u.estimado ? 'Ajustar al extracto' : 'Cambiar ajuste', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'ajustar' } })}</div>` : ''}
+      ${u ? html`<div>${boton(u.estimado ? 'Corregir con mi extracto' : 'Cambiar lo que corregí', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'ajustar' } })}</div>` : ''}
     </div>`;
   }
   if (!u) {
@@ -124,7 +124,7 @@ function bloqueExtracto(t, e, h, m, { avisoMinimo = false, inicial = null, proxi
     : u.estimado ? html`<div class="banner banner--info"><span class="banner__texto">${NOTA_ESTIMADO} ${ayuda('estimado-extracto')}</span></div>` : ''}
     ${t.tasaMensual == null && atrasoTarjeta(e) ? html`<p class="texto-2">Tu banco cobra intereses por el atraso: se ajustan al ver el extracto.</p>` : ''}
     <div class="hilera hilera--envolver">
-      ${boton(u.estimado ? 'Ajustar al extracto' : 'Cambiar ajuste', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'ajustar' } })}
+      ${boton(u.estimado ? 'Corregir con mi extracto' : 'Cambiar lo que corregí', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'ajustar' } })}
       ${inicial?.saldoFecha >= u.fechaCorte ? botonCorregir(inicial) : ''}
     </div>
   </div>`;
@@ -156,7 +156,7 @@ async function renderTarjeta(cont, { id }) {
         <div class="dt-tarjeta__abajo"><span class="dt-tarjeta__nombre">${t.nombre}</span><span class="dt-tarjeta__corte">Corte día ${t.diaCorte} · Pago día ${t.diaPago}</span></div>
       </div>
 
-      ${t.archivada ? html`<div class="hilera hilera--entre">${etiqueta('Archivada')}<span class="texto-2 dt-pequeno">Sus gastos siguen en los reportes.</span></div>` : ''}
+      ${t.archivada ? html`<div class="hilera hilera--entre">${etiqueta('Oculta')}<span class="texto-2 dt-pequeno">Sus gastos siguen en los reportes.</span></div>` : ''}
 
       <div class="tarjeta pila">
         <div class="hilera hilera--entre"><span class="texto-2">Cupo disponible ${ayuda('cupo-disponible')}</span><span class="texto-2">de ${formatoPesos(t.cupo)}</span></div>
@@ -170,8 +170,8 @@ async function renderTarjeta(cont, { id }) {
       ${bloqueExtracto(t, e, h, proximoPagoMinimo(e), { proximo: pagosPedidos(e, pagaTodo(d, t))[0], avisoMinimo: compras.some((c) => c.formaPago === 'minimo'), inicial: compras.find((c) => c.saldoInicial) })}
 
       <div class="hilera hilera--envolver">
-        ${e.saldo > 0 ? boton('Pagar la tarjeta', { attrs: { 'data-accion': 'pagar' } }) : ''}
-        ${t.archivada ? boton('Volver a usarla', { variante: e.saldo > 0 ? 'secundario' : 'primario', attrs: { 'data-accion': 'reactivar' } }) : boton('Nueva compra', { variante: e.saldo > 0 ? 'secundario' : 'primario', attrs: { 'data-accion': 'compra' } })}
+        ${e.saldo > 0 ? boton('Ya pagué', { attrs: { 'data-accion': 'pagar' } }) : ''}
+        ${t.archivada ? boton('Volver a usarla', { variante: e.saldo > 0 ? 'secundario' : 'primario', attrs: { 'data-accion': 'reactivar' } }) : boton('Compré con esta tarjeta', { variante: e.saldo > 0 ? 'secundario' : 'primario', attrs: { 'data-accion': 'compra' } })}
         ${boton('Editar', { variante: 'texto', attrs: { 'data-accion': 'editar' } })}
       </div>
 
@@ -280,12 +280,12 @@ export function abrirFormTarjeta({ id = null } = {}) {
       if (usada && estadoDe(d, t, hoy()).saldo > 0) { toast('Todavía debes plata en esta tarjeta: págala antes de quitarla.', { tipo: 'error' }); return; }
       const ok = await confirmar({
         titulo: 'Quitar tarjeta',
-        mensaje: usada ? 'Tiene compras y pagos: se archiva (sale de tus listas, pero sus gastos quedan en los reportes). No se borra nada.' : '¿Quitar esta tarjeta?',
-        aceptar: usada ? 'Archivar' : 'Quitar', peligro: true,
+        mensaje: usada ? 'Tiene compras y pagos: se oculta (sale de tus listas, pero sus gastos quedan en los reportes). No se borra nada.' : '¿Quitar esta tarjeta?',
+        aceptar: usada ? 'Ocultar' : 'Quitar', peligro: true,
       });
       if (!ok) return;
       if (usada) await store.actualizar('tarjetas', t.id, { archivada: true }); else await store.borrar('tarjetas', t.id);
-      toast(usada ? 'Tarjeta archivada' : 'Tarjeta quitada', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: () => store.fijar('tarjetas', t.id, usada ? { archivada: false } : {}) } });
+      toast(usada ? 'Tarjeta oculta' : 'Tarjeta quitada', { tipo: 'info', duracion: 6000, accion: { texto: 'Deshacer', alTocar: () => store.fijar('tarjetas', t.id, usada ? { archivada: false } : {}) } });
       cerrar('quitada');
       await pausa();
       ir('deudas'); // X68
@@ -397,15 +397,16 @@ export async function guardarCompraTarjeta(form, t, compra, tasaEscrita, editada
   }
   const antes = resumenDeudasInicio(d, hoyF);
   const c = await store.crear('comprasTarjeta', compra);
-  toast(compra.avance ? '¡Avance anotado!' : '¡Compra anotada!', { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
-    try { await store.borrar('comprasTarjeta', c.id); toast('Listo, se deshizo', { tipo: 'ok' }); }
-    catch (e) { console.error('Deshacer compra:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
-  } } });
+  let ojo = ''; // va en el mismo aviso: uno aparte nunca salía, porque «Deshacer» no se tapa
   if (antes.hay) { // R6 #34: con deudas en plan, cuenta cuánto subió y cuándo quedarías libre
     const despues = resumenDeudasInicio(store.datos(), hoyF);
     const subio = despues.debes - antes.debes;
-    if (subio > 0 && compra.valor >= 200000) toast(`Ojo: esta compra sube tus deudas en ${formatoPesos(subio)}${despues.mesLibre ? ` y tu fecha de quedar libre ${despues.mesLibre === antes.mesLibre ? 'sigue en' : 'pasa a'} ${mesLargoDe(despues.mesLibre)}` : ''}.`, { tipo: 'info', duracion: 7000 });
+    if (subio > 0 && compra.valor >= 200000) ojo = ` Ojo: debes ${formatoPesos(subio)} más${despues.mesLibre && despues.mesLibre !== antes.mesLibre ? ` y terminas de pagar en ${mesLargoDe(despues.mesLibre)}` : ''}.`;
   }
+  toast(`${compra.avance ? '¡Avance anotado!' : '¡Compra anotada!'}${ojo}`, { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
+    try { await store.borrar('comprasTarjeta', c.id); toast('Listo, se deshizo', { tipo: 'ok' }); }
+    catch (e) { console.error('Deshacer compra:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
+  } } });
   return c.id;
 }
 
@@ -418,7 +419,7 @@ export async function abrirCompraTarjeta({ tarjetaId = null, id = null } = {}) {
   if (!editada && !tarjetasActivas(d0).length) { toast('Primero crea una tarjeta.', { tipo: 'info' }); return (await abrirFormTarjeta()) ? abrirCompraTarjeta({}) : null; }
   const hoyF = hoy();
   return hojaForm({
-    titulo: editada?.saldoInicial ? 'Corregir lo que ya debías' : editada ? 'Editar compra' : 'Compra con tarjeta',
+    titulo: editada?.saldoInicial ? 'Corregir lo que ya debías' : editada ? 'Editar compra' : 'Compré con tarjeta',
     contenido: html`
       <form class="pila" novalidate>
         ${selector({ nombre: 'tarjetaId', etiqueta: 'Tarjeta', opciones: opcionesTarjetas(d0, tid), valor: tid || tarjetasActivas(d0)[0].id, requerido: true })}
@@ -509,18 +510,18 @@ export async function abrirPagarTarjeta(tarjetaId = null, { pagoId = null, vacio
   const sugerido = editado ? editado.valor : p0.modo === 'total' ? p0.e.saldo : p0.minimo;
 
   return hojaForm({
-    titulo: editado ? 'Editar pago de tarjeta' : 'Pagar tarjeta',
+    titulo: editado ? 'Editar pago de tarjeta' : 'Pagué la tarjeta',
     contenido: html`
       <form class="pila" novalidate>
         ${selector({ nombre: 'tarjetaId', etiqueta: 'Tarjeta', opciones: opcionesTarjetas(d0, tid), valor: tid || tarjetasActivas(d0)[0].id, requerido: true })}
-        ${editado ? '' : html`<div data-modos>${segmentado({ nombre: 'modo', etiqueta: '¿Cuánto vas a pagar?', opciones: [{ valor: 'minimo', texto: 'Mínimo' }, { valor: 'total', texto: 'Total' }, { valor: 'otro', texto: 'Otro valor' }], valor: p0.modo })}</div>`}
-        ${campoDinero({ nombre: 'valor', etiqueta: 'Valor a pagar', valor: sugerido || null, requerido: true })}
+        ${editado ? '' : html`<div data-modos>${segmentado({ nombre: 'modo', etiqueta: '¿Cuánto pagaste?', opciones: [{ valor: 'minimo', texto: 'Mínimo' }, { valor: 'total', texto: 'Total' }, { valor: 'otro', texto: 'Otro valor' }], valor: p0.modo })}</div>`}
+        ${campoDinero({ nombre: 'valor', etiqueta: 'Valor pagado', valor: sugerido || null, requerido: true })}
         <div class="p-vista-previa" data-resumen aria-live="polite"></div>
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true, max: hoyF })}
-        ${selector({ nombre: 'cuentaId', etiqueta: 'Sale de la cuenta', opciones: opcionesCuentas(d0, { incluir: editado?.cuentaId }), valor: editado?.cuentaId || cuentaPorDefecto(d0, sugerido), requerido: true })}
+        ${selector({ nombre: 'cuentaId', etiqueta: 'Lo pagué con', opciones: opcionesCuentas(d0, { incluir: editado?.cuentaId }), valor: editado?.cuentaId || cuentaPorDefecto(d0, sugerido), requerido: true })}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
-        <p class="texto-2 dt-pequeno">Pagar la tarjeta mueve plata de tu cuenta a la tarjeta: no es un gasto nuevo (las compras ya lo fueron).</p>
-        ${boton(editado ? 'Guardar cambios' : 'Registrar pago', { tipo: 'submit', bloque: true })}
+        <p class="texto-2 dt-pequeno">Este pago baja tu cuenta y lo que debes. No es un gasto nuevo: las compras ya lo fueron.</p>
+        ${boton(editado ? 'Guardar cambios' : 'Guardar pago', { tipo: 'submit', bloque: true })}
         ${editado ? html`<div class="dt-borrar">${boton('Borrar pago', { variante: 'texto', bloque: true, attrs: { 'data-eliminar': '1' } })}</div>` : ''}
       </form>`,
   }, (el, cerrar) => {
@@ -586,7 +587,7 @@ export async function abrirPagarTarjeta(tarjetaId = null, { pagoId = null, vacio
       const anterior = editado && editado.cuentaId === v.cuentaId ? editado.valor : 0;
       const min = a.m;
       if (!editado && !min.cubierto && min.valor > 0 && v.valor < min.valor && v.valor < a.e.saldo
-        && !(await confirmar({ titulo: 'Es menos que el mínimo', mensaje: 'Es menos que el mínimo: te pueden cobrar intereses de mora. ¿Lo registras así?', aceptar: 'Registrar así' }))) return;
+        && !(await confirmar({ titulo: 'Es menos que el mínimo', mensaje: 'Es menos que el mínimo: te pueden cobrar intereses de mora. ¿Lo guardas así?', aceptar: 'Guardar así' }))) return;
       const cuentaElegida = await elegirCuenta({ cuentaId: v.cuentaId, valor: v.valor, anterior, otroValor });
       if (!cuentaElegida) return;
       const selCuenta = form.querySelector('[name="cuentaId"]');
@@ -618,7 +619,7 @@ export async function pagarMinimoRapido(tarjetaId, pedido = null) {
   const c = await store.crear('pagosTarjeta', { tarjetaId, valor, fecha: hoyF, cuentaId: cuentaElegida, nota: '' });
   celebrar('¡Pago de tarjeta registrado!');
   const nombreCuenta = d.cuentas.find((k) => k.id === cuentaElegida)?.nombre;
-  toast(`Pagaste ${formatoPesos(valor)} a ${t.nombre}${nombreCuenta ? ` · de ${nombreCuenta}` : ''}`, { tipo: 'ok', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
+  toast(`Pagaste ${formatoPesos(valor)} a ${t.nombre}${nombreCuenta ? ` · se anotó en ${nombreCuenta}` : ''}`, { tipo: 'ok', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
     try { await store.borrar('pagosTarjeta', c.id); toast('Listo, se deshizo', { tipo: 'ok' }); }
     catch (err) { console.error('Deshacer pago:', err?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
   } } });
@@ -631,16 +632,16 @@ export async function abrirAjustarExtracto(tarjetaId) {
   if (!t) { toast('No encontramos esa tarjeta', { tipo: 'error' }); return null; }
   const e = estadoDe(store.datos(), t, hoy());
   const u = e.ultimo;
-  if (!u) { toast('Todavía no hay extracto para ajustar', { tipo: 'info' }); return null; }
+  if (!u) { toast('Todavía no hay extracto para corregir', { tipo: 'info' }); return null; }
   const idAjuste = `${t.id}:${u.fechaCorte}`;
   return hojaForm({
-    titulo: 'Ajustar al extracto',
+    titulo: 'Corregir con mi extracto',
     contenido: html`
       <form class="pila" novalidate>
         <p class="texto-2">Escribe lo que dice tu extracto real del corte del ${formatoFecha(u.fechaCorte)}. Luka$ lo usará en lugar del cálculo estimado.</p>
         ${campoDinero({ nombre: 'pagoMinimo', etiqueta: 'Pago mínimo del extracto', valor: u.pagoMinimo, requerido: true })}
         ${campoDinero({ nombre: 'pagoTotal', etiqueta: 'Pago total del extracto', valor: u.pagoTotal, requerido: true })}
-        ${boton('Guardar ajuste', { tipo: 'submit', bloque: true })}
+        ${boton('Guardar', { tipo: 'submit', bloque: true })}
         ${u.estimado ? '' : boton('Volver al cálculo estimado', { variante: 'secundario', bloque: true, attrs: { 'data-quitar': '1' } })}
       </form>`,
   }, (el, cerrar) => {
@@ -658,7 +659,7 @@ export async function abrirAjustarExtracto(tarjetaId) {
       mostrarErrores(form, errores);
       if (Object.keys(errores).length) return;
       await store.fijar('ajustesExtracto', idAjuste, { tarjetaId: t.id, fechaCorte: u.fechaCorte, pagoMinimo: v.pagoMinimo, pagoTotal: v.pagoTotal });
-      toast('Extracto ajustado', { tipo: 'ok' });
+      toast('Listo, quedó como tu extracto', { tipo: 'ok' });
       cerrar(idAjuste);
     });
   });

@@ -10,8 +10,8 @@ import { html, delegar, montar, confirmar, toast } from '../ui/ui.js';
 const CATALOGO = {
   prestamos: ['🤝', 'Préstamos', 'Presta plata y cobra cuotas con mora y renovaciones; te muestra cuánto gana cada préstamo de verdad', ['prestamos']],
   compraventa: ['🛒', 'Compraventa', 'Compra y vende productos: inventario, ganancia por venta y ventas a crédito', ['productos', 'movInventario']],
-  servicios: ['💼', 'Trabajos por cobrar', 'Cobra lo que haces (asesorías, consultas, trabajos) y lleva lo que te deben', ['serviciosPrestados', 'servicios']],
-  comisiones: ['🤑', 'Comisiones', 'Anota lo que ganas por referir o intermediar y cóbralo con un toque', ['comisiones']],
+  servicios: ['💼', 'Trabajos por cobrar', 'Anota lo que haces (asesorías, consultas, trabajos) y lleva lo que te deben', ['serviciosPrestados', 'servicios']],
+  comisiones: ['🤑', 'Comisiones', 'Anota lo que ganas por referir o intermediar y marca cuando te paguen', ['comisiones']],
   deudas: ['🧾', 'Mis deudas', 'Lo que tú debes: cuotas, saldo y cuál conviene pagar primero', ['deudas']],
   tarjetas: ['💳', 'Tarjetas de crédito', 'Cupo, fecha de corte, pago mínimo y cuánto te cuestan los intereses', ['tarjetas', 'comprasTarjeta']],
   metas: ['🎯', 'Metas de ahorro', 'Ahorra para algo concreto y mira cuánto te falta cada semana', ['metas']],
@@ -24,7 +24,7 @@ const info = (id) => {
 };
 
 registrarPantalla('modulos', {
-  titulo: 'Qué secciones uso',
+  titulo: 'Elegir secciones',
   pestaña: 'ajustes',
   atras: 'ajustes',
   render(cont) {

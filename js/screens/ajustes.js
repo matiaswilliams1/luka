@@ -16,7 +16,7 @@ import { palabraClientes } from '../core/perfil.js';
 import { cajita } from './registrar.js';
 import { sonidosPrendidos, ponerSonidos } from '../ui/sonidos.js';
 
-const VERSION_APP = '38'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '39'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
 // «última copia en Drive: hoy 8:14 a. m.» (hora de Bogotá).
@@ -156,13 +156,13 @@ function seccionesDelMenu(d) {
     ['movimientos', 'Movimientos', 'movimientos'],
     ['metas', 'Metas', 'metas'],
     ['reportes', 'Reportes', 'reportes'],
-    ['recurrentes', 'Fijos', 'fijos'],
-    ['agenda', 'Agenda', 'calendario'],
-    usaClientes(d) && ['quien-debe', 'Quién me debe', 'cobro'],
+    ['recurrentes', 'Gastos fijos', 'fijos'],
+    ['agenda', 'Por pagar', 'calendario'],
+    usaClientes(d) && ['quien-debe', 'Me deben', 'cobro'],
     conEquipo && ['equipo', 'Equipo', 'equipo'],
     ['logros', 'Mi racha', 'racha'],
     ['resumen', 'Mi semana', 'resumen'],
-    ['modulos', 'Mis secciones', 'menu'],
+    ['modulos', 'Elegir secciones', 'menu'],
   ].filter(Boolean);
 }
 
@@ -191,8 +191,8 @@ registrarPantalla('ajustes', {
 
       return html`
         <div class="pila aj">
-          <nav class="at" aria-label="Mis secciones">${seccionesDelMenu(d).map(([ruta, texto, ic]) => html`<a class="at-b" href="#/${ruta}">${cajita(ic, texto)}</a>`)}
-            <button type="button" class="at-b" data-accion="cuadrar">${cajita('cuadrar', 'Cuadrar cuentas')}</button></nav>
+          <nav class="at" aria-label="Secciones">${seccionesDelMenu(d).map(([ruta, texto, ic]) => html`<a class="at-b" href="#/${ruta}">${cajita(ic, texto)}</a>`)}
+            <button type="button" class="at-b" data-accion="cuadrar">${cajita('cuadrar', 'Revisar saldos')}</button></nav>
           <h2 class="seccion-titulo">Ajustes</h2>
           <details class="detalles aj-pliegue" data-p="Mi cuenta" ${abiertos.has('Mi cuenta') ? 'open' : ''}><summary>Mi cuenta</summary><div class="pila pila--chica">
             <div class="tarjeta pila">

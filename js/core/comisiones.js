@@ -38,7 +38,7 @@ export function fechasComisiones(datos, { desde, hasta, hoy }) {
       clave: `com:${c.id}`, modulo: 'comisiones', tipo: 'cobro', fecha: c.fechaVence,
       titulo: `Cobrar comisión: ${c.deQuien || c.descripcion}`, detalle: c.descripcion || '', monto: c.valor,
       vencido: c.fechaVence < hoy, ruta: 'comisiones', enCalendario: true,
-      acciones: [{ clave: 'cobrada', texto: 'Cobrada' }], marca: null, extra: { id: c.id },
+      acciones: [{ clave: 'cobrada', texto: 'Me pagó' }], marca: null, extra: { id: c.id },
     });
   }
   return out;

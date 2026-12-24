@@ -18,7 +18,7 @@ registrarModulo({
   orden: 70,
   pestana: { id: 'metas', texto: 'Metas', icono: 'metas', ruta: 'metas' },
   registrar: [{
-    clave: 'aporte-meta', emoji: '🎯', texto: 'Aporte a meta',
+    clave: 'aporte-meta', emoji: '🎯', texto: 'Ahorré',
     abrir: () => {
       const activas = (store.datos().metas || []).filter((m) => m.estado === 'activa');
       if (activas.some((m) => !m.cuentaId)) return abrirAporte();

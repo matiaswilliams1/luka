@@ -4,7 +4,7 @@ import { registrarPantalla } from '../ui/router.js';
 import { html, montar, delegar, $, toast, toqueRepetido, boton, cifra, etiqueta, listaVacia, signo } from '../ui/ui.js';
 import { itemsFecha, ejecutar } from '../modulos/registro.js';
 import * as tarjetas from '../core/tarjetas.js';
-import { agruparDiarias } from '../core/inicio.js';
+import { agruparDiarias, nombreItem } from '../core/inicio.js';
 import { formatoPesos } from '../core/dinero.js';
 import { hoy, sumarDias, diasEntre, formatoCorto, diaSemana, NOMBRES_DIAS } from '../core/fechas.js';
 
@@ -15,7 +15,7 @@ const filaItem = (it, h, n) => {
     : [it.detalle, it.vencido && it.fecha < h ? etiqueta(`Vencido hace ${diasEntre(it.fecha, h)} día${diasEntre(it.fecha, h) === 1 ? '' : 's'}`, 'peligro') : ''].filter(Boolean).map((x, i) => html`${i ? ' · ' : ''}${x}`);
   const cuerpo = html`<span class="fila__avatar" aria-hidden="true">${signo(it.tipo === 'cobro')}</span>
     <span class="cb-fila__texto">
-      <span class="cb-fila__l1"><span class="cb-fila__titulo">${it.titulo}</span>${cifra(it.monto, { tam: 's' })}</span>
+      <span class="cb-fila__l1"><span class="cb-fila__titulo">${nombreItem(it)}</span>${cifra(it.monto, { tam: 's' })}</span>
       ${String(l2) ? html`<span class="cb-fila__l2 texto-2">${l2}</span>` : ''}
     </span>`;
   return html`<div class="cb-fila">

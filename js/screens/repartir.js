@@ -3,7 +3,7 @@ import * as store from '../data/store.js';
 import { html, $, $$, toast, boton, campoDinero } from '../ui/ui.js';
 import { formatoPesos, formatoMiles, revisarPesos } from '../core/dinero.js';
 import { hoy, formatoRelativo } from '../core/fechas.js';
-import { cifraLibre, sinSaldo } from '../core/inicio.js';
+import { cifraLibre, sinSaldo, nombrePago } from '../core/inicio.js';
 import { usaEquipo } from '../core/perfil.js';
 import { resumenEquipo } from '../core/equipo.js';
 import { cambioEstadoMeta, progresoMeta } from '../core/metas.js';
@@ -14,12 +14,12 @@ import { hojaForm, alEnviar } from './cuentas.js';
 import { cuentaPorDefecto } from './inventario.js';
 import { seccionPartes, conectarPartes } from './equipo.js';
 
-/** Aviso «¿Repartir esa plata?» después de un cobro, si hay algo que repartir. */
+/** Aviso «¿Apartar esa plata para pagos y metas?» después de un cobro, si hay algo que repartir. */
 export function ofrecerRepartir(origen) {
   if (!hayQueRepartir(store.datos(), hoy(), origen)) return;
   // Con equipo, la tarjeta «Te entraron…» de Inicio ya lo ofrece.
   if (usaEquipo(store.datos()) && /^(#\/?(inicio)?)?$/.test(location.hash) && ingresoPorRepartir(store.datos(), hoy())) return;
-  toast('¿Repartir esa plata?', { accion: { texto: 'Repartir', alTocar: () => abrirRepartir({ origen }) } });
+  toast('¿Apartar esa plata para pagos y metas?', { cede: true, accion: { texto: 'Apartar', alTocar: () => abrirRepartir({ origen }) } });
 }
 
 /** Aviso de un cobro con «Deshacer», y aparte la oferta de repartir. */
@@ -36,7 +36,7 @@ export async function abrirRepartir({ origen = null } = {}) {
   const hoyF = hoy();
   origen = origen || ingresoPorRepartir(d, hoyF)?.origen;
   const r = origen && store.obtener(origen.col, origen.id);
-  if (!r) { toast('No hay nada por repartir', { tipo: 'info' }); return null; }
+  if (!r) { toast('No hay nada por apartar', { tipo: 'info' }); return null; }
   document.querySelectorAll('.toast').forEach((t) => t.remove()); // que no tapen la hoja
   const total = r.valor;
   const equipo = !!r.partes?.length || usaEquipo(d);
@@ -44,7 +44,7 @@ export async function abrirRepartir({ origen = null } = {}) {
   const metas = proponerMetas(metasPorAportar(d, hoyF), sinSaldo(d).length ? 0 : cifraLibre(d, hoyF, itemsFecha).libre);
 
   return hojaForm({
-    titulo: 'Repartir',
+    titulo: 'Apartar para pagos y metas',
     ancho: 'ancho',
     contenido: html`
       <form class="pila" novalidate>
@@ -53,8 +53,8 @@ export async function abrirRepartir({ origen = null } = {}) {
         ${pagos.length ? html`<section class="pila pila--chica"><h3 class="seccion-titulo">Lo que viene</h3>
           <p class="texto-3">Ya van descontados en la cifra de abajo.</p>
           ${pagos.map((it, i) => html`<div class="rp-fila" data-pago="${i}">
-            <div class="rp-marca"><span><strong>${it.titulo}</strong><small class="texto-2">${formatoRelativo(it.fecha, hoyF)} · ${formatoPesos(it.monto)}</small></span></div>
-            ${it.acciones?.length ? boton('Pagar', { variante: 'secundario', chico: true, attrs: { 'data-pagar': i } }) : ''}
+            <div class="rp-marca"><span><strong>${nombrePago(it)}</strong><small class="texto-2">${formatoRelativo(it.fecha, hoyF)} · ${formatoPesos(it.monto)}</small></span></div>
+            ${it.acciones?.length ? boton(it.acciones[0].texto, { variante: 'secundario', chico: true, attrs: { 'data-pagar': i } }) : ''}
           </div>`)}</section>` : ''}
         ${metas.length ? html`<section class="pila pila--chica"><h3 class="seccion-titulo">Metas</h3>
           ${metas.map((m) => campoDinero({ nombre: `meta_${m.id}`, etiqueta: `${m.emoji} ${m.nombre} (faltan ${formatoPesos(m.falta)})`, valor: m.propuesto || null,
@@ -143,7 +143,7 @@ export async function abrirRepartir({ origen = null } = {}) {
         }
       }
       await store.guardarAjustes({ repartidos: [...(store.ajustes().repartidos || []).filter((x) => x !== origen.id), origen.id].slice(-60) });
-      toast('Repartido', { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
+      toast('Listo, quedó apartado', { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
         try {
           for (const [col, id] of hechos) await store.borrar(col, id);
           for (const [id, antes] of metasAntes) await store.actualizar('metas', id, antes);

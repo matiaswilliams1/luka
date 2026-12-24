@@ -5,6 +5,9 @@ import { formatoCorto, diasEntre } from './fechas.js';
 import { normalizarNombre } from './nota.js';
 import { promesaVigente } from './promesa.js';
 
+/** Va junto a los botones de contacto: a la gente le daba miedo que al pulsarlos se enviara o llamara de una. */
+export const SOLO_ABREN = 'WhatsApp y Llamar solo abren la otra app: tú decides si envías o marcas.';
+
 const TITULOS = ['don', 'dona', 'dr', 'dra', 'sr', 'sra', 'senor', 'senora', 'doctor', 'doctora', 'profe', 'vecino', 'vecina', 'tio', 'tia'];
 /** Palabra para saludar: «Doña Rosa» si empieza por un tratamiento, «La vecina Rosa» entera, si no la primera palabra. */
 const PALABRAS_EMPRESA = ['estudio', 'cafe', 'tienda', 'taller', 'ferreteria', 'drogueria', 'restaurante', 'panaderia', 'almacen', 'distribuidora', 'inversiones', 'grupo', 'constructora', 'consultorio', 'despacho', 'clinica', 'laboratorio', 'fundacion', 'corporacion', 'hotel', 'colegio', 'hospital', 'comercializadora', 'empresa', 'agencia', 'compania', 'supermercado'];

@@ -76,7 +76,7 @@ const UMBRAL_MERCANCIA = 50000;
 /** Ícono en su cuadro y la palabra debajo: el mismo botón en Inicio, Anotar y Menú. */
 export const cajita = (ic, texto) => html`<span class="at-ico">${icono(ic)}</span><span class="at-txt">${texto}</span>`;
 // En «Más» también sale lo que no puede ser acceso de Inicio.
-const EXTRAS = { fijo: ['Fijo', 'fijos'], 'nueva-deuda': ['Nueva deuda', 'deudas'], factura: ['Llegó surtido', 'surtido'], producto: ['Producto', 'producto'], cliente: ['', 'cliente-nuevo'] };
+const EXTRAS = { fijo: ['Gasto fijo', 'fijos'], 'nueva-deuda': ['Nueva deuda', 'deudas'], factura: ['Llegó surtido', 'surtido'], producto: ['Producto', 'producto'], cliente: ['', 'cliente-nuevo'] };
 
 // Ids de categorías de los perfiles de la persona (perfilesDe es de core/perfil.js; si falta, usa ajustes.perfil).
 function idsDelPerfil(ajustes) {
@@ -427,7 +427,7 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
 // ---------- Gasto, ingreso y transferencia ----------
 
 const TITULOS = { gasto: 'Gasto', ingreso: 'Ingreso', transferencia: 'Transferencia' };
-const TITULO_NUEVO = { gasto: 'Nuevo gasto', ingreso: 'Nuevo ingreso', transferencia: 'Nueva transferencia' };
+const TITULO_NUEVO = { gasto: 'Nuevo gasto', ingreso: 'Nuevo ingreso', transferencia: 'Pasé plata a otra cuenta' };
 
 // T12: cuenta, negocio y categoría que la persona usó la última vez para ese tipo (si siguen vivas).
 function porDefecto(d, tipo) {
@@ -456,7 +456,7 @@ function validarMovimiento(form, v, esTransf) {
 
 async function crearMovimiento(campos) {
   const m = await store.crear('movimientos', campos);
-  toast(campos.tipo === 'gasto' ? '¡Gasto registrado!' : campos.tipo === 'ingreso' ? '¡Ingreso registrado!' : '¡Transferencia hecha!', { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
+  toast(campos.tipo === 'gasto' ? '¡Gasto registrado!' : campos.tipo === 'ingreso' ? '¡Ingreso registrado!' : 'Anotado: pasaste plata de una cuenta a otra', { tipo: 'ok', accion: { texto: 'Deshacer', alTocar: async () => {
     try { await borrarMovimiento(m.id); toast('Listo, se deshizo', { tipo: 'ok' }); }
     catch (e) { console.error('Deshacer:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
   } } });
@@ -473,7 +473,7 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null, destin
   const d = store.datos();
   const cuentas = opcionesCuentas(d, { incluir: [editado?.cuentaId, editado?.cuentaDestinoId] });
   if (!editado && tipo === 'transferencia' && cuentas.length < 2) {
-    toast('Para transferir necesitas al menos dos cuentas.', { tipo: 'info' });
+    toast('Para anotar que pasaste plata necesitas al menos dos cuentas.', { tipo: 'info' });
     return null;
   }
   const hoyF = hoy();
@@ -493,7 +493,7 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null, destin
       <form class="pila" novalidate>
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: editado?.valor || null, requerido: true, attrs: { autofocus: true } })}
         ${esTransf ? '' : (cats.length ? segmentado({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: editado?.categoriaId || def.categoriaId, opciones: cats.map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` })) }) : '')}
-        ${selector({ nombre: 'cuentaId', etiqueta: esTransf ? 'De la cuenta' : tipo === 'gasto' ? 'Pagado desde' : 'Entra a', valor: cuentaIni, opciones: cuentas, requerido: true })}
+        ${selector({ nombre: 'cuentaId', etiqueta: esTransf ? 'De la cuenta' : tipo === 'gasto' ? 'Lo pagué con' : 'Entró a', valor: cuentaIni, opciones: cuentas, requerido: true })}
         ${esTransf ? selector({ nombre: 'cuentaDestinoId', etiqueta: 'A la cuenta', valor: destinoIni, opciones: cuentas, requerido: true }) : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true })}
         ${esTransf || !mostrarNegocio(d, editado) ? '' : selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: negocioIni, opciones: negocios })}
@@ -619,7 +619,7 @@ export async function abrirCobro() {
       : listaVacia({ icono: '🔍', titulo: 'Sin resultados' });
   };
   const elegido = await hojaForm({
-    titulo: 'Cobro de cuota',
+    titulo: 'Cobré cuota',
     contenido: html`<div class="pila">
       ${campoTexto({ nombre: 'buscar', etiqueta: 'Buscar cliente', tipo: 'search', placeholder: 'Nombre del cliente' })}
       <div data-lista>${lista('')}</div>

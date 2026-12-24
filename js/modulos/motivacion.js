@@ -10,13 +10,13 @@ registrarModulo({
   id: 'motivacion',
   nombre: 'Motivación',
   emoji: '🔥',
-  descripcion: 'Racha y resumen semanal',
+  descripcion: 'Mi racha y mi semana',
   orden: 80,
   siempre: true,
   oculto: true,
   enlaces: [
     { texto: 'Mi racha', emoji: '🔥', ruta: 'logros' },
-    { texto: 'Resumen semanal', emoji: '🗓️', ruta: 'resumen' },
+    { texto: 'Mi semana', emoji: '🗓️', ruta: 'resumen' },
   ],
   bloques: [
     {

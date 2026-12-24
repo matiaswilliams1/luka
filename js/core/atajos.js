@@ -16,14 +16,14 @@ export const CATALOGO = [
   c('cobro', 'anotar', 'Cobré cuota', 'cobro'),
   c('prestamo', 'anotar', 'Presté', 'prestamos'),
   c('pago-equipo', 'anotar', 'Pagué al equipo', 'equipo'),
-  c('cuadrar', 'anotar', 'Cuadrar cuentas', 'cuadrar'),
+  c('cuadrar', 'anotar', 'Revisar saldos', 'cuadrar'),
   c('tarjetas', 'ver', 'Tarjetas', 'tarjeta'),
   c('movimientos', 'ver', 'Movimientos', 'movimientos'),
   c('clientes', 'ver', 'Clientes', 'clientes'),
   c('metas', 'ver', 'Metas', 'metas'),
-  c('fijos', 'ver', 'Fijos', 'fijos'),
+  c('fijos', 'ver', 'Gastos fijos', 'fijos'),
   c('reportes', 'ver', 'Reportes', 'reportes'),
-  c('agenda', 'ver', 'Agenda', 'calendario'),
+  c('agenda', 'ver', 'Por pagar', 'calendario'),
 ];
 export const MAX_ATAJOS = 8;
 

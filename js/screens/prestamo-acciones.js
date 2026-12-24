@@ -45,7 +45,7 @@ function avisarCliente(prestamoId, valor = null) {
   const resta = p.fiado ? fiadosAbiertos(d, c.id, hoyF).reduce((s, x) => s + x.saldo, 0) : est.saldo;
   const texto = valor == null ? textoNoAbono({ nombre: c.nombre, trato: c.trato, est })
     : textoAbono({ nombre: c.nombre, trato: c.trato, valor, resta, total: debeEnTotal(d, c.id, hoyF), est: p.fiado || p.abierto ? null : est });
-  return { texto: 'Avisar por WhatsApp', url: enlaceWhatsAppLibre(c.telefono, texto) };
+  return { texto: 'Abrir WhatsApp', url: enlaceWhatsAppLibre(c.telefono, texto) };
 }
 
 // Un abono repartido entre fiados son varios pagos: el recibo dice el total que entregó la persona.
@@ -79,7 +79,7 @@ export async function pagoRapido(prestamoId) {
     const r = await pagarSugerido(prestamoId, { preguntar: true });
     if (!r.pago) { if (!r.silencio) toast(r.motivo, { tipo: r.motivo.startsWith('Este préstamo') ? 'info' : 'error' }); return null; }
     const nomCta = store.datos().cuentas.find((c) => c.id === r.cuentaId)?.nombre;
-    toast(`Cobrado ${formatoPesos(r.valor)}${nomCta ? ` · a ${nomCta}` : ''}`, { tipo: 'ok', duracion: 5000, enlace: avisarCliente(prestamoId, r.valor), accion: { texto: 'Deshacer', alTocar: async () => { await store.borrar('pagos', r.pago.id); toast('Listo, se deshizo'); } } });
+    toast(`Cobrado ${formatoPesos(r.valor)}${nomCta ? ` · se anotó en ${nomCta}` : ''}`, { tipo: 'ok', duracion: 5000, enlace: avisarCliente(prestamoId, r.valor), accion: { texto: 'Deshacer', alTocar: async () => { await store.borrar('pagos', r.pago.id); toast('Listo, se deshizo'); } } });
     return r.pago;
   } catch (e) {
     toast('No se pudo registrar el pago', { tipo: 'error' });
@@ -96,15 +96,15 @@ export async function pagarVarios(prestamoIds) {
       if (r.pago) { pagoIds.push(r.pago.id); total += r.valor; } else omitidos += 1;
     } catch (e) { omitidos += 1; }
   }
-  const n = pagoIds.length;
+  const n = pagoIds.length, s = n === 1 ? '' : 's';
+  const faltaron = omitidos ? `${omitidos} no se pud${omitidos === 1 ? 'o anotar: ábrelo' : 'ieron anotar: ábrelos uno por uno'}` : ''; // en el mismo aviso: uno aparte no salía
   if (n) {
-    celebrar(`¡${n} pagos anotados!`);
-    toast(`Anotaste ${n} pago${n === 1 ? '' : 's'} · ${formatoPesos(total)}`, {
+    celebrar(`¡${n} pago${s} anotado${s}!`);
+    toast(`Anotaste ${n} pago${s} · ${formatoPesos(total)}${faltaron && `. ${faltaron}`}`, {
       tipo: 'ok', duracion: 6000,
       accion: { texto: 'Deshacer', alTocar: async () => { for (const pid of pagoIds) await store.borrar('pagos', pid); toast('Listo, se deshizo', { tipo: 'info' }); } },
     });
-  }
-  if (omitidos) toast(`${omitidos} no se pudieron anotar: ábrelos uno por uno`, { tipo: 'info', duracion: 6000 });
+  } else if (faltaron) toast(faltaron, { tipo: 'info', duracion: 6000 });
   return { n, total, pagoIds, omitidos };
 }
 
@@ -227,7 +227,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
   const verNoPago = ruta && !editado && sinMarcaHoy && puedeMarcarNoPago(p, hoyF);
 
   return hojaForm({
-    titulo: editado ? 'Editar pago' : ruta ? 'Cobro' : 'Registrar pago',
+    titulo: editado ? 'Editar pago' : 'Me pagó',
     contenido: html`
       <form class="pila" novalidate>
         ${ruta && !editado ? html`<div class="rc2-contacto">
@@ -242,8 +242,8 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
         ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: editado?.cuentaId || cuentaParaCobro(d, p) || '', opciones: opcionesCuentas(d, { incluir: editado?.cuentaId }), requerido: true })}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         <div class="p-vista-previa" data-vista aria-live="polite"></div>
-        ${boton(editado ? 'Guardar cambios' : 'Registrar pago', { tipo: 'submit', bloque: true })}
-        ${editado && editado.tipo !== 'nopago' ? html`<a class="btn btn--secundario btn--bloque" href="${avisarCliente(prestamoId, delAbono(editado))?.url || '#'}" target="_blank" rel="noopener">Enviar recibo por WhatsApp</a>` : ''}
+        ${boton(editado ? 'Guardar cambios' : 'Guardar pago', { tipo: 'submit', bloque: true })}
+        ${editado && editado.tipo !== 'nopago' ? html`<a class="btn btn--secundario btn--bloque" href="${avisarCliente(prestamoId, delAbono(editado))?.url || '#'}" target="_blank" rel="noopener">Abrir recibo en WhatsApp</a>` : ''}
         ${editado ? boton('Borrar pago', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}
         ${ruta && !editado ? html`<div class="rc2-contacto">
           ${tel ? html`<a class="btn btn--secundario rc2-btn" href="tel:${tel}">Llamar</a>` : ''}

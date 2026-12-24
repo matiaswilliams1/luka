@@ -76,10 +76,10 @@ export async function abrirAbonoFiado(clienteId = null) {
   const prestamoDe = (id) => d.prestamos.find((p) => p.clienteId === id && p.estado === 'activo' && !p.fiado && p.origen !== 'venta' && estadoPrestamo(p, d.pagos, hoyF).saldo > 0);
 
   return hojaForm({
-    titulo: 'Abono a la cuenta',
+    titulo: 'Me abonó',
     contenido: html`
       <form class="pila" novalidate>
-        ${selector({ nombre: 'clienteId', etiqueta: '¿Quién abona?', valor: ini, opciones: [{ valor: '', texto: 'Elige el cliente' }, ...conDeuda.map((c) => ({ valor: c.id, texto: c.nombre }))], requerido: true })}
+        ${selector({ nombre: 'clienteId', etiqueta: '¿Quién te abonó?', valor: ini, opciones: [{ valor: '', texto: 'Elige el cliente' }, ...conDeuda.map((c) => ({ valor: c.id, texto: c.nombre }))], requerido: true })}
         <p class="texto-2" data-debe aria-live="polite"></p>
         ${boton('Quedó de pagar…', { variante: 'secundario', attrs: { 'data-quedo': '1' } })}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor del abono', valor: null, requerido: true })}
@@ -88,7 +88,7 @@ export async function abrirAbonoFiado(clienteId = null) {
         <p class="texto-3">Se descuenta primero de lo más viejo.</p>
         <div class="texto-2" data-reparto aria-live="polite"></div>
         <p class="texto-3" data-aparte hidden>El préstamo de plata se abona aparte. <a href="#/prestamos" data-ver>Ver el préstamo ▸</a></p>
-        ${boton('Registrar abono', { tipo: 'submit', bloque: true })}
+        ${boton('Guardar abono', { tipo: 'submit', bloque: true })}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
@@ -152,7 +152,7 @@ export async function abrirAbonoFiado(clienteId = null) {
       if (queda === 0) celebrar('¡Cuenta saldada!');
       toast(`Abono de ${formatoPesos(valor)} · ${reparto(partes).join(', ')} · ${textoQueda(queda, total)}`, {
         tipo: 'ok', duracion: 8000,
-        enlace: { texto: 'Avisar por WhatsApp', url: enlaceWhatsAppLibre(cli?.telefono, textoAbono({ nombre: cli?.nombre, trato: cli?.trato, valor, resta: queda, total })) },
+        enlace: { texto: 'Abrir WhatsApp', url: enlaceWhatsAppLibre(cli?.telefono, textoAbono({ nombre: cli?.nombre, trato: cli?.trato, valor, resta: queda, total })) },
         accion: { texto: 'Deshacer', alTocar: async () => { for (const g of creados) await store.borrar('pagos', g.id); for (const m of marcas) await store.actualizar('pagos', m.id, { deleted: false }); toast('Listo, se deshizo', { tipo: 'ok' }); } },
       });
       cerrar(creados[0]?.id || null);

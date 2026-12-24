@@ -17,7 +17,7 @@ registrarModulo({
   activoCon: ['compraventa'], // la deuda con un proveedor sale en Hoy y Agenda aunque no se haya prendido Deudas
   pestana: { id: 'deudas', texto: 'Deudas', icono: 'deudas', ruta: 'deudas' },
   registrar: [
-    { clave: 'pago-deuda', emoji: '🧾', texto: 'Pago de deuda', abrir: () => abrirPagarDeuda() },
+    { clave: 'pago-deuda', emoji: '🧾', texto: 'Pagué una deuda', abrir: () => abrirPagarDeuda() },
     { clave: 'nueva-deuda', emoji: '➕', texto: 'Nueva deuda', abrir: () => abrirFormDeuda() },
   ],
   bloques: [{ id: 'plan-deudas', orden: 20, pintar: pintarBloqueDeudas }],

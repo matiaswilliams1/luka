@@ -112,7 +112,7 @@ export function fechasEquipo(datos, { desde, hasta, hoy }) {
       if (fecha > hasta || (desde && fecha < desde)) return;
       out.push({
         clave: i ? `equipo:${p.id}:${fecha}` : `equipo:${p.id}`, modulo: 'equipo', tipo: 'pago', fecha, titulo: `Pagarle a ${p.nombre}`, detalle: 'Su parte de lo que ya te pagaron', monto,
-        vencido: fecha < hoy, ruta: 'equipo', enCalendario: p.pago !== 'inmediato', acciones: [{ clave: 'pagar', texto: 'Pagar' }], marca: null, extra: { equipoId: p.id },
+        vencido: fecha < hoy, ruta: 'equipo', enCalendario: p.pago !== 'inmediato', acciones: [{ clave: 'pagar', texto: 'Ya le pagué' }], marca: null, extra: { equipoId: p.id },
       });
     });
   }

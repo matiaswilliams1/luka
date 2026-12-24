@@ -48,7 +48,7 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
   }
   if (recargo > 0) item.recargo = recargo;
   const nomCta = (datos.cuentas || []).find((c) => c.id === cuentaParaCobro(datos, p))?.nombre;
-  if (nomCta) item.cuentaTexto = `Se cobra en ${nomCta}`; // V37: la cuenta no se mezcla con el detalle
+  if (nomCta) item.cuentaTexto = `se anota en ${nomCta}`; // V37: la cuenta no se mezcla con el detalle
   // Mientras deba algo hoy (aunque haya abonado o dicho que no), se le puede escribir.
   if (!futura && cuota.fecha <= hoy) Object.assign(item.extra, contactoCobro(cli?.telefono, textoCobroPrestamo(p, est, { nombre, trato: cli?.trato, hoy }), p.clienteId));
   // C1 y V2: si el abono no deja al día, la fila sigue en Hoy con sus botones (vencida solo si de verdad hay atraso).
@@ -62,7 +62,7 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
     item.detalle = atrasado ? `Abonó ${$(pagadoHoy)} hoy · aún debe ${n} cuota${plural(n, '', 's')} · ${$(debe)}` : `Abonó ${$(pagadoHoy)} hoy · faltan ${$(debe)}`;
     item.extra.pagoId = marcaHoy.pagoId; item.extra.debia = m.debia; item.extra.pagadoHoy = pagadoHoy;
     item.acciones = [
-      { clave: 'pago', texto: `Pagó ${$(debe)}`, variante: 'primario' },
+      { clave: 'pago', texto: `Me pagó ${$(debe)}`, variante: 'primario' },
       { clave: 'otro', texto: 'Otro valor', variante: 'secundario' },
       { clave: 'nopago', texto: 'No pagó', variante: 'texto' },
       { clave: 'deshacer', texto: 'Deshacer abono', variante: 'texto' },
@@ -87,7 +87,7 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
   if (futura) {
     if (cuota.abonado > 0) item.detalle = `Abonó ${$(cuota.abonado)} · falta ${$(cuota.faltante)}`;
     item.extra.valorFutura = cuota.faltante; // el botón paga ESTE valor, no el sugerido de la cuota más próxima
-    item.acciones = [{ clave: 'pago', texto: `Ya llegó · ${$(cuota.faltante)}`, variante: 'primario' }];
+    item.acciones = [{ clave: 'pago', texto: `Me pagó ${$(cuota.faltante)}`, variante: 'primario' }];
     return item;
   }
   if (cuota.fecha <= hoy) {
@@ -96,7 +96,7 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
       item.detalle = `Debe ${n} cuota${plural(n, '', 's')} · ${est.diasAtraso} día${plural(est.diasAtraso, '', 's')}${recargo ? ` · recargo ${$(recargo)}` : ''}`;
     } else if (recargo) item.detalle = `Recargo ${$(recargo)}`;
     item.acciones = [
-      { clave: 'pago', texto: `Pagó · ${$(sugerido)}`, variante: 'primario' },
+      { clave: 'pago', texto: `Me pagó ${$(sugerido)}`, variante: 'primario' },
       { clave: 'otro', texto: 'Otro valor', variante: 'secundario' },
       { clave: 'nopago', texto: 'No pagó', variante: 'texto' },
     ];
@@ -136,7 +136,7 @@ function fechas(datos, { desde, hasta, hoy }) {
     const cliF = datos.clientes.find((c) => c.id === p.clienteId);
     items.push({
       clave: `fiado:${p.id}`, modulo: 'prestamos', tipo: 'cobro', fecha: p.fechaCobro, titulo: `Cobrar fiado: ${nombreDe(datos, p)}`,
-      detalle: `Debe ${$(saldo)}`, monto: saldo, vencido: p.fechaCobro < hoy, acciones: [{ clave: 'abonar', texto: 'Abonar' }],
+      detalle: `Debe ${$(saldo)}`, monto: saldo, vencido: p.fechaCobro < hoy, acciones: [{ clave: 'abonar', texto: 'Me abonó' }],
       extra: { prestamoId: p.id, nombre: nombreDe(datos, p), barrio: cliF?.direccion || '', ...contactoCobro(cliF?.telefono, textoCobroPrestamo(p, est, { nombre: cliF?.nombre, trato: cliF?.trato, hoy }), p.clienteId) },
     });
   }
@@ -163,7 +163,7 @@ function fechas(datos, { desde, hasta, hoy }) {
       // debia 0: la promesa no suma a «lo que tocaba cobrar hoy».
       extra: { prestamoId: p.id, clienteId: p.clienteId, nombre: nombreDe(datos, p), barrio: cli?.direccion || '', debia: 0, promesa,
         ...contactoCobro(cli?.telefono, textoCobroPrestamo(p, est, { nombre: nombreDe(datos, p), trato: cli?.trato, hoy }), p.clienteId) },
-      acciones: [{ clave: 'pago', texto: `Pagó · ${$(sugerido)}`, variante: 'primario' }, { clave: 'otro', texto: 'Otro valor', variante: 'secundario' }],
+      acciones: [{ clave: 'pago', texto: `Me pagó ${$(sugerido)}`, variante: 'primario' }, { clave: 'otro', texto: 'Otro valor', variante: 'secundario' }],
     });
   }
   const vistos = new Set(); // una misma clave no puede salir dos veces

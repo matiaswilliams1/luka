@@ -29,7 +29,7 @@ const pagosDe = (d, id) => (d.pagosDeuda || []).filter((p) => p.deudaId === id);
 const cuentaPorDefecto = (d, valor) => cuentaDePago(d, valor).id;
 
 const tonoEstado = { 'al-dia': 'ok', atrasada: 'peligro', pagada: 'luka', cerrada: 'neutro' };
-const textoEstado = { 'al-dia': 'Al día', atrasada: 'Atrasada', pagada: 'Pagada', cerrada: 'Cerrada' };
+const textoEstado = { 'al-dia': 'Al día', atrasada: 'Atrasada', pagada: 'Pagada', cerrada: 'Ya no la debo' };
 
 // Lo que se dice de la tasa en la ficha y en el formulario. En plazos cortos, cuánto se paga y a cuánto equivale al mes (X38).
 function infoTasa(x, pagos = []) {
@@ -167,17 +167,17 @@ async function renderDeudas(cont) {
           derecha: html`<span class="dt-der">${formatoPesos(cap)}${etiqueta(textoEstado[e.estado], tonoEstado[e.estado])}</span>`,
           avatar: x.tipoAcreedor === 'persona' ? '🧑' : iconoBanco(x.acreedor) || (x.tipoAcreedor === 'banco' ? '🏦' : '🧾'), ruta: `deuda?id=${x.id}`,
         }))}</div>` : listaVacia({ icono: '🧾', titulo: 'No tienes deudas anotadas', texto: 'Anota un préstamo del banco o de una persona para ver cuánto falta y cuándo pagar.' })}
-        ${cerradas.length ? html`<details class="detalles"><summary>Cerradas a mano (${cerradas.length})</summary><div class="lista">${cerradas.map((x) => fila({ titulo: x.acreedor, subtitulo: x.fechaEstado ? `Cerrada el ${formatoFecha(x.fechaEstado)}` : 'Cerrada', avatar: '🗂️', ruta: `deuda?id=${x.id}` }))}</div></details>` : ''}
+        ${cerradas.length ? html`<details class="detalles"><summary>Ya no las debo (${cerradas.length})</summary><div class="lista">${cerradas.map((x) => fila({ titulo: x.acreedor, subtitulo: x.fechaEstado ? `Ya no la debo desde el ${formatoFecha(x.fechaEstado)}` : 'Ya no la debo', avatar: '🗂️', ruta: `deuda?id=${x.id}` }))}</div></details>` : ''}
       </section>`;
   const lasTarjetas = html`
       <section class="pila pila--chica">
         <div class="hilera hilera--entre"><h2 class="seccion-titulo">Tarjetas de crédito</h2>${boton('Nueva tarjeta', { chico: true, attrs: { 'data-accion': 'nueva-tarjeta' } })}</div>
         ${tarjetas.length ? html`<div class="lista">${tarjetas.map(({ t, e }) => fila({
           titulo: t.ultimos4 ? `${t.nombre} ••${t.ultimos4}` : t.nombre,
-          subtitulo: textoPagoTarjeta(pagoDe.get(t.id)),
-          derecha: formatoPesos(e.saldo), avatar: iconoBanco(t.banco, t.nombre) || '💳', ruta: `tarjeta?id=${t.id}`,
+          subtitulo: html`<strong>Libre ${formatoPesos(e.cupoDisponible)}</strong><br>${textoPagoTarjeta(pagoDe.get(t.id))}`,
+          derecha: html`<div class="derecha"><div class="texto-3">Debes</div>${formatoPesos(e.saldo)}</div>`, avatar: iconoBanco(t.banco, t.nombre) || '💳', ruta: `tarjeta?id=${t.id}`,
         }))}</div>` : listaVacia({ icono: '💳', titulo: tarjetasArchivadas.length ? 'No tienes tarjetas activas' : 'No tienes tarjetas anotadas', texto: 'Anota tu tarjeta (sin el número completo) para ver tu cupo, tu extracto y cuánto te cuestan los intereses.' })}
-        ${tarjetasArchivadas.length ? html`<details class="detalles"><summary>Archivadas (${tarjetasArchivadas.length})</summary><div class="lista">${tarjetasArchivadas.map((t) => fila({ titulo: t.nombre, subtitulo: 'Archivada', avatar: '🗂️', ruta: `tarjeta?id=${t.id}` }))}</div></details>` : ''}
+        ${tarjetasArchivadas.length ? html`<details class="detalles"><summary>Ocultas (${tarjetasArchivadas.length})</summary><div class="lista">${tarjetasArchivadas.map((t) => fila({ titulo: t.nombre, subtitulo: 'Oculta', avatar: '🗂️', ruta: `tarjeta?id=${t.id}` }))}</div></details>` : ''}
       </section>`;
 
   // Quien tiene tarjetas entró por «Tarjetas»: van de primeras.
@@ -248,7 +248,7 @@ async function renderDeuda(cont, { id }) {
     <div class="pila pila--grande">
       <div class="tarjeta pila">
         <div class="hilera hilera--entre"><h2 class="dt-titulo">${x.acreedor}</h2>${etiqueta(textoEstado[e.estado], tonoEstado[e.estado])}</div>
-        <div class="texto-2">${x.estado === 'cerrada' ? 'Lo que faltaba cuando la cerraste' : 'Lo que debes hoy'} ${ayuda('deuda-saldo')}</div>
+        <div class="texto-2">${x.estado === 'cerrada' ? 'Lo que faltaba cuando dejaste de deberla' : 'Lo que debes hoy'} ${ayuda('deuda-saldo')}</div>
         ${cifra(debeHoy, { tam: 'xl' })}
         ${e.saldo > debeHoy ? html`<div class="texto-2 dt-pequeno">Si pagas todas las cuotas que faltan: ${formatoPesos(e.saldo)} (incluye ${formatoPesos(e.saldo - debeHoy)} de intereses que aún no se causan).</div>` : ''}
         ${barraPagado(e.pagado, e.pagado + e.saldo)}
@@ -263,21 +263,21 @@ async function renderDeuda(cont, { id }) {
       </div>
 
       <div class="hilera hilera--envolver">
-        ${e.estado !== 'pagada' && e.estado !== 'cerrada' ? boton('Registrar pago', { attrs: { 'data-accion': 'pagar' } }) : ''}
-        ${e.saldo > 0 && e.estado !== 'cerrada' ? boton('Abono extra', { variante: 'secundario', attrs: { 'data-accion': 'abono' } }) : ''}
+        ${e.estado !== 'pagada' && e.estado !== 'cerrada' ? boton('Ya pagué', { attrs: { 'data-accion': 'pagar' } }) : ''}
+        ${e.saldo > 0 && e.estado !== 'cerrada' ? boton('Hice un abono extra', { variante: 'secundario', attrs: { 'data-accion': 'abono' } }) : ''}
         ${boton('Editar', { variante: 'texto', attrs: { 'data-accion': 'editar' } })}
         ${x.estado === 'cerrada'
-          ? boton('Reabrir', { variante: 'texto', attrs: { 'data-accion': 'reabrir' } })
-          : e.estado !== 'pagada' ? boton('Cerrar deuda', { variante: 'texto', attrs: { 'data-accion': 'cerrar' } }) : ''}
+          ? boton('La sigo debiendo', { variante: 'texto', attrs: { 'data-accion': 'reabrir' } })
+          : e.estado !== 'pagada' ? boton('Ya no la debo', { variante: 'texto', attrs: { 'data-accion': 'cerrar' } }) : ''}
       </div>
 
       <section class="pila pila--chica">
-        <h2 class="seccion-titulo">Cronograma · ${TEXTO_FREC[x.frecuencia]}</h2>
+        <h2 class="seccion-titulo">Cuotas · ${TEXTO_FREC[x.frecuencia]}</h2>
         <div class="dt-cronograma">${e.cuotas.map((c) => html`
           <div class="dt-cuota${c.estado === 'pagada' ? ' dt-cuota--pagada' : ''}">
             <span class="dt-cuota__n">${c.n}</span><span>${formatoFecha(c.fecha)}</span>
             <span class="dt-cuota__monto">${formatoPesos(c.monto)}</span>
-            ${etiqueta(c.estado === 'pagada' ? 'Pagada' : x.estado === 'cerrada' ? 'Cerrada' : (c.estado === 'vencida' ? 'Atrasada' : c.estado === 'hoy' ? 'Hoy' : c.abonado > 0 ? '' : 'Pendiente') + (c.abonado > 0 ? `${c.estado === 'pendiente' ? 'Falta' : ' · falta'} ${formatoPesos(c.faltante)}` : ''), c.estado === 'pagada' ? 'ok' : x.estado === 'cerrada' ? 'neutro' : c.estado === 'vencida' ? 'peligro' : c.estado === 'hoy' ? 'alerta' : 'neutro')}
+            ${etiqueta(c.estado === 'pagada' ? 'Pagada' : x.estado === 'cerrada' ? 'Ya no se paga' : (c.estado === 'vencida' ? 'Atrasada' : c.estado === 'hoy' ? 'Hoy' : c.abonado > 0 ? '' : 'Pendiente') + (c.abonado > 0 ? `${c.estado === 'pendiente' ? 'Falta' : ' · falta'} ${formatoPesos(c.faltante)}` : ''), c.estado === 'pagada' ? 'ok' : x.estado === 'cerrada' ? 'neutro' : c.estado === 'vencida' ? 'peligro' : c.estado === 'hoy' ? 'alerta' : 'neutro')}
           </div>`)}</div>
       </section>
 
@@ -300,11 +300,11 @@ async function renderDeuda(cont, { id }) {
     editar: () => abrirFormDeuda({ id: x.id }),
     'editar-pago': (el) => abrirPagarDeuda(x.id, { pagoId: el.dataset.id }),
     cerrar: async () => {
-      if (!(await confirmar({ titulo: 'Cerrar deuda', mensaje: 'Úsalo si la refinanciaste o te la perdonaron. Deja de pedirte pagos y de contar en lo que debes. El historial se conserva.', aceptar: 'Cerrar deuda' }))) return;
+      if (!(await confirmar({ titulo: '¿Ya no debes esta plata?', mensaje: 'Úsalo si la refinanciaste o te la perdonaron. Deja de pedirte pagos y de contar en lo que debes. El historial se conserva.', aceptar: 'Ya no la debo' }))) return;
       await store.actualizar('deudas', x.id, { estado: 'cerrada', fechaEstado: hoy() });
-      toast('Deuda cerrada', { tipo: 'info' });
+      toast('Listo, ya no la debes', { tipo: 'info' });
     },
-    reabrir: async () => { await store.actualizar('deudas', x.id, { estado: 'activa', fechaEstado: null }); toast('Deuda reabierta', { tipo: 'ok' }); },
+    reabrir: async () => { await store.actualizar('deudas', x.id, { estado: 'activa', fechaEstado: null }); toast('Listo, la sigues debiendo', { tipo: 'ok' }); },
     borrar: async () => {
       // X50: una deuda de mercancía fiada se borra junto con su compra; si no, las unidades quedan sin que nadie las haya pagado.
       const movs = store.datos().movInventario || [];
@@ -316,7 +316,7 @@ async function renderDeuda(cont, { id }) {
         : compra ? `${producto ? `«${producto.nombre}»` : 'mercancía'} (${compra.unidades} unidad${compra.unidades === 1 ? '' : 'es'})` : '';
       const sinEllas = movs.filter((m) => !compras.includes(m));
       if (compras.some((m) => { const p = store.obtener('productos', m.productoId); return p && estadoProducto(p, sinEllas).minUnidades < 0; })) {
-        toast(`No se puede borrar: esta deuda es de la compra de ${mercancia} y ya vendiste parte.${x.estado !== 'cerrada' && e.estado !== 'pagada' ? ' Si ya no la debes, toca «Cerrar deuda».' : ''}`, { tipo: 'error', duracion: 8000 });
+        toast(`No se puede borrar: esta deuda es de la compra de ${mercancia} y ya vendiste parte.${x.estado !== 'cerrada' && e.estado !== 'pagada' ? ' Si ya no la debes, toca «Ya no la debo».' : ''}`, { tipo: 'error', duracion: 8000 });
         return;
       }
       const conPagos = pagos.length ? ` y ${pagos.length === 1 ? 'su pago' : `sus ${pagos.length} pagos`}` : '';
@@ -590,7 +590,7 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
   const tipoIni = editado ? editado.tipo : tipo;
 
   return hojaForm({
-    titulo: editado ? (editado.tipo === 'abono' ? 'Editar abono' : 'Editar pago') : 'Pago de deuda',
+    titulo: editado ? (editado.tipo === 'abono' ? 'Editar abono' : 'Editar pago') : tipo === 'abono' ? 'Hice un abono extra' : 'Pagué una deuda',
     contenido: html`
       <form class="pila" novalidate>
         ${editado ? html`<p class="texto-2">${inicial?.acreedor}</p><input type="hidden" name="deudaId" value="${did}">`
@@ -600,10 +600,10 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
         <div class="p-vista-previa" data-vista aria-live="polite"></div>
         <div data-aviso-atraso role="status"></div>
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || h, requerido: true, max: h })}
-        ${selector({ nombre: 'cuentaId', etiqueta: 'Sale de la cuenta', opciones: opcionesCuentas(d0, { incluir: editado?.cuentaId }), valor: editado?.cuentaId || cuentaPorDefecto(d0, sugerir(inicial, tipoIni)), requerido: true })}
+        ${selector({ nombre: 'cuentaId', etiqueta: 'Lo pagué con', opciones: opcionesCuentas(d0, { incluir: editado?.cuentaId }), valor: editado?.cuentaId || cuentaPorDefecto(d0, sugerir(inicial, tipoIni)), requerido: true })}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         <p class="texto-2 dt-pequeno">Un abono extra quita las últimas cuotas con sus intereses: terminas antes y las de ahora no cambian.</p>
-        ${boton(editado ? 'Guardar cambios' : 'Registrar pago', { tipo: 'submit', bloque: true })}
+        ${boton(editado ? 'Guardar cambios' : 'Guardar pago', { tipo: 'submit', bloque: true })}
         ${editado ? html`<div class="dt-borrar">${boton('Borrar', { variante: 'texto', bloque: true, attrs: { 'data-eliminar': '1' } })}</div>` : ''}
       </form>`,
   }, (el, cerrar) => {
@@ -616,7 +616,7 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
     const avisarAtraso = (n) => {
       if (cajaAtraso.dataset.n === String(n)) return;
       cajaAtraso.dataset.n = n;
-      montar(cajaAtraso, n > 0 ? html`<div class="banner banner--alerta pila pila--chica"><span class="banner__texto">Ojo: con este abono sigues atrasado en ${formatoPesos(n)}.</span>${boton(`Pagar lo atrasado (${formatoPesos(n)})`, { variante: 'secundario', bloque: true, attrs: { 'data-atrasado': n } })}</div>` : '');
+      montar(cajaAtraso, n > 0 ? html`<div class="banner banner--alerta pila pila--chica"><span class="banner__texto">Ojo: con este abono sigues atrasado en ${formatoPesos(n)}.</span>${boton(`Poner lo atrasado (${formatoPesos(n)})`, { variante: 'secundario', bloque: true, attrs: { 'data-atrasado': n } })}</div>` : '');
     };
     const pintarVista = () => {
       const y = deudaActual(); if (!y) { vista.textContent = ''; return; }
@@ -715,7 +715,7 @@ export async function pagueRapido(deudaId, valor) {
   const c = await store.crear('pagosDeuda', { deudaId, tipo: 'pago', valor: monto, fecha: h, cuentaId: cuentaElegida, nota: '' });
   celebrar('¡Pago registrado!');
   const nombreCuenta = d.cuentas.find((k) => k.id === cuentaElegida)?.nombre;
-  toast(`Pagaste ${formatoPesos(monto)} a ${y.acreedor}${nombreCuenta ? ` · de ${nombreCuenta}` : ''}`, { tipo: 'ok', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
+  toast(`Pagaste ${formatoPesos(monto)} a ${y.acreedor}${nombreCuenta ? ` · se anotó en ${nombreCuenta}` : ''}`, { tipo: 'ok', duracion: 6000, accion: { texto: 'Deshacer', alTocar: async () => {
     try { await store.borrar('pagosDeuda', c.id); toast('Listo, se deshizo', { tipo: 'ok' }); }
     catch (e) { console.error('Deshacer pago:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
   } } });

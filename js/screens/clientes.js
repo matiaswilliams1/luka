@@ -11,7 +11,7 @@ import { estadoPrestamo, lineaCuentaAbierta } from '../core/prestamos.js';
 import { porDevolver } from '../core/inventario.js';
 import {
   loQueDebe, enlaceWhatsApp, textoRecordatorio, fechaDeCobro, cobrosDelCliente, quienMeDebe, historialCliente,
-  resumenAnualCliente, fotosHuerfanas, textoEstadoCuenta, textoCobroPersona, nombreSaludo, lineaAlDia, formatoTelefono, enlaceWhatsAppLibre,
+  resumenAnualCliente, fotosHuerfanas, textoEstadoCuenta, textoCobroPersona, nombreSaludo, lineaAlDia, formatoTelefono, enlaceWhatsAppLibre, SOLO_ABREN,
   clientesEnRuta, moverEnRuta, agruparPorBarrio, unirRuta,
 } from '../core/clientes.js';
 import { palabrasCredito } from '../core/perfil.js';
@@ -91,7 +91,7 @@ function filasClientes(d, hoyF) {
   if (!lista.length) {
     return d.clientes.length
       ? listaVacia({ icono: '🔍', titulo: 'Sin resultados', texto: 'Prueba con otro nombre.' })
-      : listaVacia({ icono: '🙋', titulo: `Aún no tienes ${palabra().toLowerCase()}`, texto: 'Se crean solos al registrar un préstamo, una venta a crédito o un servicio. También puedes crearlos aquí.' });
+      : listaVacia({ icono: '🙋', titulo: `Aún no tienes ${palabra().toLowerCase()}`, texto: 'Se crean solos al registrar un préstamo, una venta a crédito o un trabajo. También puedes crearlos aquí.' });
   }
   return html`<div class="lista">${lista.map((c) => {
     const total = c.debe;
@@ -192,16 +192,17 @@ function renderCliente(cont, { id } = {}) {
         <div>
           <div class="texto-2">${debe.total > 0 ? 'Te debe' : 'Total que debe'}${lineaDeuda ? html` · <span class="${persona.diasAtraso > 0 ? 'cb-rojo' : ''}">${lineaDeuda}</span>` : ''}</div>
           ${cifra(debe.total, { tam: 'xl' })}
-          ${(anual.facturado || anual.cobrado) ? html`<div class="texto-2">${anual.soloPrestamos ? `Le he prestado este año ${formatoPesos(anual.prestado)}` : `Facturado este año ${formatoPesos(anual.facturado)}`} · Cobrado ${formatoPesos(anual.cobrado)}</div>` : ''}
+          ${(anual.facturado || anual.cobrado) ? html`<div class="texto-2">${anual.soloPrestamos ? `Le he prestado este año ${formatoPesos(anual.prestado)}` : `Cuentas de este año ${formatoPesos(anual.facturado)}`} · Me ha pagado ${formatoPesos(anual.cobrado)}</div>` : ''}
         </div>
         <div class="hilera hilera--envolver cb-acciones">
           ${wa ? html`<a class="btn btn--primario btn--chico" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
           ${c.telefono ? html`<a class="btn btn--secundario btn--chico" href="tel:${c.telefono}">Llamar</a>` : ''}
           ${boton('Estado de cuenta', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'copiar-cuenta' } })}
-          ${hayFiado ? boton('Abonar a la cuenta', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'abonar-fiado' } }) : ''}
+          ${hayFiado ? boton('Me abonó', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'abonar-fiado' } }) : ''}
           ${conSaldo.length ? boton('Quedó de pagar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'quedo' } }) : ''}
           ${boton('Editar', { variante: 'secundario', chico: true, icono: 'editar', attrs: { 'data-accion': 'editar' } })}
         </div>
+        <p class="texto-3">${SOLO_ABREN}</p>
       </div>
 
       ${(c.telefono || (usaPrestamos && c.cedula) || c.direccion || c.notas || (usaPrestamos && c.fiador)) ? html`
@@ -226,11 +227,11 @@ function renderCliente(cont, { id } = {}) {
       </div>` : ''}
 
       ${debe.servicios.length ? html`<div class="pila pila--chica">
-        <div class="seccion-titulo">Servicios por cobrar · ${formatoPesos(debe.totalServicios)}</div>
+        <div class="seccion-titulo">Trabajos por cobrar · ${formatoPesos(debe.totalServicios)}</div>
         <div class="lista">${debe.servicios.map((s) => html`<div class="cb-servicio">
           <div class="cb-servicio__fila">
             <div><div class="negrita">${s.descripcion}</div><div class="texto-3">${formatoPesos(s.valor)} · ${s.fechaVence ? 'vence el ' + formatoCorto(s.fechaVence) : 'sin fecha de cobro'}</div></div>
-            ${boton('Cobrar', { variante: 'cobra', chico: true, attrs: { 'data-accion': 'cobrar-servicio', 'data-id': s.id } })}
+            ${boton('Me pagó', { variante: 'cobra', chico: true, attrs: { 'data-accion': 'cobrar-servicio', 'data-id': s.id } })}
           </div>
           ${contacto(s.id)}
         </div>`)}</div>
@@ -350,7 +351,7 @@ export function abrirHojaCuenta(texto, telefono) {
     ancho: 'ancho',
     contenido: html`<div class="pila cb-cuenta">
       <textarea class="cb-cuenta__texto" readonly rows="${Math.min(24, String(texto).split('\n').length + 1)}" aria-label="Estado de cuenta">${texto}</textarea>
-      <a class="btn btn--primario btn--bloque" href="${enlaceWhatsAppLibre(telefono, texto)}" target="_blank" rel="noopener">Enviar por WhatsApp</a>
+      <a class="btn btn--primario btn--bloque" href="${enlaceWhatsAppLibre(telefono, texto)}" target="_blank" rel="noopener">Abrir en WhatsApp</a>
       ${boton('Copiar', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'copiar' } })}
       ${boton('Imprimir o guardar PDF', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'imprimir' } })}
     </div>`,

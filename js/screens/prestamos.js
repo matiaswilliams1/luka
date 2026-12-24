@@ -214,7 +214,7 @@ function renderDetalle(cont, { id } = {}) {
       ${!cerrado && promesaVigente(p, pagos, hoyF) ? html`<div class="banner banner--info" role="status">${textoPromesa(promesaVigente(p, pagos, hoyF), hoyF)}.</div>` : ''}
 
       ${!cerrado ? html`<div class="hilera hilera--envolver">
-        ${boton('Registrar pago', { attrs: { 'data-accion': 'pagar' } })}
+        ${boton('Me pagó', { attrs: { 'data-accion': 'pagar' } })}
         ${puedeMarcarNoPago(p, hoyF) ? boton('No pagó', { variante: 'secundario', attrs: { 'data-accion': 'nopago' } }) : ''}
         ${p.estado === 'activo' ? boton('Quedó de pagar', { variante: 'secundario', attrs: { 'data-accion': 'promesa' } }) : ''}
         ${wa ? html`<a class="btn btn--secundario" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
@@ -253,7 +253,7 @@ function renderDetalle(cont, { id } = {}) {
       </div>
 
       ${abierta ? '' : html`<details class="detalles">
-        <summary>Cronograma (${est.cuotas.length} cuota${est.cuotas.length === 1 ? '' : 's'})</summary>
+        <summary>Cuotas (${est.cuotas.length})</summary>
         <div class="p-cronograma">
           ${est.cuotas.map((q) => html`
             <div class="p-cuota">

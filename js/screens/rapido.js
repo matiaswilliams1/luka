@@ -32,7 +32,7 @@ export async function abrirRapido({ modo = 'venta' } = {}) {
   let despues = null; // lo que se abre al cerrar (fiado)
 
   await hojaForm({
-    titulo: servicio ? 'Hice un servicio' : 'Venta rápida',
+    titulo: servicio ? 'Nuevo trabajo' : 'Venta rápida',
     contenido: html`
       <form class="pila p-rapido" novalidate>
         <div class="p-rapido-van" data-reg="van" aria-live="polite"></div>

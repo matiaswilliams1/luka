@@ -171,7 +171,9 @@ export function proximoCobro(items, hoy) {
   return { fecha, monto: del.reduce((s, it) => s + it.monto, 0), items: del };
 }
 
-export const nombrePago = (it) => String(it.titulo || '').replace(/^Pagar( tarjeta)?: /, '');
+// En pantalla va el nombre solo: «Pagar: X» y «Cobrar: X» son para el calendario, donde no hay un botón que lo diga.
+export const nombrePago = (it) => String(it.titulo || '').replace(/^Pagar(le a| tarjeta:|:) /, '');
+export const nombreItem = (it) => (it.tipo === 'cobro' ? it.extra?.nombre || String(it.titulo || '').replace(/^(Cobrar( comisión| fiado)?|Recibir): /, '') : nombrePago(it));
 
 // Una línea útil arriba de Inicio: lo atrasado manda; lo demás se turna de un día a otro. `items`: lo de hoy y lo que viene.
 export function fraseDelDia({ hoy, items = [], movimientos = [], recurrentes = [], falta = false, consejoDeuda = null }) {

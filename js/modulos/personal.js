@@ -19,10 +19,10 @@ function confirmarAdelantado(rec, fecha, cuentaRec) {
   return new Promise((resolver) => {
     let res = null;
     const { cerrada } = abrirHoja({
-      titulo: gasto ? '¿Pagar por adelantado?' : '¿Ya te pagaron por adelantado?',
+      titulo: gasto ? '¿Ya lo pagaste por adelantado?' : '¿Ya te pagaron por adelantado?',
       contenido: html`<form class="pila" novalidate>
         <p class="texto-2">${textoAdelantado(rec, fecha, hoy())}</p>
-        <label class="campo"><span class="campo__etiqueta">${gasto ? 'Sale de' : 'Entra a'}</span>
+        <label class="campo"><span class="campo__etiqueta">${gasto ? 'Lo pagué con' : 'Entró a'}</span>
           <select class="campo__control" name="cuenta">${cuentas.map((c) => html`<option value="${c.id}" ${c.id === cuentaRec ? 'selected' : ''}>${c.nombre}</option>`)}</select></label>
         ${boton(gasto ? 'Sí, ya lo pagué' : 'Sí, ya me pagaron', { tipo: 'submit', bloque: true })}
         ${boton('Cancelar', { variante: 'texto', bloque: true, attrs: { 'data-cerrar': true } })}
@@ -53,7 +53,7 @@ async function marcar(rec, fecha) {
   const m = await store.crear('movimientos', movimiento);
   await store.actualizar('recurrentes', rec.id, cambios);
   const nomCuenta = store.obtener('cuentas', cuentaId)?.nombre;
-  toast(`${gasto ? 'Pagado' : 'Recibido'}: ${rec.nombre} ${formatoPesos(movimiento.valor)}${nomCuenta ? ` · ${gasto ? 'de' : 'a'} ${nomCuenta}` : ''}`, {
+  toast(`${gasto ? 'Pagado' : 'Recibido'}: ${rec.nombre} ${formatoPesos(movimiento.valor)}${nomCuenta ? ` · se anotó en ${nomCuenta}` : ''}`, {
     tipo: 'ok', duracion: 6000,
     accion: { texto: 'Deshacer', alTocar: () => deshacerPagoFijo(rec.id, m.id, previa) },
   });
@@ -92,14 +92,14 @@ registrarModulo({
   orden: 0, siempre: true, oculto: true,
   enlaces: [
     { texto: 'Gastos e ingresos fijos', emoji: '🔁', ruta: 'recurrentes' },
-    { texto: 'Agenda', emoji: '📅', ruta: 'agenda' },
+    { texto: 'Por pagar', emoji: '📅', ruta: 'agenda' },
   ],
   registrar: [
     { clave: 'gasto', emoji: '💸', texto: 'Gasto', abrir: () => abrirMovimiento({ tipo: 'gasto' }) },
     { clave: 'ingreso', emoji: '💰', texto: 'Ingreso', abrir: () => abrirMovimiento({ tipo: 'ingreso' }) },
-    { clave: 'transferencia', emoji: '🔁', texto: 'Transferencia', abrir: () => abrirMovimiento({ tipo: 'transferencia' }) },
+    { clave: 'transferencia', emoji: '🔁', texto: 'Pasé plata a otra cuenta', abrir: () => abrirMovimiento({ tipo: 'transferencia' }) },
     { clave: 'fijo', emoji: '📆', texto: 'Gasto o ingreso fijo', abrir: () => abrirFormRecurrente() },
-    { clave: 'cuadrar', emoji: '⚖️', texto: 'Cuadrar cuentas', abrir: async () => (await import('../screens/cierre.js')).abrirCierre(), si: (d) => (d.cuentas || []).some((c) => !c.deleted && !c.archivada) },
+    { clave: 'cuadrar', emoji: '⚖️', texto: 'Revisar saldos', abrir: async () => (await import('../screens/cierre.js')).abrirCierre(), si: (d) => (d.cuentas || []).some((c) => !c.deleted && !c.archivada) },
   ],
   fechas: (datos, o) => fechasRecurrentes(datos, o),
   async ejecutar(clave, item) {

@@ -91,21 +91,21 @@ export function bloqueGanancia(filas) {
     const suelto = g.sueltoSinCosto || 0;
     const noSe = suelto > 0 && g.teDejo <= 0; // con ventas sin costo no se puede decir que perdió
     const pierde = g.teDejo < 0 && !noSe;
-    const soloIntereses = g.vendiste === 0 && (g.intereses > 0 || g.noPagaron > 0); // prestamista: no hubo ventas, solo intereses; sin «Facturaste $0» ni un 100 % sin sentido
+    const soloIntereses = g.vendiste === 0 && (g.intereses > 0 || g.noPagaron > 0); // prestamista: no hubo ventas, solo intereses; sin «Trabajaste por $0» ni un 100 % sin sentido
     return html`<section class="tarjeta pila pila--chica di-ganancia" aria-label="Ganancia de ${g.nombre}">
       <h3 class="tarjeta__titulo">${g.nombre}</h3>
       ${soloIntereses ? '' : g.servicios > 0 && g.productos > 0
         ? lineas([['Servicios', g.servicios], ['Productos', g.productos], ['Otras ventas', g.vendiste - g.servicios - g.productos]])
-        : html`<div class="di-linea"><span>${g.conVentas ? 'Vendiste' : 'Facturaste'}</span><strong>${formatoPesos(g.vendiste)}</strong></div>`}
+        : html`<div class="di-linea"><span>${g.conVentas ? 'Vendiste' : 'Trabajaste por'}</span><strong>${formatoPesos(g.vendiste)}</strong></div>`}
       ${g.fiadoSinCosto > 0 ? html`<p class="texto-2 di-nota di-gris">Además fiaste ${formatoPesos(g.fiadoSinCosto)} sin anotar el costo: no se cuenta en la ganancia</p>` : ''}
       ${[['Intereses cobrados', g.intereses - (g.mora || 0)], ['Mora cobrada', g.mora || 0]].filter(([, v]) => v > 0).map(([t, v], i) => html`<div class="di-linea"><span class="${soloIntereses ? '' : 'texto-2'}">${soloIntereses && !i ? t : `+ ${t}`}</span><strong>${formatoPesos(v)}</strong></div>`)}
       ${lineas([['− Costo de lo vendido', g.costo - g.perdido], ['− Mercancía perdida', g.perdido]])}
       ${g.negocioId === 'neg-personal' ? '' : html`<div class="di-linea"><span class="texto-2">− Gastos del negocio</span><strong>${formatoPesos(g.gastos)}</strong></div>`}
       ${lineas([['− La parte de tu equipo o socios', g.equipo], ['− Comprado con tarjeta (se paga después)', g.conTarjeta], ['− Prestado que no te pagaron', g.noPagaron]])}
       ${suelto > 0 ? html`<p class="texto-2 di-nota di-gris">${noSe ? `No sabemos cuánto ganaste: hay ${formatoPesos(suelto)} en ventas sin costo anotado` : `Sin contar ${formatoPesos(suelto)} sin costo anotado`}</p>` : ''}
-      ${noSe ? '' : html`<div class="di-linea di-linea--total ${pierde ? 'di-cambio--baja' : 'di-cambio--sube'}"><span>${pierde ? '= Perdiste' : g.sinCobrar > 0 ? '= Ganancia facturada' : '= Te dejó'}</span><strong>${formatoPesos(Math.abs(g.teDejo))}${g.porcentaje === null || soloIntereses ? '' : ` (${g.porcentaje} %)`}</strong></div>`}
-      ${g.sinCobrar > 0 && !pierde ? html`<div class="di-linea"><span class="texto-2">Ya cobrado de lo facturado</span><strong>${formatoPesos(Math.max(0, g.vendiste + g.intereses - g.sinCobrar - g.ventaNoPagada))}</strong></div>` : ''}
-      ${g.sinCobrar > 0 ? html`<p class="texto-2 di-nota di-gris">De esto, facturado sin cobrar: ${formatoPesos(g.sinCobrar)}</p>` : ''}
+      ${noSe ? '' : html`<div class="di-linea di-linea--total ${pierde ? 'di-cambio--baja' : 'di-cambio--sube'}"><span>${pierde ? '= Perdiste' : g.sinCobrar > 0 ? '= Te deja cuando te paguen' : '= Te dejó'}</span><strong>${formatoPesos(Math.abs(g.teDejo))}${g.porcentaje === null || soloIntereses ? '' : ` (${g.porcentaje} %)`}</strong></div>`}
+      ${g.sinCobrar > 0 && !pierde ? html`<div class="di-linea"><span class="texto-2">Ya te pagaron</span><strong>${formatoPesos(Math.max(0, g.vendiste + g.intereses - g.sinCobrar - g.ventaNoPagada))}</strong></div>` : ''}
+      ${g.sinCobrar > 0 ? html`<p class="texto-2 di-nota di-gris">Todavía te deben: ${formatoPesos(g.sinCobrar)}</p>` : ''}
     </section>`;
   });
 }

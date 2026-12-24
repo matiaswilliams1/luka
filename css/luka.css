@@ -142,6 +142,7 @@ img, svg { display: block; max-width: 100%; }
   transition: transform var(--dur) var(--curva), filter var(--dur);
   -webkit-user-select: none; user-select: none;
 }
+.btn > svg { flex: none; }
 .btn:active { transform: scale(.96); }
 .btn:hover { filter: brightness(1.06); }
 .btn:disabled, .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; transform: none; }

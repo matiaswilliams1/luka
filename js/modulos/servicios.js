@@ -9,11 +9,11 @@ registrarModulo({
   id: 'servicios',
   nombre: 'Trabajos por cobrar',
   emoji: '💼',
-  descripcion: 'Cobra lo que haces (asesorías, consultas, trabajos) y lleva lo que te deben',
+  descripcion: 'Anota lo que haces (asesorías, consultas, trabajos) y lleva lo que te deben',
   orden: 30,
   usaClientes: true,
   pestana: { id: 'servicios', texto: 'Trabajos por cobrar', icono: 'servicios', ruta: 'servicios' },
-  registrar: [{ clave: 'servicio', emoji: '💼', texto: 'Servicio prestado', abrir: () => abrirServicioPrestado() }],
+  registrar: [{ clave: 'servicio', emoji: '💼', texto: 'Nuevo trabajo', abrir: () => abrirServicioPrestado() }],
   fechas: (datos, { desde, hasta, hoy }) => fechasServicios(datos, { desde, hasta, hoy, cuentaId: cuentaPorDefecto(datos) }),
   ejecutar: async (clave, item) => {
     if (clave === 'cobrado') await abrirCobroServicio(item.extra.id);
@@ -24,7 +24,7 @@ registrarModulo({
   consejos: (datos, hoy) => {
     const pc = porCobrar(datos, hoy);
     if (!(pc.vencido > 0)) return [];
-    return [{ id: 'servicios-vencidos', tono: 'alerta', emoji: '💼', texto: `Tienes ${formatoPesos(pc.vencido)} en servicios por cobrar que ya vencieron`, ruta: 'servicios', prioridad: 2 }];
+    return [{ id: 'servicios-vencidos', tono: 'alerta', emoji: '💼', texto: `Tienes ${formatoPesos(pc.vencido)} en trabajos por cobrar que ya vencieron`, ruta: 'servicios', prioridad: 2 }];
   },
   editar: { serviciosPrestados: (id) => abrirServicioPrestado({ id }) },
 });

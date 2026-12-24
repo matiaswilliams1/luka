@@ -30,12 +30,12 @@ export async function abrirAbono(recId) {
   const d = store.datos(), rec = store.obtener('recurrentes', recId);
   const p = loQueFalta(rec, d.movimientos);
   return hojaForm({
-    titulo: `Abonar a ${rec.nombre}`,
+    titulo: `Pagué una parte de ${rec.nombre}`,
     contenido: html`<form class="pila" novalidate>
       <p class="texto-2">Te faltan ${formatoPesos(p.falta)}${p.abonado > 0 ? ` de ${formatoPesos(rec.valor)}` : ''} del pago del ${formatoCorto(p.fecha)}.</p>
       ${campoDinero({ nombre: 'valor', etiqueta: '¿Cuánto pagaste?', requerido: true, attrs: { autofocus: true } })}
       <p class="texto-2" data-queda aria-live="polite"></p>
-      ${selector({ nombre: 'cuentaId', etiqueta: 'Pagado desde', valor: cuentaDelFijo(d, rec), opciones: opcionesCuentas(d), requerido: true })}
+      ${selector({ nombre: 'cuentaId', etiqueta: 'Lo pagué con', valor: cuentaDelFijo(d, rec), opciones: opcionesCuentas(d), requerido: true })}
       ${boton('Guardar abono', { tipo: 'submit', bloque: true })}
     </form>`,
   }, (el, cerrar) => {
@@ -108,7 +108,7 @@ async function abrir(editado, tipoIni) {
         ${mostrarNegocio(d, editado) ? selector({ nombre: 'negocioId', etiqueta: '¿De qué negocio es?', valor: editado?.negocioId || 'neg-personal', opciones: negocios }) : ''}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         ${boton(editado ? 'Guardar cambios' : 'Guardar', { tipo: 'submit', bloque: true })}
-        ${editado?.tipo === 'gasto' && editado.activo !== false ? boton('Abonar una parte', { variante: 'secundario', bloque: true, attrs: { 'data-abonar': '1' } }) : ''}
+        ${editado?.tipo === 'gasto' && editado.activo !== false ? boton('Ya pagué una parte', { variante: 'secundario', bloque: true, attrs: { 'data-abonar': '1' } }) : ''}
         ${editado ? html`${boton(editado.activo === false ? 'Reanudar' : 'Pausar', { variante: 'secundario', bloque: true, attrs: { 'data-pausar': '1' } })}
           ${boton('Borrar', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-eliminar': '1' } })}` : ''}
       </form>`,
@@ -179,7 +179,7 @@ async function abrir(editado, tipoIni) {
       // V11: un ingreso fijo que ya existe como servicio mensual del mismo cliente se cobraría dos veces.
       if (!editado && campos.tipo === 'ingreso') {
         const dup = fijoDuplicado({ id: null, nombre: campos.nombre, clienteId: campos.clienteId }, store.datos().recurrentes);
-        if (dup && !(await confirmar({ titulo: '¿Ya lo tienes?', mensaje: `Ya tienes «${dup.nombre}» por ${formatoPesos(dup.valor)} cada mes. Si creas este también, te lo cobraríamos dos veces.`, aceptar: 'Crear igual', cancelar: 'No crear' }))) return;
+        if (dup && !(await confirmar({ titulo: '¿Ya lo tienes?', mensaje: `Ya tienes «${dup.nombre}» por ${formatoPesos(dup.valor)} cada mes. Si creas este también, te saldría dos veces.`, aceptar: 'Crear igual', cancelar: 'No crear' }))) return;
       }
       // T13: fecha ya pasada al crear → ¿ya lo pagaste? Si sí, arranca en la siguiente; si no, sale en Hoy como atrasado.
       let yaPagado = false;

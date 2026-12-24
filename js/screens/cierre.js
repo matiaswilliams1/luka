@@ -53,15 +53,15 @@ export async function abrirCierre() {
   };
 
   abrirHoja({
-    titulo: 'Cuadrar mis cuentas',
+    titulo: 'Revisar saldos',
     contenido: html`<form class="pila ci-form" novalidate>
-      ${cierreDe(d, h) ? html`<p class="texto-2">Ya cerraste hoy. Si cuentas otra vez, lo nuevo reemplaza lo que anotaste al cerrar.</p>` : ''}
+      ${cierreDe(d, h) ? html`<p class="texto-2">Ya los revisaste hoy. Si cuentas otra vez, lo nuevo reemplaza lo que anotaste antes.</p>` : ''}
       <p class="ci-resumen">Hoy entró <strong>${$p(dia.entro)}</strong> · salió <strong>${$p(dia.salio)}</strong>${ventas.vendido ? html` · Vendiste${servicios && ventas.productos === ventas.vendido ? ' en productos' : ''} <strong>${$p(ventas.vendido)}</strong>` : ''}${ventas.fiado ? html` · ${ventas.vendido ? 'Además fiaste' : 'Fiaste'} <strong>${$p(ventas.fiado)}</strong>` : ''}${servicios ? html` · Servicios <strong>${$p(servicios)}</strong>` : ''}</p>
-      ${alEquipo.map((p) => html`<p class="hilera hilera--entre ci-equipo"><span class="texto-2">A ${p.nombre} le debes <strong>${$p(p.debes)}</strong></span><a class="btn btn--secundario btn--chico ci-ver" href="#/equipo" aria-label="Pagar a ${p.nombre}">Pagar</a></p>`)}
+      ${alEquipo.map((p) => html`<p class="hilera hilera--entre ci-equipo"><span class="texto-2">A ${p.nombre} le debes <strong>${$p(p.debes)}</strong></span><a class="btn btn--secundario btn--chico ci-ver" href="#/equipo" aria-label="Ver lo que le debes a ${p.nombre}">Ver</a></p>`)}
       ${cobros && cobros.total > 0 ? html`<p class="texto-2">Debías cobrar ${$p(cobros.total)} · cobraste ${$p(cobros.cobrado)}${cobros.pendientes.length ? ` · quedaron debiendo: ${cobros.pendientes.map((p) => p.nombre).join(', ')}` : ''}</p>` : ''}
       ${bloqueCuenta(principal, 0)}
       ${otras.length ? html`<details class="ci-otras"><summary>También revisar ${otras.length === 1 ? otras[0].nombre : `${otras[0].nombre}…`}</summary><div class="pila">${otras.map((c) => bloqueCuenta(c, 1))}</div></details>` : ''}
-      ${boton('Guardar cierre', { tipo: 'submit', bloque: true })}
+      ${boton('Guardar', { tipo: 'submit', bloque: true })}
     </form>`,
     alAbrir: (hoja, cerrar) => {
       const form = hoja.querySelector('form');
@@ -133,7 +133,7 @@ async function guardar(conteos) {
       if (antes) await store.fijar('cierres', h, { fecha: h, cuentas: antes });
       else await store.borrar('cierres', h);
       if (!habiaActividad) await store.borrar('actividad', h);
-      toast('Listo, se deshizo el cierre');
+      toast('Listo, se deshizo');
     } catch (e) { console.error('Deshacer cierre:', e?.message); toast('No se pudo deshacer', { tipo: 'error' }); }
   } } });
 }

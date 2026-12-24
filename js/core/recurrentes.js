@@ -167,8 +167,8 @@ export function deshacerSalto(rec) {
 export function textoAdelantado(rec, fecha, hoy) {
   const mes = new Date(`${fecha}T12:00:00Z`).toLocaleDateString('es-CO', { month: 'long', timeZone: 'UTC' });
   return rec.tipo === 'ingreso'
-    ? `Esto registra ${rec.nombre} de ${mes} por adelantado. La plata entra hoy.`
-    : `Esto paga ${rec.nombre} de ${mes} por adelantado. La plata sale hoy.`;
+    ? `Esto anota que ya te pagaron ${rec.nombre} de ${mes}. Queda con la fecha de hoy.`
+    : `Esto anota que ya pagaste ${rec.nombre} de ${mes}. Queda con la fecha de hoy.`;
 }
 
 const sinTildes = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -251,11 +251,11 @@ export function fechasRecurrentes(datos, { desde, hasta, hoy }) {
         ruta: 'recurrentes', enCalendario: true,
         // Solo la próxima repetición se paga o se salta; las de más adelante son informativas (la acción actuaría sobre otro mes).
         acciones: esta ? [
-          { clave: 'hecho', texto: gasto ? 'Ya lo pagué' : 'Recibí el pago', variante: 'primario' },
-          ...(gasto ? [{ clave: 'abonar', texto: 'Abonar una parte', variante: 'secundario' }] : []),
+          { clave: 'hecho', texto: gasto ? 'Ya pagué' : 'Ya me pagaron', variante: 'primario' },
+          ...(gasto ? [{ clave: 'abonar', texto: 'Ya pagué una parte', variante: 'secundario' }] : []),
           { clave: 'omitir', texto: p.abonado > 0 ? 'No pagar el resto' : r.frecuencia === 'dos-al-mes' ? 'No aplica esta vez' : 'No aplica este mes', variante: 'secundario' },
         ] : [],
-        cuentaTexto: cn ? `${gasto ? 'de' : 'a'} ${cn}` : '',
+        cuentaTexto: cn ? `se anota en ${cn}` : '',
         marca: null, extra: { recId: r.id, ...(gasto ? {} : contactoFijo(datos, r, f, hoy)) },
       });
     }

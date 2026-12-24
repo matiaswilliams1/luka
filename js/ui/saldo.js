@@ -21,14 +21,14 @@ export async function elegirCuenta({ cuentaId, valor, anterior = 0, excluir = []
   const otras = opcionesPago({ cuentas: datos.cuentas, saldos, valor, cuentaId, excluir });
   let resultado = null;
   const { cerrada } = abrirHoja({
-    titulo: transferencia ? `A ${cuenta.nombre} no le alcanza para transferir` : `A ${cuenta.nombre} no le alcanza`,
+    titulo: `A ${cuenta.nombre} no le alcanza`,
     contenido: html`
       <div class="pila">
-        <p class="texto-2">Tiene ${formatoPesos(saldo)} y vas a sacar ${formatoPesos(valor)}.${otras.length ? '' : ' Ninguna otra cuenta tiene suficiente.'}</p>
+        <p class="texto-2">Tiene ${formatoPesos(saldo)} y vas a anotar ${formatoPesos(valor)}.${otras.length ? '' : ' Ninguna otra cuenta tiene suficiente.'}</p>
         <div class="rc-botones">
           ${otroValor ? boton('Pagué otro valor', { bloque: true, attrs: { 'data-otro': true } }) : ''}
-          ${otras.map((o) => boton(`${transferencia ? 'Transferir desde' : 'Pagar con'} ${o.nombre} (${formatoPesos(o.saldo)})`, { bloque: true, attrs: { 'data-pagar': o.id } }))}
-          ${boton(`${otroValor ? 'Ya lo pagué completo' : 'Registrarlo igual'} (${cuenta.nombre} quedará en negativo)`, { variante: 'secundario', bloque: true, attrs: { 'data-seguir': true } })}
+          ${otras.map((o) => boton(`${transferencia ? 'La pasé desde' : 'Lo pagué con'} ${o.nombre} (${formatoPesos(o.saldo)})`, { bloque: true, attrs: { 'data-pagar': o.id } }))}
+          ${boton(`${otroValor ? 'Ya lo pagué completo' : 'Anotarlo igual'} (${cuenta.nombre} quedará en negativo)`, { variante: 'secundario', bloque: true, attrs: { 'data-seguir': true } })}
           ${boton('Cancelar', { variante: 'texto', bloque: true, attrs: { 'data-cerrar': true } })}
         </div>
       </div>`,

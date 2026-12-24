@@ -55,7 +55,7 @@ export function tarjetaResumen(r, semana, categorias = []) {
 }
 
 registrarPantalla('resumen', {
-  titulo: 'Resumen semanal',
+  titulo: 'Mi semana',
   atras: 'ajustes',
   vivo: true,
   render(cont, params) {

@@ -838,7 +838,7 @@ export function fechasDeudas(datos, { desde = null, hasta, hoy }) {
   const pagos = datos.pagosDeuda || [];
   const cuentaTexto = (valor) => {
     const { nombre } = cuentaDePago(datos, valor);
-    return nombre ? `de ${nombre}` : undefined;
+    return nombre ? `se anota en ${nombre}` : undefined;
   };
   for (const d of activas(datos)) {
     const est = estadoDeuda(d, pagos, hoy);
@@ -859,7 +859,7 @@ export function fechasDeudas(datos, { desde = null, hasta, hoy }) {
           ...base, clave: `deuda:${d.id}:${primera.n}`, fecha: primera.fecha,
           detalle: detalleCuota(grupo.length > 1 ? `${grupo.length} cuotas${vencido ? ' atrasadas' : ''}` : `Cuota ${primera.n} de ${total}`, grupo.reduce((s, c) => s + (c.abonado || 0), 0), monto),
           monto, vencido, cuentaTexto: cuentaTexto(monto),
-          acciones: [{ clave: 'pague', texto: `Pagar ${formatoPesos(monto)}`, variante: 'primario' }],
+          acciones: [{ clave: 'pague', texto: 'Ya pagué', variante: 'primario' }],
           extra: { deudaId: d.id, cuotas: grupo.length },
         });
       }
@@ -884,7 +884,7 @@ export function fechasDeudas(datos, { desde = null, hasta, hoy }) {
       items.push({
         ...base, clave: `deuda:${d.id}:${c.n}`, fecha: c.fecha, detalle: detalleCuota(`Cuota ${c.n} de ${total}`, c.abonado || 0, c.faltante),
         monto: c.faltante, vencido: c.fecha < hoy, cuentaTexto: cuentaTexto(c.faltante),
-        acciones: [{ clave: 'pague', texto: `Pagar ${formatoPesos(c.faltante)}`, variante: 'primario' }],
+        acciones: [{ clave: 'pague', texto: 'Ya pagué', variante: 'primario' }],
         extra: { deudaId: d.id },
       });
     }

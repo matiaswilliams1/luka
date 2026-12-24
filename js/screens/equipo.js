@@ -28,7 +28,7 @@ function tarjetaPersona(p, pagos) {
         ${p.esperando > 0 ? html`<div class="texto-2">Cuando te paguen: ${formatoPesos(p.esperando)}</div>` : ''}
         ${p.adelanto > 0 ? html`<div class="texto-2">Le adelantaste ${formatoPesos(p.adelanto)}</div>` : ''}
       </div>
-      ${topeDe(p) > 0 ? boton('Pagar', { variante: p.debes > 0 ? 'primario' : 'secundario', chico: true, attrs: { 'data-accion': 'pagar', 'data-id': p.id } }) : ''}
+      ${topeDe(p) > 0 ? boton('Ya le pagué', { variante: p.debes > 0 ? 'primario' : 'secundario', chico: true, attrs: { 'data-accion': 'pagar', 'data-id': p.id } }) : ''}
     </div>
     <details class="detalles"><summary>Trabajos y pagos</summary>
       ${movimientos.length ? movimientos.map((m) => (m.pago
@@ -112,14 +112,14 @@ export async function abrirPagarEquipo({ equipoId = null, valor = null } = {}) {
   const cuentaDe = (p, v) => cuentaDelUltimoPago(d, p.id, v) || cuentaDePago(d, v).id;
   const ayudaDe = (p) => (p.debes > 0 ? `Le debes ${formatoPesos(p.debes)}. Puedes pagarle menos.` : `Aún no te pagan su parte (${formatoPesos(topeDe(p))}): sería un adelanto.`);
   return hojaForm({
-    titulo: equipoId ? `Pagarle a ${elegida.nombre}` : 'Pagarle a tu equipo',
+    titulo: equipoId ? `Le pagué a ${elegida.nombre}` : 'Le pagué a alguien del equipo',
     contenido: html`<form class="pila" novalidate>
       ${equipoId ? '' : selector({ nombre: 'equipoId', etiqueta: '¿A quién?', valor: elegida.id, opciones: filas.map((p) => ({ valor: p.id, texto: `${p.nombre} · ${formatoPesos(p.debes || topeDe(p))}` })) })}
       <p class="texto-2" data-ayuda>${ayudaDe(elegida)}</p>
       ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: valor || elegida.debes || null, requerido: true })}
-      ${selector({ nombre: 'cuentaId', etiqueta: 'Sale de', valor: cuentaDe(elegida, valor || elegida.debes), opciones: opcionesCuentas(d) })}
+      ${selector({ nombre: 'cuentaId', etiqueta: 'Lo pagué con', valor: cuentaDe(elegida, valor || elegida.debes), opciones: opcionesCuentas(d) })}
       ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoy(), max: hoy(), requerido: true })}
-      ${boton('Pagar', { tipo: 'submit', bloque: true })}
+      ${boton('Guardar pago', { tipo: 'submit', bloque: true })}
     </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
@@ -190,7 +190,7 @@ function filaParte(d, total, p, pagarYa) {
       <label>$ <input class="campo__control" data-val data-dinero inputmode="numeric" value="${p && total ? formatoMiles(valorParte(total, p.porcentaje)) : ''}"></label>
       <button type="button" class="btn btn--texto eq-parte__quitar" data-quitar aria-label="Quitar">✕</button>
     </div></div>
-    ${pagarYa ? html`<label class="eq-ya"><input type="checkbox" data-ya ${persona?.pago === 'inmediato' ? 'checked' : ''}> Pagarle ya</label>` : ''}
+    ${pagarYa ? html`<label class="eq-ya"><input type="checkbox" data-ya ${persona?.pago === 'inmediato' ? 'checked' : ''}> Ya le pagué</label>` : ''}
   </div>`;
 }
 

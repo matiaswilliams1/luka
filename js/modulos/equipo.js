@@ -8,7 +8,7 @@ registrarModulo({
   id: 'equipo', nombre: 'Equipo y socios', emoji: '🤝', descripcion: 'La parte de cada quien en lo que cobras',
   orden: 45, siempre: true, oculto: true,
   enlaces: [{ texto: 'Equipo y socios', emoji: '🤝', ruta: 'equipo', si: usaEquipo }],
-  registrar: [{ clave: 'pago-equipo', emoji: '🤝', texto: 'Pagarle a alguien del equipo', si: (d) => d.equipo.length > 0, abrir: () => abrirPagarEquipo() }],
+  registrar: [{ clave: 'pago-equipo', emoji: '🤝', texto: 'Le pagué a alguien del equipo', si: (d) => d.equipo.length > 0, abrir: () => abrirPagarEquipo() }],
   fechas: (datos, o) => fechasEquipo(datos, o),
   ejecutar: async (clave, item) => { if (clave === 'pagar') await abrirPagarEquipo({ equipoId: item.extra.equipoId, valor: item.monto }); },
   patrimonio: (datos) => aportePatrimonio(datos),

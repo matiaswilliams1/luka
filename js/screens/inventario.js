@@ -163,7 +163,7 @@ function listaProductos(d, q) {
   return html`<div class="pila pila--grande">
     ${bloque('En inventario', enStock)}
     ${bloque('Agotados', agotados)}
-    ${archivados.length ? html`<details class="detalles"><summary>Archivados (${archivados.length})</summary><div class="lista">${archivados.map((x) => filaProducto(x.p, x.est, d))}</div></details>` : ''}
+    ${archivados.length ? html`<details class="detalles"><summary>Ocultos (${archivados.length})</summary><div class="lista">${archivados.map((x) => filaProducto(x.p, x.est, d))}</div></details>` : ''}
   </div>`;
 }
 
@@ -189,8 +189,8 @@ function renderInventario(cont) {
       </div>
       ${bajos.map(({ p, e }) => html`<a class="banner banner--alerta" href="#/producto?id=${p.id}"><span class="banner__texto">${e.unidades <= 0 ? `Se te acabó ${p.nombre}` : `Te quedan ${unidadesTexto(e.unidades)} de ${p.nombre}`}. Toca para reponer.</span></a>`)}
       <div class="rejilla-2">
-        ${boton('Registrar venta', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'venta' } })}
-        ${boton('Registrar compra', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'compra' } })}
+        ${boton('Vendí', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'venta' } })}
+        ${boton('Compré mercancía', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'compra' } })}
       </div>
       ${boton('🚚 Llegó surtido', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'factura' } })}
       ${d.productos.length > 5 ? campoTexto({ nombre: 'buscar', etiqueta: 'Buscar producto', tipo: 'search', valor: busqueda, placeholder: 'Nombre del producto' }) : ''}
@@ -249,7 +249,7 @@ function renderProducto(cont, { id } = {}) {
       <div class="tarjeta pila">
         <div class="hilera hilera--entre">
           <h2>${p.nombre}</h2>
-          ${p.archivado ? etiqueta('Archivado', 'neutro') : p.suelto ? etiqueta('Suelto', 'luka') : est.bajo ? etiqueta(sinStock ? 'Agotado' : 'Poco inventario', sinStock ? 'peligro' : 'alerta') : ''}
+          ${p.archivado ? etiqueta('Oculto', 'neutro') : p.suelto ? etiqueta('Suelto', 'luka') : est.bajo ? etiqueta(sinStock ? 'Agotado' : 'Poco inventario', sinStock ? 'peligro' : 'alerta') : ''}
         </div>
         <div class="ng-unidades"><span class="ng-unidades__n ${tonoUnidades}">${Math.max(0, est.unidades)}</span><span class="texto-2">${est.unidades === 1 ? 'unidad disponible' : 'unidades disponibles'}${p.propio ? ' · lo haces tú: se vende aunque esté en 0' : ''}</span></div>
         <div class="ng-datos">
@@ -263,8 +263,8 @@ function renderProducto(cont, { id } = {}) {
         ${p.nota ? html`<p class="texto-2">${p.nota}</p>` : ''}
       </div>
       ${!p.archivado ? html`<div class="rejilla-2">
-        ${boton('Registrar venta', { bloque: true, attrs: { 'data-accion': 'venta' } })}
-        ${boton('Registrar compra', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'compra' } })}
+        ${boton('Vendí', { bloque: true, attrs: { 'data-accion': 'venta' } })}
+        ${boton('Compré mercancía', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'compra' } })}
       </div>` : ''}
 
       <div class="pila pila--chica">
@@ -281,8 +281,8 @@ function renderProducto(cont, { id } = {}) {
       ${p.propio ? boton('Ya no lo hago yo', { variante: 'texto', attrs: { 'data-accion': 'no-propio' } }) : ''}
       <div class="hilera hilera--envolver">
         ${boton('Editar', { variante: 'secundario', icono: 'editar', chico: true, attrs: { 'data-accion': 'editar' } })}
-        ${boton('Ajustar unidades', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'ajuste' } })}
-        ${boton(p.archivado ? 'Desarchivar' : 'Archivar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'archivar' } })}
+        ${boton('Corregir unidades', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'ajuste' } })}
+        ${boton(p.archivado ? 'Mostrar otra vez' : 'Ocultar', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'archivar' } })}
       </div>
       ${boton('Borrar', { variante: 'texto', bloque: true, icono: 'borrar', attrs: { 'data-borra': '1', 'data-accion': 'borrar' } })}
     </div>`, {
@@ -300,10 +300,10 @@ function renderProducto(cont, { id } = {}) {
     archivar: async () => {
       const archivar = !p.archivado; // store.actualizar cambia el mismo objeto p
       await store.actualizar('productos', id, { archivado: archivar });
-      toast(archivar ? 'Producto archivado' : 'Producto activo otra vez', { tipo: 'ok' });
+      toast(archivar ? 'Producto oculto' : 'El producto sale otra vez en tu lista', { tipo: 'ok' });
     },
     borrar: async () => {
-      if (movs.length) { toast('Tiene compras o ventas guardadas. Mejor archívalo para no perder el historial.', { tipo: 'info', duracion: 5000 }); return; }
+      if (movs.length) { toast('Tiene compras o ventas guardadas. Mejor ocúltalo para no perder el historial.', { tipo: 'info', duracion: 5000 }); return; }
       if (!(await confirmar({ titulo: 'Borrar producto', mensaje: `¿Borrar «${p.nombre}»?`, aceptar: 'Borrar', peligro: true }))) return;
       const fotos = [];
       for (const f of d.fotos.filter((x) => x.productoId === id)) fotos.push({ id: f.id, blob: await store.blobFoto(f.id) }); // borrar quita el archivo
@@ -364,7 +364,7 @@ export async function abrirFormProducto({ id = null, suelto = false } = {}) {
             <div class="ng-plan__titulo">${esSuelto ? '¿Ya lo tienes?' : '¿Cuántas unidades tienes ya?'}</div>
             ${esSuelto ? '' : campoTexto({ nombre: 'unidades', etiqueta: 'Unidades que tienes hoy', tipo: 'number', valor: '', placeholder: '0', attrs: { min: '0', step: '1', inputmode: 'numeric' } })}
             ${selector({ nombre: 'cuentaId', etiqueta: 'La pagaste desde', valor: '', opciones: [{ valor: '', texto: 'Ya lo tenía (no descuenta de ninguna cuenta)' }, ...cuentas], })}
-            <p class="texto-3" data-texto-cuenta aria-live="polite">Ya lo tenía: no toca tus cuentas. Las compras nuevas las registras después con «Registrar compra».</p>
+            <p class="texto-3" data-texto-cuenta aria-live="polite">Ya lo tenía: no toca tus cuentas. Las compras nuevas las anotas después con «Compré mercancía».</p>
           </div>`}
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: existente?.nota || '' })}
         ${boton(existente ? 'Guardar cambios' : 'Crear', { tipo: 'submit', bloque: true })}
@@ -377,7 +377,7 @@ export async function abrirFormProducto({ id = null, suelto = false } = {}) {
       if (!textoCuenta) return;
       const cuentaId = form.elements.namedItem('cuentaId')?.value;
       const cuenta = cuentaId ? store.datos().cuentas.find((c) => c.id === cuentaId) : null;
-      if (!cuenta) { textoCuenta.textContent = 'Ya lo tenía: no toca tus cuentas. Las compras nuevas las registras después con «Registrar compra».'; return; }
+      if (!cuenta) { textoCuenta.textContent = 'Ya lo tenía: no toca tus cuentas. Las compras nuevas las anotas después con «Compré mercancía».'; return; }
       const u = esSuelto ? 1 : (entero(form.elements.namedItem('unidades')?.value) || 0);
       const total = (leerPesos(form.elements.namedItem('costo')?.value) || 0) * u;
       textoCuenta.textContent = total > 0 ? `Se descuentan ${formatoPesos(total)} de ${cuenta.nombre}.` : `Se descuenta de ${cuenta.nombre} lo que valgan tus unidades.`;
@@ -458,7 +458,7 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
   let pagoManual = !!deudaEd; // si la persona ya eligió el día de pago, no se mueve solo
 
   return hojaForm({
-    titulo: editado ? 'Editar compra' : 'Compra de mercancía',
+    titulo: editado ? 'Editar compra' : 'Compré mercancía',
     ancho: 'ancho',
     contenido: html`
       <form class="pila ng-carrito" novalidate>
@@ -468,7 +468,7 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
           ${campoDinero({ nombre: 'valor', etiqueta: 'Total de la compra', valor: editado?.valor || null, requerido: true })}
         </div>
         ${segmentado({ nombre: 'pago', etiqueta: '¿Cómo la pagaste?', valor: modoIni, opciones: [{ valor: 'cuenta', texto: '💵 De una cuenta' }, { valor: 'deuda', texto: '📒 Lo quedo debiendo' }, ...(tarjetas.length ? [{ valor: 'tarjeta', texto: '💳 Con tarjeta' }] : [])] })}
-        <div data-solo="cuenta"${modoIni === 'cuenta' ? '' : ' hidden'}>${selector({ nombre: 'cuentaId', etiqueta: 'Pagado desde', valor: cuentaIni, opciones: [...cuentas, { valor: '', texto: 'No descontar de ninguna cuenta' }] })}</div>
+        <div data-solo="cuenta"${modoIni === 'cuenta' ? '' : ' hidden'}>${selector({ nombre: 'cuentaId', etiqueta: 'Lo pagué con', valor: cuentaIni, opciones: [...cuentas, { valor: '', texto: 'No descontar de ninguna cuenta' }] })}</div>
         ${tarjetas.length ? html`<div class="pila" data-solo="tarjeta"${modoIni === 'tarjeta' ? '' : ' hidden'}>
           ${selector({ nombre: 'tarjetaId', etiqueta: 'Tarjeta', valor: compraT?.tarjetaId || tarjetas[0].id, opciones: tarjetas.map((t) => ({ valor: t.id, texto: t.ultimos4 ? `${t.nombre} ••${t.ultimos4}` : t.nombre })) })}
           ${campoTexto({ nombre: 'cuotas', etiqueta: 'Cuotas (1 a 36)', tipo: 'number', valor: compraT?.cuotas || 1, attrs: { min: '1', max: '36', step: '1', inputmode: 'numeric' } })}
@@ -715,7 +715,7 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
   const totalHueco = html`<div class="ng-total" data-total aria-live="polite"></div>`;
 
   return hojaForm({
-    titulo: 'Registrar venta',
+    titulo: 'Vendí',
     ancho: 'ancho',
     contenido: html`
       <form class="pila ng-carrito" novalidate>
@@ -724,7 +724,7 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
         ${boton('+ Agregar otro producto', { variante: 'secundario', bloque: true, attrs: { 'data-agregar': '1' } })}
         ${corto ? '' : totalHueco}
         ${segmentado({ nombre: 'cobro', etiqueta: '¿Cómo te pagan?', valor: ['contado', 'fiado', 'cuotas'].includes(cobro) ? cobro : 'contado', opciones: [{ valor: 'contado', texto: '💵 De contado' }, { valor: 'fiado', texto: tienda ? '📒 Le fié' : '🧾 Me paga después' }, { valor: 'cuotas', texto: '🗓️ Me paga en cuotas' }] })}
-        <div data-solo="contado">${selector({ nombre: 'cuentaId', etiqueta: 'Entra a la cuenta', valor: cuentaPorDefecto(d) || '', opciones: cuentas })}</div>
+        <div data-solo="contado">${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: cuentaPorDefecto(d) || '', opciones: cuentas })}</div>
         ${corto ? '' : html`${selCliente()}${cuando()}`}
         <p class="texto-3" data-solo="fiado" hidden>${tienda ? 'Queda en su cuenta de fiados: abona cuando pueda, sin cuotas ni recargo.' : 'Abona cuando pueda, sin cuotas ni recargo.'}</p>
         <div class="ng-plan" data-solo="cuotas" hidden>
@@ -969,7 +969,7 @@ async function abrirEditarVenta({ productoId = null, id = null } = {}) {
   let ultimo = 'porcentaje';
 
   return hojaForm({
-    titulo: editado ? 'Editar venta' : 'Registrar venta',
+    titulo: editado ? 'Editar venta' : 'Vendí',
     ancho: 'ancho',
     contenido: html`
       <form class="pila" novalidate>
@@ -979,7 +979,7 @@ async function abrirEditarVenta({ productoId = null, id = null } = {}) {
           ${campoDinero({ nombre: 'valor', etiqueta: 'Valor de la venta', valor: editado?.valor || (prodIni.precio || null), requerido: true })}
         </div>
         ${editado ? '' : segmentado({ nombre: 'cobro', etiqueta: '¿Cómo te pagan?', valor: 'contado', opciones: [{ valor: 'contado', texto: '💵 De contado' }, { valor: 'credito', texto: '🗓️ Me paga en cuotas' }] })}
-        <div data-solo="contado">${selector({ nombre: 'cuentaId', etiqueta: 'Entra a la cuenta', valor: editado?.cuentaId || cuentaPorDefecto(d) || '', opciones: cuentas })}</div>
+        <div data-solo="contado">${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: editado?.cuentaId || cuentaPorDefecto(d) || '', opciones: cuentas })}</div>
         ${selector({ nombre: 'clienteId', etiqueta: 'Cliente (opcional)', valor: editado?.clienteId || '', opciones: opcionesClientes(d, 'Sin cliente') })}
         <div class="ng-plan" data-solo="credito" hidden>
           <div class="ng-plan__titulo">Plan de cuotas ${ayuda('venta-credito')}</div>
@@ -1312,12 +1312,12 @@ export async function abrirAjuste(productoId) {
   if (!p) return null;
   const est = estadoProducto(p, store.datos().movInventario);
   return hojaForm({
-    titulo: 'Ajustar unidades',
+    titulo: 'Corregir unidades',
     contenido: html`<form class="pila" novalidate>
-      <p class="texto-2">Hoy el sistema dice que tienes <b>${unidadesTexto(Math.max(0, est.unidades))}</b>. Cuenta lo que hay y escribe el número real; la diferencia se anota como ajuste (por ejemplo, algo que se dañó o se perdió).</p>
+      <p class="texto-2">Hoy Luka$ dice que tienes <b>${unidadesTexto(Math.max(0, est.unidades))}</b>. Cuenta lo que hay y escribe el número real; la diferencia se anota como ajuste (por ejemplo, algo que se dañó o se perdió).</p>
       ${campoTexto({ nombre: 'real', etiqueta: 'Unidades reales', tipo: 'number', valor: Math.max(0, est.unidades), requerido: true, attrs: { min: '0', step: '1', inputmode: 'numeric' } })}
       ${campoTexto({ nombre: 'nota', etiqueta: 'Motivo (opcional)', placeholder: 'Ej: se dañaron 2' })}
-      ${boton('Guardar ajuste', { tipo: 'submit', bloque: true })}
+      ${boton('Guardar', { tipo: 'submit', bloque: true })}
     </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);

@@ -83,10 +83,10 @@ export function toqueRepetido(ev, ahora = Date.now()) {
 }
 
 let ultimoAviso = null;
-export function toast(mensaje, { tipo = 'info', duracion = 3000, accion, enlace, fijo = false } = {}) {
-  // Uno solo a la vez: el nuevo reemplaza al viejo, salvo que el viejo (recién salido) traiga «Deshacer» y el nuevo no traiga botón.
+export function toast(mensaje, { tipo = 'info', duracion = 3000, accion, enlace, fijo = false, cede = false } = {}) {
+  // Uno solo a la vez: el nuevo reemplaza al viejo, salvo que el viejo (recién salido) traiga «Deshacer» y el nuevo no traiga botón o ceda el paso.
   const u = ultimoAviso;
-  if (u && !accion && Date.now() - u.t < 1000 && u.nodo.isConnected !== false && (u.fijo || (u.deshacer && tipo !== 'error' && u.nodo.querySelector?.('.toast__accion') !== null))) return;
+  if (u && (!accion || cede) && Date.now() - u.t < 1000 && u.nodo.isConnected !== false && (u.fijo || (u.deshacer && tipo !== 'error' && u.nodo.querySelector?.('.toast__accion') !== null))) return;
   const t = document.createElement('div');
   t.className = `toast toast--${tipo}`;
   t.setAttribute('role', tipo === 'error' ? 'alert' : 'status');

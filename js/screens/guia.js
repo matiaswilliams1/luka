@@ -228,7 +228,7 @@ const opcionesPersonales = (est) => OPCIONES.filter((o) => !DE_TRABAJO.includes(
 
 function pasoPersonal(est) {
   return html`
-    ${cabeza('🧭', '¿Y en lo personal?', 'Elige todo lo que aplique. Lo puedes cambiar cuando quieras en Menú › Mis secciones.')}
+    ${cabeza('🧭', '¿Y en lo personal?', 'Elige todo lo que aplique. Lo puedes cambiar cuando quieras en Menú › Elegir secciones.')}
     <div class="n-guia__opciones">${opcionesPersonales(est).map((o) => chip(est.mods.has(o.id), 'toggle-modulo', o))}</div>
     <div class="n-guia__subtitulo">¿Y en tu día a día?</div>
     <div class="n-guia__opciones">${PERFILES_GUIA.filter((o) => o.id !== 'conductor' && o.id !== 'domicilios').map((o) => chip(est.perfiles.has(o.id), 'toggle-perfil', o))}</div>
@@ -412,7 +412,7 @@ function preguntarPagados(atrasados, h) {
       titulo: soloIngresos ? '¿Cuáles ya te pagaron este mes?' : soloGastos ? '¿Cuáles ya pagaste este mes?' : `¿Cuáles de ${mes} ya pagaste o te pagaron?`,
       contenido: html`<form class="pila" novalidate>
         <p class="texto-2">Marca los que ya pasaron. Los demás saldrán en Inicio como atrasados.</p>
-        ${atrasados.map((f) => html`<label class="rc-pagado"><input type="checkbox" value="${f.key}"><span>${f.nombre} · ${f.tipo === 'ingreso' ? 'Recibí el pago' : 'Ya lo pagué'}</span></label>`)}
+        ${atrasados.map((f) => html`<label class="rc-pagado"><input type="checkbox" value="${f.key}"><span>${f.nombre} · ${f.tipo === 'ingreso' ? 'Ya me pagaron' : 'Ya pagué'}</span></label>`)}
         <p class="campo__ayuda">Esa plata ya debe estar en el saldo que escribiste: no se vuelve a sumar ni a restar.</p>
         <div class="rc-botones">${boton('Guardar', { tipo: 'submit', bloque: true })}${boton('Cancelar', { variante: 'texto', bloque: true, attrs: { 'data-cerrar': true } })}</div>
       </form>`,
@@ -503,7 +503,7 @@ async function terminar(est, salir) {
   if (letra) document.documentElement.classList.toggle('letra-grande', est.letraGrande);
   celebrar('¡Luka$ está lista!');
   if (yaTenias.length) toast(`Ya tenías: ${yaTenias.join(', ')}. No se duplicaron.`, { duracion: 7000 });
-  if (omitidos) toast(`${omitidos} gasto${omitidos === 1 ? '' : 's'} fijo${omitidos === 1 ? '' : 's'} sin valor o sin cuenta no se guardó. Puedes agregarlo en Ajustes › Gastos e ingresos fijos`, { duracion: 7000 });
+  if (omitidos) toast(`${omitidos} gasto${omitidos === 1 ? '' : 's'} fijo${omitidos === 1 ? '' : 's'} sin valor o sin cuenta no se guardó. Puedes agregarlo en Menú › Gastos fijos`, { duracion: 7000 });
   await ofrecerRecordatorio();
   await pausa(); // la hoja cierra volviendo en el historial: sin esto, ese «atrás» deshace el salto a Inicio
   await salir();

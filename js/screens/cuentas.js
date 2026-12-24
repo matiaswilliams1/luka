@@ -112,7 +112,7 @@ export function mostrarErroresSeguro(form, errores) {
 export function opcionesCuentas(d = store.datos(), { incluir = null } = {}) {
   return d.cuentas.filter((c) => !c.archivada || [incluir].flat().includes(c.id))
     .sort((a, b) => (a.tipo === 'inversion') - (b.tipo === 'inversion'))
-    .map((c) => ({ valor: c.id, texto: c.archivada ? `${c.nombre} (archivada)` : c.nombre }));
+    .map((c) => ({ valor: c.id, texto: c.archivada ? `${c.nombre} (oculta)` : c.nombre }));
 }
 
 /** Si no hay cuentas, invita a crear una. Devuelve true si ya hay al menos una. */
@@ -151,11 +151,15 @@ function filaCuenta({ cuenta, saldo }) {
 
 // Lo que debo: tarjetas y deudas con su saldo y su próximo pago. El total es el mismo de «Deudas y tarjetas».
 function tarjetaDebo(d, h) {
+  const cupo = { libre: 0, total: 0 };
   const pagos = new Map(proximoPagoTarjetas(d, h).map((p) => [p.tarjetaId, p]));
   const filas = [
     ...(d.tarjetas || []).filter((t) => !t.archivada).map((t) => {
       const p = pagos.get(t.id);
-      return { titulo: t.nombre, saldo: estadoTarjetaDe(d, t, h).saldo, sub: p && !p.cubierto ? `Paga ${formatoPesos(p.pagaTotal ? p.total : p.minimo)} el ${formatoCorto(p.fecha)}` : '', tarjeta: t, avatar: iconoBanco(t.banco, t.nombre) || '💳', ruta: `tarjeta?id=${t.id}` };
+      const e = estadoTarjetaDe(d, t, h);
+      cupo.libre += e.cupoDisponible;
+      cupo.total += t.cupo;
+      return { titulo: t.nombre, saldo: e.saldo, sub: p && !p.cubierto ? `Paga ${formatoPesos(p.pagaTotal ? p.total : p.minimo)} el ${formatoCorto(p.fecha)}` : '', tarjeta: t, avatar: iconoBanco(t.banco, t.nombre) || '💳', ruta: `tarjeta?id=${t.id}` };
     }),
     ...(d.deudas || []).filter((x) => x.estado !== 'cerrada').map((x) => {
       const e = estadoDeuda(x, d.pagosDeuda, h);
@@ -165,18 +169,18 @@ function tarjetaDebo(d, h) {
   // Las tarjetas salen todas; la que está en $0 dice cuánto cupo queda.
   for (const f of filas) if (f.tarjeta && f.saldo <= 0 && f.tarjeta.cupo > 0) f.sub = `Libre ${formatoPesos(f.tarjeta.cupo - f.saldo)}`;
   const visibles = filas.filter((f) => f.tarjeta || f.saldo > 0);
-  return { total: filas.reduce((s, f) => s + f.saldo, 0), tarjeta: html`<div class="tarjeta">
+  return { cupo, total: filas.reduce((s, f) => s + f.saldo, 0), tarjeta: html`<div class="tarjeta">
     <h2 class="tarjeta__titulo">Debo</h2>
     ${visibles.length ? html`<div class="pl-filas">${visibles.map((f) => fila({ titulo: f.titulo, subtitulo: f.sub, derecha: cifra(f.saldo, { tam: 's' }), avatar: f.avatar, ruta: f.ruta }))}</div>` : ''}
     ${filas.length ? '' : html`<div><a class="btn btn--texto btn--chico" href="#/deudas">Agregar deuda o tarjeta</a></div>`}
   </div>` };
 }
 
-// Dos tubos a la misma escala: de un vistazo se ve si alcanza.
-function tubos(tengo, debo, enRojo) {
+// Tengo y Debo, a la misma escala: de un vistazo se ve si alcanza. Cupo va con la suya: lleno es todo el cupo libre.
+function tubos(tengo, debo, enRojo, cupo) {
   const mayor = Math.max(1, tengo, debo);
-  const tubo = (texto, valor, clase, signo = false) => html`<div class="pl-tubo${clase}"><p>${texto}</p>${cifra(valor, { tam: 'm', signo })}<i style="--h:${(Math.max(0, valor) / mayor).toFixed(3)}"></i></div>`;
-  return html`<section class="pl-tubos" aria-label="Resumen">${tubo('Tengo', tengo, '', enRojo)}${tubo('Debo', debo, ' pl-tubo--debo')}</section>`;
+  const tubo = (texto, valor, tope, clase = '', signo = false) => html`<div class="pl-tubo${clase}"><p>${texto}</p>${cifra(valor, { tam: 'm', signo })}<i style="--h:${(Math.max(0, valor) / tope).toFixed(3)}"></i></div>`;
+  return html`<section class="pl-tubos${cupo.total > 0 ? ' pl-tubos--tres' : ''}" aria-label="Resumen">${tubo('Tengo', tengo, mayor, '', enRojo)}${tubo('Debo', debo, mayor, ' pl-tubo--debo')}${cupo.total > 0 ? tubo('Cupo libre', cupo.libre, cupo.total, ' pl-tubo--cupo') : ''}</section>`;
 }
 
 function renderCuentas(cont) {
@@ -188,7 +192,7 @@ function renderCuentas(cont) {
   const debo = tarjetaDebo(store.datos(), hoy());
   pintar(cont, html`
     <div class="in-cuerpo">
-      <div class="in-lado">${tubos(total, debo.total, total + faltaPorPoner(filas) < 0)}</div>
+      <div class="in-lado">${tubos(total, debo.total, total + faltaPorPoner(filas) < 0, debo.cupo)}</div>
       <div class="pila pila--grande">
       <div class="tarjeta">
         <h2 class="tarjeta__titulo">Tengo</h2>
@@ -198,14 +202,10 @@ function renderCuentas(cont) {
           ? html`<div class="pl-filas">${activas.map(filaCuenta)}</div>`
           : listaVacia({ icono: '👛', titulo: 'Aún no tienes cuentas', texto: 'Crea tu efectivo, Nequi, banco… y empieza con el saldo que tienes hoy.' })}
         <div class="hilera hilera--envolver">${boton('Agregar cuenta', { variante: 'texto', chico: true, attrs: { 'data-accion': 'nueva' } })}
-        ${activas.length ? boton('Cuadrar mis cuentas', { variante: 'texto', chico: true, attrs: { 'data-accion': 'cuadrar' } }) : ''}</div>
+        ${activas.length ? boton('Revisar saldos', { variante: 'texto', chico: true, attrs: { 'data-accion': 'cuadrar' } }) : ''}</div>
       </div>
       ${debo.tarjeta}
-      ${archivadas.length ? html`
-        <div class="pila pila--chica">
-          <div class="seccion-titulo">Archivadas</div>
-          <div class="lista">${archivadas.map(filaCuenta)}</div>
-        </div>` : ''}
+      ${archivadas.length ? html`<details class="detalles"><summary>Ocultas (${archivadas.length})</summary><div class="lista">${archivadas.map(filaCuenta)}</div></details>` : ''}
       </div>
     </div>`, { nueva: () => abrirFormCuenta(), cuadrar: async () => (await import('./cierre.js')).abrirCierre() });
 }
@@ -231,16 +231,16 @@ function renderCuenta(cont, { id } = {}) {
       <div class="tarjeta">
         <div class="hilera hilera--entre">
           <span class="texto-2">${textoTipo(c)}</span>
-          ${c.archivada ? etiqueta('Archivada', 'neutro') : ''}
+          ${c.archivada ? etiqueta('Oculta', 'neutro') : ''}
         </div>
         <h2>${c.nombre}</h2>
         ${cifra(saldo, { tam: 'xl', signo: saldo < 0 && !c.saldoPorPoner })}
         ${saldo >= 0 ? '' : c.saldoPorPoner ? boton(FALTA, { variante: 'texto', attrs: { 'data-accion': 'poner' } }) : etiqueta('En negativo', 'alerta')}
       </div>
       <div class="hilera hilera--envolver">
-        ${boton('Transferir', { variante: 'primario', attrs: { 'data-accion': 'transferir' } })}
+        ${boton('Pasé plata a otra cuenta', { variante: 'primario', attrs: { 'data-accion': 'transferir' } })}
         ${boton('Editar', { variante: 'secundario', icono: 'editar', attrs: { 'data-accion': 'editar' } })}
-        ${boton(c.archivada ? 'Desarchivar' : 'Archivar', { variante: 'secundario', attrs: { 'data-accion': 'archivar' } })}
+        ${boton(c.archivada ? 'Mostrar otra vez' : 'Ocultar', { variante: 'secundario', attrs: { 'data-accion': 'archivar' } })}
       </div>
       <div class="pila pila--chica">
         <div class="seccion-titulo">Movimientos</div>
@@ -261,7 +261,7 @@ function renderCuenta(cont, { id } = {}) {
     archivar: async () => {
       const archivar = !c.archivada; // X55: actualizar cambia este mismo objeto
       await store.actualizar('cuentas', id, { archivada: archivar });
-      toast(archivar ? 'Cuenta archivada' : 'Cuenta activa de nuevo', { tipo: 'ok' });
+      toast(archivar ? 'Cuenta oculta. Su plata se sigue contando' : 'La cuenta sale otra vez en tu lista', { tipo: 'ok' });
     },
     borrar: async () => {
       if (await confirmar({ titulo: 'Borrar cuenta', mensaje: `¿Borrar la cuenta «${c.nombre}»? No tiene movimientos.`, aceptar: 'Borrar', peligro: true })) {
