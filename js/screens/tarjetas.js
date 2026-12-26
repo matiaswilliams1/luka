@@ -167,7 +167,7 @@ async function renderTarjeta(cont, { id }) {
         <div class="texto-2 dt-pequeno">Próximo corte ${ayuda('fecha-corte')}: ${formatoFecha(e.proximoCorte)}. Tasa: ${t.tasaMensual == null ? 'no la registraste' : `${formatoPorcentaje(t.tasaMensual / 100)} mensual`}${t.cuotaManejo > 0 ? ` · Manejo ${formatoPesos(t.cuotaManejo)}` : ''}.</div>
       </div>
 
-      ${bloqueExtracto(t, e, h, proximoPagoMinimo(e), { proximo: pagosPedidos(e, pagaTodo(d, t))[0], avisoMinimo: compras.some((c) => c.formaPago === 'minimo'), inicial: compras.find((c) => c.saldoInicial) })}
+      ${bloqueExtracto(t, e, h, proximoPagoMinimo(e), { proximo: pagosPedidos(e, pagaTodo(d, t, e))[0], avisoMinimo: compras.some((c) => c.formaPago === 'minimo'), inicial: compras.find((c) => c.saldoInicial) })}
 
       <div class="hilera hilera--envolver">
         ${e.saldo > 0 ? boton('Ya pagué', { attrs: { 'data-accion': 'pagar' } }) : ''}
@@ -339,14 +339,10 @@ export function abrirFormTarjeta({ id = null } = {}) {
 
 // ---------- Compra con tarjeta ----------
 
-// Lo común al formulario de compra y a «Anotar»: la tasa que falta, cuánto queda la cuota y el aviso de «Todo cada mes».
+// Lo común al formulario de compra y a «Anotar»: la tasa que falta y cuánto queda la cuota.
 export const cajaCuotas = () => html`
   <div data-tasa hidden>${campoTexto({ nombre: 'tasaTarjeta', etiqueta: 'Tasa de interés mensual de la tarjeta (%)', valor: '', tipo: 'number', ayuda: 'Está en tu extracto. Se guarda en la tarjeta.', attrs: { min: '0', max: '10', step: '0.01', inputmode: 'decimal' } })}</div>
-  <div class="texto-2" data-cuotas-vista aria-live="polite"></div>
-  <div class="pila pila--chica" data-aviso-todo hidden>
-    <p class="texto-2">Esta tarjeta está en «Todo cada mes»: la app cuenta que pagas <strong>todo</strong> el mes siguiente, no en cuotas.</p>
-    ${boton('Cambiar a «El mínimo»', { variante: 'secundario', bloque: true, attrs: { 'data-minimo': '1' } })}
-  </div>`;
+  <div class="texto-2" data-cuotas-vista aria-live="polite"></div>`;
 
 /** Repinta la vista de cuotas al escribir; `idTarjeta()` dice cuál está elegida. Devuelve la función para repintar. */
 export function conectarCuotas(form, idTarjeta) {
@@ -356,10 +352,8 @@ export function conectarCuotas(form, idTarjeta) {
     const n = form.elements.cuotas.value === '' ? 1 : Number(form.elements.cuotas.value);
     const t = idTarjeta() ? store.obtener('tarjetas', idTarjeta()) : null;
     const avance = !!form.elements.avance?.checked;
-    const todo = !!(t && n > 1 && pagaTodo(store.datos(), t));
-    $('[data-aviso-todo]', form).hidden = !todo;
-    $('[data-tasa]', form).hidden = !(t && (n > 1 || avance) && !todo && t.tasaMensual == null);
-    if (!(t && val > 0 && Number.isInteger(n) && n >= 1) || todo) { vista.textContent = ''; return; }
+    $('[data-tasa]', form).hidden = !(t && (n > 1 || avance) && t.tasaMensual == null);
+    if (!(t && val > 0 && Number.isInteger(n) && n >= 1)) { vista.textContent = ''; return; }
     const cuota = `${n} cuota${n === 1 ? '' : 's'} de ${formatoPesos(Math.ceil(val / n))}`;
     if (n === 1 && !avance) { vista.textContent = `${cuota} · A 1 cuota no pagas intereses`; return; }
     // Si la tarjeta no tiene tasa pero la persona la escribe aquí, se usa para estimar (y se guarda con la compra).
@@ -371,11 +365,6 @@ export function conectarCuotas(form, idTarjeta) {
   };
   form.addEventListener('input', pintarVista);
   form.addEventListener('change', pintarVista);
-  $('[data-minimo]', form).addEventListener('click', async () => {
-    await store.actualizar('tarjetas', idTarjeta(), { pagaTotal: false });
-    toast('Listo: esta tarjeta ahora se paga por cuotas', { tipo: 'ok' });
-    pintarVista();
-  });
   return pintarVista;
 }
 
@@ -504,7 +493,7 @@ export async function abrirPagarTarjeta(tarjetaId = null, { pagoId = null, vacio
     const d = store.datos();
     const e = estadoDe(d, t, hoyF, { sinPago: pagoId });
     const m = minimoDe(d, t, hoyF, { sinPago: pagoId });
-    return { e, m, minimo: m.valor || e.saldo, modo: pagaTodo(d, t) || !m.valor || m.valor >= e.saldo ? 'total' : 'minimo' };
+    return { e, m, minimo: m.valor || e.saldo, modo: pagaTodo(d, t, e) || !m.valor || m.valor >= e.saldo ? 'total' : 'minimo' };
   };
   const p0 = inicial ? propuesta(inicial) : null;
   const sugerido = editado ? editado.valor : p0.modo === 'total' ? p0.e.saldo : p0.minimo;

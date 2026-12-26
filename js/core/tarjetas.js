@@ -439,7 +439,9 @@ const estadoDe = (datos, t, hoy, opciones) =>
   estadoTarjeta(t, datos.comprasTarjeta, datos.pagosTarjeta, datos.ajustesExtracto, hoy, opciones);
 
 // X22: ¿esta persona paga todo cada mes? Manda lo que dijo en la tarjeta (pagaTotal); en las viejas, lo que dijo en la compra inicial.
-export const pagaTodo = (datos, t) => t.pagaTotal ?? vivos(datos.comprasTarjeta).some((c) => c.tarjetaId === t.id && c.saldoInicial && c.formaPago === 'total');
+// Con `est` (lo que se va a pedir): mientras deba una compra a 2 o más cuotas, se pide por cuotas aunque diga «Todo cada mes».
+export const pagaTodo = (datos, t, est) => (t.pagaTotal ?? vivos(datos.comprasTarjeta).some((c) => c.tarjetaId === t.id && c.saldoInicial && c.formaPago === 'total'))
+  && !est?.compras.some((x) => x.cuotas > 1 && x.restante + x.fact > 0 && !datos.comprasTarjeta.some((c) => c.id === x.id && c.saldoInicial));
 
 // X17: el movimiento de inventario de una compra de mercancía. null si ya no existe o apunta a otra compra: entonces es una compra normal.
 export const movimientoDeCompra = (datos, c) => (c?.movInventarioId && vivos(datos.movInventario).find((m) => m.id === c.movInventarioId && m.compraTarjetaId === c.id)) || null;
@@ -461,7 +463,7 @@ export function fechasTarjetas(datos, { desde = null, hasta, hoy }) {
   for (const t of tarjetasActivas(datos)) {
     const est = estadoDe(datos, t, hoy, { proyectarHasta: sumarDias(hoy, HORIZONTE_DIAS) });
     const base = { modulo: 'tarjetas', tipo: 'pago', titulo: `Pagar tarjeta: ${t.nombre}`, ruta: `tarjeta?id=${t.id}`, enCalendario: true, marca: null };
-    for (const p of pedidosConAtraso(est, pagaTodo(datos, t))) {
+    for (const p of pedidosConAtraso(est, pagaTodo(datos, t, est))) {
       if (!dentro(p.fechaLimite)) continue;
       const cuenta = cuentaDePago(datos, Math.min(p.valor, est.saldo)); // el mismo valor que paga el botón
       items.push({ ...base, cuentaTexto: cuenta.nombre ? `se anota en ${cuenta.nombre}` : undefined, clave: `tarjeta:${t.id}:${p.fechaCorte}`, fecha: p.fechaLimite, detalle: p.atraso ? 'Atrasada' : `Pago total ${formatoPesos(p.total)}${p.anteriores > 0 ? ` · incluye ${formatoPesos(p.anteriores)} de extractos anteriores` : ''}${p.masAtraso ? ` · y ${formatoPesos(p.masAtraso)} atrasados` : ''}`, monto: p.valor, acciones: [{ clave: 'pagar', texto: 'Ya pagué', variante: 'primario' }], vencido: p.fechaLimite < hoy, extra: { tarjetaId: t.id, fechaCorte: p.fechaCorte, anteriores: p.anteriores, atraso: !!p.atraso } });
@@ -475,7 +477,7 @@ export function proximoPagoTarjetas(datos, hoy) {
   const out = [];
   for (const t of tarjetasActivas(datos)) {
     const est = estadoDe(datos, t, hoy, { proyectarHasta: sumarDias(hoy, HORIZONTE_DIAS) });
-    const todo = pagaTodo(datos, t);
+    const todo = pagaTodo(datos, t, est);
     const m = proximoPagoMinimo(est);
     if (m.cubierto && !todo) { out.push({ tarjetaId: t.id, nombre: t.nombre, fecha: m.fechaLimite, minimo: 0, total: est.saldo, pagaTotal: false, estimado: true, cubierto: true, pagado: m.pagado }); continue; }
     const [p] = pagosPedidos(est, todo);

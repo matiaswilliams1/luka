@@ -588,8 +588,8 @@ export function itemsPlan(datos, hoy) {
     // Proyecta hasta 38 meses: una compra dura 36 cuotas como máximo.
     const est = estadoTarjeta(t, datos.comprasTarjeta, datos.pagosTarjeta, datos.ajustesExtracto, hoy, { proyectarHasta: sumarMeses(hoy, 38) });
     if (!(est.saldo > 0)) continue;
-    const cuotas = cuotasTarjeta(est, pagaTodo(datos, t));
-    const x = { id: t.id, tipo: 'tarjeta', nombre: t.nombre, saldo: est.saldo, tasaMensual: (t.tasaMensual || 0) / 100, sinTasa: t.tasaMensual == null, minimo: Math.round(est.saldo * 0.05), primeraFecha: cuotas[0]?.fecha || null };
+    const todo = pagaTodo(datos, t, est), cuotas = cuotasTarjeta(est, todo);
+    const x = { completa: todo, id: t.id, tipo: 'tarjeta', nombre: t.nombre, saldo: est.saldo, tasaMensual: (t.tasaMensual || 0) / 100, sinTasa: t.tasaMensual == null, minimo: Math.round(est.saldo * 0.05), primeraFecha: cuotas[0]?.fecha || null };
     if (cuotas.length) {
       // El mínimo es el mes más alto pagando cada extracto a tiempo: el pendiente o el que sigue.
       x.cuotas = cuotas; x.minimo = 0;
@@ -927,7 +927,7 @@ export function resumenDeudasInicio(datos, hoy, { presupuesto } = {}) {
   // W18: primero lo que vence en 7 días o está atrasado; si no hay nada urgente, el extra va a la 1.ª del plan.
   const c = candidatos.find((i) => i.fecha <= sumarDias(hoy, 7));
   // «Abona extra» no sirve en una tarjeta que se paga completa; y si la plata no alcanza (sinExtra), no se sugiere abonar de más.
-  const completa = (id) => { const t = nombreDe('tarjetas', id); return !!t && pagaTodo(datos, t); };
+  const completa = (id) => !!items.find((x) => x.id === id)?.completa;
   const p1 = datos.sinExtra ? null : plan.orden?.find((x) => !completa(x.id));
   const siguiente = !c ? (p1 ? { tipo: items.find((x) => x.id === p1.id)?.tipo === 'tarjeta' ? 'tarjeta' : 'deuda', id: p1.id, nombre: p1.nombre, extra: true, valor: 0, fecha: null, vencido: false } : null) : (c.modulo === 'tarjetas'
     ? { tipo: 'tarjeta', id: c.extra.tarjetaId, nombre: nombreDe('tarjetas', c.extra.tarjetaId)?.nombre || c.titulo, valor: c.monto, fecha: c.fecha, vencido: c.fecha < hoy, cuentaTexto: c.cuentaTexto }

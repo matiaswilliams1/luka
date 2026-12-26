@@ -18,7 +18,7 @@ import { entrarConGoogle } from './entrada.js';
 import { sonidosPrendidos, ponerSonidos } from '../ui/sonidos.js';
 import { cambiarPin, sacarPin, pintarSeguridad } from './candado.js';
 
-const VERSION_APP = '42'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '43'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
 // «última copia en Drive: hoy 8:14 a. m.» (hora de Bogotá).

@@ -111,7 +111,7 @@ function resultadoPlan(items, presupuesto, h, automatico = false, atrasado = 0) 
     }))}</div>
     ${apartes ? html`<p class="texto-2">Aparte del pago de cada mes, ten lista esta plata: ${apartes}${mas > 0 ? ` y ${mas} pago${mas === 1 ? '' : 's'} más` : ''}.</p>` : ''}
     ${r.alcanza ? html`
-      <p><strong>${cuota.mesLibre ? `Si pagas cada cuota cuando toca (${formatoPesos(automatico ? presupuesto : r.minimos)} al mes), quedas libre en ${mesLargo(cuota.mesLibre)}` : 'Pagando solo cada cuota no terminas de pagar'}.</strong></p>
+      <p><strong>${cuota.mesLibre ? `Si pagas cada cuota cuando toca${(automatico ? presupuesto : r.minimos) ? ` (${formatoPesos(automatico ? presupuesto : r.minimos)} al mes)` : ''}, quedas libre en ${mesLargo(cuota.mesLibre)}` : 'Pagando solo cada cuota no terminas de pagar'}.</strong></p>
       ${antes ? html`<p><strong>${conEsa}, pasando lo que liberas a la siguiente deuda, sales en ${mesLargo(r.mesLibre)}.</strong></p>` : ''}
       ${antes && r.ahorro >= 1000 ? html`<p class="texto-2">Te ahorras ${formatoPesos(r.ahorro)} en intereses.</p>` : ''}
       ${mejor && (!base || mejor < base) ? html`<p class="texto-2">Si pagas ${formatoPesos(100000)} más al mes, sales en ${mesLargo(mejor)}.</p>` : ''}` : ''}`;
