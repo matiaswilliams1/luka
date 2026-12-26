@@ -49,18 +49,15 @@ function resumen(r, falta) {
   const conSaldo = r.cuentas.filter((c) => c.saldo !== 0), enCero = r.cuentas.filter((c) => c.saldo === 0);
   const debes = r.totalTarjetas + r.totalDeudas;
   return html`<section class="tarjeta pila pila--chica" aria-label="Lo que te queda">
-    <div class="texto-2">Lo que te queda en tus cuentas</div>
-    ${cifra(r.totalCuentas, { tam: 'xl', signo: r.totalCuentas + falta < 0 })}
+    ${linea('En tus cuentas', cifra(r.totalCuentas, { tam: 'l', signo: r.totalCuentas + falta < 0 }))}
+    ${linea('Debes', cifra(debes, { tam: 'l' }))}
     ${falta ? html`<div class="texto-2">Incluye cuentas donde falta poner cuánto tienes.</div>` : ''}
-    <details class="detalles"><summary>Ver cuenta por cuenta</summary><div class="detalles__cuerpo">
+    <details class="detalles"><summary>Ver una por una</summary><div class="detalles__cuerpo">
       ${conSaldo.map((c) => linea(c.nombre, formatoPesos(c.saldo)))}
       ${enCero.length ? html`<div class="texto-3">Otras cuentas en $0: ${enCero.map((c) => c.nombre).join(', ')}</div>` : ''}
-    </div></details>
-    <div class="di-linea di-linea--total"><span>Lo que debes</span><strong>${formatoPesos(debes)}</strong></div>
-    ${r.tarjetas.length || r.deudas.length ? html`<details class="detalles"><summary>Ver tarjetas y deudas</summary><div class="detalles__cuerpo">
       ${r.tarjetas.map((t) => linea(t.nombre, html`Debes ${formatoPesos(t.debes)} · te queda ${formatoPesos(t.cupoDisponible)} de cupo`))}
       ${r.deudas.map((x) => linea(x.nombre, `Te falta ${formatoPesos(x.falta)}`))}
-    </div></details>` : ''}
+    </div></details>
   </section>`;
 }
 
@@ -145,6 +142,7 @@ function render(cont) {
       <div class="chips" role="group" aria-label="Qué movimientos ver">
         ${chips.map(([v, t]) => html`<button type="button" class="chip ${v === filtro.clase ? 'chip--activo' : ''}" data-accion="clase" data-clase="${v}" aria-pressed="${v === filtro.clase ? 'true' : 'false'}">${t}</button>`)}
       </div>
+      <div class="di-filtros">
       <label class="campo"><span class="campo__etiqueta">Mes</span>
         <select class="campo__control" data-mes>
           ${meses.map((m) => html`<option value="${m}" ${m === mes ? 'selected' : ''}>${mesTexto(m)}</option>`)}
@@ -154,6 +152,7 @@ function render(cont) {
       <label class="campo"><span class="campo__etiqueta">Buscar</span>
         <input class="campo__control" type="search" data-buscar value="${filtro.texto}" placeholder="Ej. gasolina" autocomplete="off">
       </label>
+      </div>
       <div class="pila pila--grande" data-resultados>${resultados(d, todos, mes, hoyF)}</div>
     </div>`, {
     clase: (el) => cambiar({ clase: el.dataset.clase }),

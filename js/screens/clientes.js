@@ -1,7 +1,7 @@
 // Pantallas de clientes: lista, ficha (fotos, WhatsApp), formulario.
 import * as store from '../data/store.js';
 import {
-  html, delegar, montar, $, toast, abrirHoja, confirmar, leerFormulario, mostrarErrores,
+  html, delegar, montar, $, toast, abrirHoja, confirmar, mostrarErrores,
   boton, cifra, fila, listaVacia, campoTexto, campoArea, segmentado, selector, etiqueta, avatar, crudo,
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
@@ -10,7 +10,7 @@ import { hoy, formatoCorto, formatoFecha } from '../core/fechas.js';
 import { estadoPrestamo, lineaCuentaAbierta } from '../core/prestamos.js';
 import { porDevolver } from '../core/inventario.js';
 import {
-  loQueDebe, enlaceWhatsApp, textoRecordatorio, fechaDeCobro, cobrosDelCliente, quienMeDebe, historialCliente,
+  loQueDebe, enlaceWhatsApp, cobrosDelCliente, quienMeDebe, historialCliente,
   resumenAnualCliente, fotosHuerfanas, textoEstadoCuenta, textoCobroPersona, nombreSaludo, lineaAlDia, formatoTelefono, enlaceWhatsAppLibre, SOLO_ABREN,
   clientesEnRuta, moverEnRuta, agruparPorBarrio, unirRuta,
 } from '../core/clientes.js';
@@ -19,7 +19,6 @@ import * as perfilMod from '../core/perfil.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import './quien-debe.js';
 
-export { enlaceWhatsApp, textoRecordatorio, fechaDeCobro };
 import { normalizarNombre } from '../core/nota.js';
 import { pintar, hojaForm, alEnviar, iniciales, pausa } from './cuentas.js';
 import { abrirFormPrestamo } from './prestamo-form.js';
@@ -190,7 +189,7 @@ function renderCliente(cont, { id } = {}) {
           </div>
         </div>
         <div>
-          <div class="texto-2">${debe.total > 0 ? 'Te debe' : 'Total que debe'}${lineaDeuda ? html` · <span class="${persona.diasAtraso > 0 ? 'cb-rojo' : ''}">${lineaDeuda}</span>` : ''}</div>
+          <div class="texto-2">Te debe${lineaDeuda ? html` · <span class="${persona.diasAtraso > 0 ? 'cb-rojo' : ''}">${lineaDeuda}</span>` : ''}</div>
           ${cifra(debe.total, { tam: 'xl' })}
           ${(anual.facturado || anual.cobrado) ? html`<div class="texto-2">${anual.soloPrestamos ? `Le he prestado este año ${formatoPesos(anual.prestado)}` : `Cuentas de este año ${formatoPesos(anual.facturado)}`} · Me ha pagado ${formatoPesos(anual.cobrado)}</div>` : ''}
         </div>
@@ -351,6 +350,7 @@ export function abrirHojaCuenta(texto, telefono) {
     ancho: 'ancho',
     contenido: html`<div class="pila cb-cuenta">
       <textarea class="cb-cuenta__texto" readonly rows="${Math.min(24, String(texto).split('\n').length + 1)}" aria-label="Estado de cuenta">${texto}</textarea>
+      <div class="cb-cuenta__papel">${texto}</div>
       <a class="btn btn--primario btn--bloque" href="${enlaceWhatsAppLibre(telefono, texto)}" target="_blank" rel="noopener">Abrir en WhatsApp</a>
       ${boton('Copiar', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'copiar' } })}
       ${boton('Imprimir o guardar PDF', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'imprimir' } })}
@@ -364,7 +364,7 @@ export function abrirHojaCuenta(texto, telefono) {
         } else if (b.dataset.accion === 'imprimir') {
           document.body.classList.add('imprimiendo-cuenta');
           window.addEventListener('afterprint', () => document.body.classList.remove('imprimiendo-cuenta'), { once: true });
-          try { window.print(); } catch (e) { document.body.classList.remove('imprimiendo-cuenta'); }
+          try { if (globalThis.LukaAndroid) globalThis.LukaAndroid.imprimir(); else window.print(); } catch (e) { document.body.classList.remove('imprimiendo-cuenta'); }
         }
       });
     },
@@ -438,7 +438,7 @@ export async function abrirOrdenarRuta() {
   await abrirHoja({
     titulo: 'Ordenar mi ruta',
     contenido: html`<div class="pila">
-      <p class="texto-2">Déjalos en el orden en que pasas. Para saltar lejos, escoge el lugar.</p>
+      <p class="texto-2">Déjalos en el orden en que pasas. Para saltar lejos, elige el lugar.</p>
       ${boton('Agrupar por barrio', { variante: 'secundario', bloque: true, attrs: { 'data-barrio': '1' } })}
       <div data-puestos>${filas()}</div>
       ${boton('Listo', { bloque: true, attrs: { 'data-listo': '1' } })}
@@ -480,8 +480,10 @@ export function abrirFormCliente({ id = null } = {}) {
         ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: c?.nombre || '', requerido: true, placeholder: 'Nombre completo' })}
         ${usaPrestamos ? segmentado({ nombre: 'trato', etiqueta: 'Cómo saludarlo en los mensajes', valor: c?.trato || '', opciones: [{ valor: '', texto: 'Por su nombre' }, { valor: 'don', texto: 'Don' }, { valor: 'dona', texto: 'Doña' }, { valor: 'empresa', texto: 'Empresa' }] }) : ''}
         ${campoTexto({ nombre: 'telefono', etiqueta: 'Teléfono (opcional)', valor: c?.telefono || '', tipo: 'tel', placeholder: '300 123 4567' })}
-        ${usaPrestamos ? campoTexto({ nombre: 'cedula', etiqueta: 'Cédula o documento (opcional)', valor: c?.cedula || '' }) : ''}
-        ${campoTexto({ nombre: 'direccion', etiqueta: 'Dirección o barrio (opcional)', valor: c?.direccion || '' })}
+        <details class="detalles" ${c && (c.cedula || c.direccion || c.calificacion || c.fiador || c.notas) ? crudo('open') : ''}><summary>Más datos (opcional)</summary>
+          <div class="pila">
+        ${usaPrestamos ? campoTexto({ nombre: 'cedula', etiqueta: 'Cédula o documento', valor: c?.cedula || '' }) : ''}
+        ${campoTexto({ nombre: 'direccion', etiqueta: 'Dirección o barrio', valor: c?.direccion || '' })}
         ${usaPrestamos ? segmentado({ nombre: 'calificacion', etiqueta: 'Calificación', valor: c?.calificacion || '', opciones: [{ valor: '', texto: 'Sin calificar' }, { valor: 'bueno', texto: '🟢 Bueno' }, { valor: 'regular', texto: '🟡 Regular' }, { valor: 'malo', texto: '🔴 Malo' }] }) : ''}
         ${usaPrestamos ? html`<details class="detalles" ${(c?.fiador) ? crudo('open') : ''}>
           <summary>Fiador o codeudor</summary>
@@ -491,8 +493,10 @@ export function abrirFormCliente({ id = null } = {}) {
             ${campoTexto({ nombre: 'fiadorCedula', etiqueta: 'Cédula del fiador', valor: fi.cedula || '' })}
           </div>
         </details>` : ''}
-        ${campoArea({ nombre: 'notas', etiqueta: 'Notas (opcional)', valor: c?.notas || '' })}
+        ${campoArea({ nombre: 'notas', etiqueta: 'Notas', valor: c?.notas || '' })}
         ${c ? '' : html`<p class="texto-3">Las fotos de ${usaPrestamos ? 'cédula, pagaré o letra' : 'la cédula'} se agregan desde la ficha del cliente.</p>`}
+          </div>
+        </details>
         ${boton('Guardar', { tipo: 'submit', bloque: true })}
       </form>`,
   }, (el, cerrar) => {

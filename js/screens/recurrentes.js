@@ -42,7 +42,7 @@ export async function abrirAbono(recId) {
     const form = $('form', el);
     form.addEventListener('input', () => {
       const v = revisarPesos(form.elements.valor.value).valor || 0;
-      $('[data-queda]', form).textContent = v > 0 && v <= p.falta ? (v < p.falta ? `Te quedan faltando ${formatoPesos(p.falta - v)}` : 'Con esto queda pagado completo') : '';
+      $('[data-queda]', form).textContent = v > 0 && v <= p.falta ? (v < p.falta ? `Te quedan faltando ${formatoPesos(p.falta - v)}` : 'Con esto queda todo pagado') : '';
     });
     alEnviar(form, async (v) => {
       const valor = Number.isInteger(v.valor) ? v.valor : 0;
@@ -230,8 +230,8 @@ registrarPantalla('recurrentes', {
       <div class="pila pila--grande">
         <div class="tarjeta">
           <div class="texto-2">Tus gastos fijos suman ${ayuda('recurrente')}</div>
-          <div class="hilera" style="align-items:baseline">${cifra(totalMensual(gastos, 'gasto'), { tam: 'xl' })}<span class="texto-2">al mes</span></div>
-          ${cuotas.total > 0 ? html`<p class="texto-2 pequeno">Además este mes pagas ${formatoPesos(cuotas.total)} en cuotas de deudas y mínimos de tarjetas · <a href="#/deudas">Ver deudas ▸</a></p>` : ''}
+          <div class="hilera hilera--envolver" style="align-items:baseline">${cifra(totalMensual(gastos, 'gasto'), { tam: 'xl' })}<span class="texto-2">al mes</span></div>
+          ${cuotas.total > 0 ? html`<p class="texto-2 pequeno">Además este mes pagas ${formatoPesos(cuotas.total)} en cuotas de deudas y mínimos de tarjetas · <a href="#/deudas">Ver deudas&nbsp;▸</a></p>` : ''}
           ${ingresos.length ? html`<p class="texto-2 pequeno">Y esperas ${formatoPesos(totalMensual(ingresos, 'ingreso'))} al mes de ingresos fijos.</p>` : ''}
         </div>
         <section class="pila pila--chica">

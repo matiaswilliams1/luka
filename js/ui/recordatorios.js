@@ -12,6 +12,7 @@ const COMO_ABRIR = /iPhone|iPad/.test(navigator.userAgent) ? 'Ábrelo desde Desc
     : `Para ponerlo en Google Calendar, ${EN_WEB}`;
 
 export function descargarArchivo(nombre, contenido, mime) {
+  if (globalThis.LukaAndroid) { globalThis.LukaAndroid.guardar(nombre, mime, contenido); return; } // en el APK lo guarda o lo abre el celular
   const url = URL.createObjectURL(new Blob([contenido], { type: mime }));
   const a = document.createElement('a');
   a.href = url; a.download = nombre;
@@ -27,11 +28,11 @@ export async function descargarRecordatorios() {
     const { cerrada } = abrirHoja({
       titulo: 'Pagos y cobros en tu calendario',
       contenido: html`<form class="pila" novalidate>
-        <p class="texto-2">Un evento por cada pago, cuota, cobro y tarjeta de los próximos 90 días (${items.length} en total).</p>
+        <p class="texto-2">Un aviso por cada pago, cuota, cobro y tarjeta de los próximos 90 días (${items.length} en total). El último te recuerda pasarlos otra vez.</p>
         ${campoTexto({ nombre: 'hora', etiqueta: '¿A qué hora te aviso el día antes?', tipo: 'time', valor: store.ajustes().horaIcs || store.ajustes().horaRecordatorio || '19:00', requerido: true })}
         <div class="rc-ayuda">
           <p>${COMO_ABRIR}</p>
-          <p>Si lo vuelves a descargar e importar en el mismo calendario, los eventos se actualizan.</p>
+          <p>Si lo vuelves a descargar e importar en el mismo calendario, los avisos se actualizan.</p>
         </div>
         ${boton('Descargar', { tipo: 'submit', bloque: true })}
       </form>`,
@@ -43,7 +44,8 @@ export async function descargarRecordatorios() {
             const hora = form.elements.hora.value;
             if (!hora) { toast('Elige la hora del aviso', { tipo: 'error' }); return; }
             store.guardarAjustes({ horaIcs: hora }).catch(() => {}); // se recuerda para la próxima vez; si falla, igual se descarga
-            descargarArchivo('luka-recordatorios.ics', generarRecordatoriosICS(items, { hora, hoy: h }), MIME);
+            const otraVez = { clave: 'otra-vez', fecha: sumarDias(h, 90), titulo: 'Pasa otra vez tus pagos y cobros desde Luka$', detalle: 'En Luka$: Menú › Avisos › «Pasar pagos y cobros a mi calendario».' };
+            descargarArchivo('luka-recordatorios.ics', generarRecordatoriosICS([...items, otraVez], { hora, hoy: h }), MIME);
             toast('Abre el archivo para agregarlo a tu calendario', { tipo: 'ok' });
             cerrar();
           } catch (e) { console.error('Recordatorios:', e?.message); toast('No se pudo crear el archivo. Intenta de nuevo', { tipo: 'error' }); }
@@ -85,7 +87,7 @@ export async function ofrecerRecordatorio() {
   const { cerrada } = abrirHoja({
     titulo: '¿Te recordamos anotar?',
     contenido: html`<form class="pila" novalidate>
-      <p class="texto-2">Un aviso cada día en el calendario de tu celular. Después puedes agregar más o quitarlo en Ajustes › Avisos.</p>
+      <p class="texto-2">Un aviso cada día en el calendario de tu celular. Después puedes agregar más o quitarlo en Menú › Avisos.</p>
       ${campoTexto({ nombre: 'hora', etiqueta: '¿A qué hora?', tipo: 'time', valor: store.ajustes().horaRecordatorio || '20:00' })}
       <div class="rc-botones">
         ${boton('Agregar a mi calendario', { tipo: 'submit', bloque: true })}

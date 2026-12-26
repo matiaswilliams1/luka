@@ -52,7 +52,7 @@ export function cambiarAviso(aj, de, a) {
 /** Hora que se propone al agregar: la primera de las más comunes que falte. */
 export const horaLibre = (horas) => ['20:00', '10:00', '15:00', '12:00', '18:00', '07:00'].find((h) => !horas.includes(h));
 
-const esc = (t) => String(t ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const esc = (t) => String(t ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n?|\n/g, '\\n');
 const enc = new TextEncoder();
 
 // Dobla a máximo 75 bytes UTF-8 por línea (sin partir caracteres); las siguientes empiezan con un espacio.

@@ -3,11 +3,11 @@
 .cal-fila__texto { display: flex; flex-direction: column; gap: var(--e-1); min-width: 0; }
 .cal-switch {
   flex: none; position: relative; width: 52px; height: 32px; border: 0; border-radius: var(--r-full);
-  background: #a592d6; cursor: pointer; transition: background var(--dur) var(--curva);
+  background: #9c8468; cursor: pointer; transition: background var(--dur) var(--curva);
 }
 .cal-switch::after {
   content: ''; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%;
-  background: #fff; box-shadow: 0 1px 3px #14024566; transition: transform var(--dur) var(--curva);
+  background: #fff; box-shadow: 0 1px 3px #14070266; transition: transform var(--dur) var(--curva);
 }
 .cal-switch--on { background: var(--prendido); }
 .cal-switch--on::after { transform: translateX(20px); }

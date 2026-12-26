@@ -9,10 +9,13 @@ const por = (lista, id) => vivos(lista).find((x) => x.id === id);
 
 // Todo lo que mueve una cuenta (sin el saldo inicial). Cada entrada: { cuentaId, fecha, valor con signo, titulo, detalle, ref, c, transferencia }.
 export function entradas(datos) {
+  if (datos.memo?.entradas) return datos.memo.entradas;
   const cuentas = vivos(datos.cuentas), clientes = vivos(datos.clientes), cats = vivos(datos.categorias);
+  const indice = (l) => new Map(vivos(l).map((x) => [x.id, x]));
+  const iCli = indice(clientes), iProd = indice(datos.productos), iPres = indice(datos.prestamos), iServ = indice(datos.servicios), iDeu = indice(datos.deudas), iTar = indice(datos.tarjetas);
   const nombreCuenta = (id) => (cuentas.find((c) => c.id === id) || {}).nombre || 'otra cuenta';
-  const nombreCliente = (id) => (clientes.find((c) => c.id === id) || {}).nombre || 'cliente';
-  const nombreProducto = (id) => (por(datos.productos, id) || {}).nombre || 'producto';
+  const nombreCliente = (id) => (iCli.get(id) || {}).nombre || 'cliente';
+  const nombreProducto = (id) => (iProd.get(id) || {}).nombre || 'producto';
   const out = [];
   const poner = (cuentaId, fecha, valor, titulo, detalle, col, id, c, transferencia = false, negocioId = 'neg-personal', yaEnSaldo = false) => {
     if (cuentaId) out.push({ cuentaId, fecha, valor, titulo, detalle: [detalle, yaEnSaldo ? 'ya estaba en tu saldo' : ''].filter(Boolean).join(' · '), ref: { col, id }, c: c || '', transferencia, negocioId: negocioId || 'neg-personal', yaEnSaldo });
@@ -34,19 +37,19 @@ export function entradas(datos) {
   }
   for (const g of vivos(datos.pagos)) {
     if (g.tipo !== 'pago') continue;
-    const p = por(datos.prestamos, g.prestamoId);
+    const p = iPres.get(g.prestamoId);
     poner(g.cuentaId, g.fecha, g.valor, `Cobro de ${nombreCliente(p && p.clienteId)}`, g.nota, 'pagos', g.id, g.createdAt, false, (p && p.negocioId) || 'neg-prestamos');
   }
 
   // v2: inventario, servicios, comisiones, deudas y tarjetas.
-  const negProd = (m) => m.negocioId || (por(datos.productos, m.productoId) || {}).negocioId || 'neg-personal';
+  const negProd = (m) => m.negocioId || (iProd.get(m.productoId) || {}).negocioId || 'neg-personal';
   for (const m of vivos(datos.movInventario)) {
     if (m.tipo === 'compra') poner(m.cuentaId, m.fecha, -m.valor, `Compra · ${nombreProducto(m.productoId)}`, m.nota, 'movInventario', m.id, m.createdAt, false, negProd(m));
     else if (m.tipo === 'venta') poner(m.cuentaId, m.fecha, m.valor, `Venta · ${nombreProducto(m.productoId)}`, m.nota, 'movInventario', m.id, m.createdAt, false, negProd(m));
   }
   for (const s of vivos(datos.serviciosPrestados)) {
     if (s.estado !== 'cobrado') continue;
-    const nombre = s.descripcion || (por(datos.servicios, s.servicioId) || {}).nombre || 'servicio';
+    const nombre = s.descripcion || (iServ.get(s.servicioId) || {}).nombre || 'servicio';
     poner(s.cuentaId, s.fechaCobro || s.fecha, s.valor, `Servicio · ${nombre}`, s.nota, 'serviciosPrestados', s.id, s.createdAt, false, s.negocioId || 'neg-servicios');
   }
   for (const k of vivos(datos.comisiones)) {
@@ -56,23 +59,24 @@ export function entradas(datos) {
     if (d.recibido > 0) poner(d.cuentaId, d.fechaInicio, d.recibido, `Préstamo de ${d.acreedor}`, d.notas, 'deudas', d.id, d.createdAt, false, d.negocioId);
   }
   for (const g of vivos(datos.pagosDeuda)) {
-    const d = por(datos.deudas, g.deudaId);
+    const d = iDeu.get(g.deudaId);
     poner(g.cuentaId, g.fecha, -g.valor, `${g.tipo === 'abono' ? 'Abono' : 'Pago'} a ${d ? d.acreedor : 'deuda'}`, g.nota, 'pagosDeuda', g.id, g.createdAt, false, d && d.negocioId);
   }
   for (const g of vivos(datos.pagosTarjeta)) {
-    const t = por(datos.tarjetas, g.tarjetaId);
+    const t = iTar.get(g.tarjetaId);
     poner(g.cuentaId, g.fecha, -g.valor, `Pago tarjeta ${t ? t.nombre : ''}`.trim(), g.nota, 'pagosTarjeta', g.id, g.createdAt);
   }
   // Avance en efectivo: plata prestada por la tarjeta que entra a una cuenta (como «te prestaron», no es ingreso).
   for (const k of vivos(datos.comprasTarjeta)) {
     if (!k.avance) continue;
-    const t = por(datos.tarjetas, k.tarjetaId);
+    const t = iTar.get(k.tarjetaId);
     poner(k.cuentaId, k.fecha, k.valor, `Avance de ${t ? t.nombre : 'tarjeta'}`, k.descripcion || k.nota, 'comprasTarjeta', k.id, k.createdAt, false, k.negocioId);
   }
   for (const g of vivos(datos.pagosEquipo)) {
     const p = (datos.equipo || []).find((x) => x.id === g.equipoId); // aunque se haya borrado, el pago conserva su nombre
     poner(g.cuentaId, g.fecha, -g.valor, `Pago a ${p ? p.nombre : g.nombre || 'tu equipo'}`, g.nota, 'pagosEquipo', g.id, g.createdAt, false, g.negocioId);
   }
+  if (datos.memo) datos.memo.entradas = out;
   return out;
 }
 
@@ -96,11 +100,16 @@ export function saldoCuenta(datos, cuentaId) {
 }
 
 export function saldosCuentas(datos) {
-  const todas = entradas(datos);
-  return vivos(datos.cuentas).map((cuenta) => ({
+  if (datos.memo?.saldos) return datos.memo.saldos;
+  const suma = new Map();
+  for (const e of entradas(datos)) suma.set(e.cuentaId, (suma.get(e.cuentaId) || 0) + e.valor);
+  const yaContados = vivos(datos.movimientos).filter((m) => m.yaEnSaldo);
+  const out = vivos(datos.cuentas).map((cuenta) => ({
     cuenta,
-    saldo: saldoInicialReal(datos, cuenta) + todas.reduce((s, e) => (e.cuentaId === cuenta.id ? s + e.valor : s), 0),
+    saldo: saldoInicialReal({ movimientos: yaContados }, cuenta) + (suma.get(cuenta.id) || 0),
   }));
+  if (datos.memo) datos.memo.saldos = out;
+  return out;
 }
 
 // La cuenta propuesta si alcanza para `valor`; si no, la que más tenga entre las que alcanzan (sin inversiones); si ninguna, la misma.
@@ -155,9 +164,10 @@ export function capitalSinVolver(p, datos, hoy) {
 // Así al terminar la suma es exacta (todo lo recibido − lo entregado) y un perdón no cambia los meses ya contados.
 function repartoGanancia(p, datos) {
   const pagos = vivos(datos.pagos).filter((g) => g.prestamoId === p.id);
-  const viejo = p.renovadoDe ? vivos(datos.prestamos).find((x) => x.id === p.renovadoDe) : null;
+  const otros = p.renovadoDe ? vivos(datos.prestamos).filter((x) => x.id !== p.id) : []; // sin este: en una copia alterada la cadena puede dar la vuelta
+  const viejo = otros.find((x) => x.id === p.renovadoDe);
   // El saldo que viene de una renovación no es plata nueva: solo cuenta lo que del anterior no había vuelto.
-  const capital = (p.entregado || 0) + (viejo && !viejo.porCompletar ? sinRecuperar(viejo, datos, '9999-12-31') : p.arrastre || 0);
+  const capital = (p.entregado || 0) + (viejo && !viejo.porCompletar ? sinRecuperar(viejo, { ...datos, prestamos: otros }, '9999-12-31') : p.arrastre || 0);
   if (!(p.totalDevolver > 0)) return { capital, pagos, partes: [] };
   const fin = pagos.reduce((f, g) => (g.fecha > f ? g.fecha : f), p.fechaInicio || '');
   let base = p.totalDevolver, ganancia = Math.max(0, base - capital);

@@ -2,10 +2,10 @@
 import * as store from '../data/store.js';
 import { html, montar, abrirHoja, boton, campoDinero, segmentado, leerFormulario, errorCampo, toast } from '../ui/ui.js';
 import { hoy } from '../core/fechas.js';
-import { formatoPesos as $p } from '../core/dinero.js';
+import { formatoPesos as $p, leerPesos, revisarPesos } from '../core/dinero.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import { usaNegocios } from '../core/perfil.js';
-import { resumenCobros } from '../core/inicio.js';
+import { resumenCobros, cobradoHoy } from '../core/inicio.js';
 import { itemsFecha, transacciones } from '../modulos/registro.js';
 import { resumenEquipo } from '../core/equipo.js';
 import { ventasDelRango } from '../core/reportes.js';
@@ -24,7 +24,7 @@ export async function abrirCierre() {
   const alEquipo = resumenEquipo(d).filter((p) => p.debes > 0);
   let cobros = null;
   if (modulosEfectivos(d.ajustes, d).has('prestamos')) {
-    try { cobros = resumenCobros(itemsFecha(d, { desde: null, hasta: h, hoy: h })); } catch (e) { console.error('Cierre · cobros:', e?.message); }
+    try { cobros = { ...resumenCobros(itemsFecha(d, { desde: null, hasta: h, hoy: h })), cobrado: cobradoHoy(d, h) }; } catch (e) { console.error('Cierre · cobros:', e?.message); }
   }
   const cuentas = [principal, ...otras];
   const unEfectivo = cuentas.filter((c) => c.tipo === 'efectivo').length === 1; // con dos hay que decir cuál se cuenta
@@ -90,6 +90,8 @@ export async function abrirCierre() {
       form.addEventListener('submit', async (ev) => {
         ev.preventDefault();
         if (guardando) return;
+        const mal = cuentas.map((c) => form.elements.namedItem(`c_${c.id}`)).find((i) => { const n = leerPesos(i.value); return i.value.trim() && (n === null || n < 0); });
+        if (mal) { mal.closest('details')?.setAttribute('open', ''); errorCampo(mal, revisarPesos(mal.value).aviso || 'No puede ser menos que cero'); mal.focus(); return; }
         const v = leerFormulario(form);
         const conteos = cuentas.filter((c) => Number.isInteger(v[`c_${c.id}`]) && v[`c_${c.id}`] >= 0)
           .map((c) => ({ cuentaId: c.id, contado: v[`c_${c.id}`], que: v[`q_${c.id}`] || 'dejar' }));

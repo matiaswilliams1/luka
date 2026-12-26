@@ -22,7 +22,6 @@ a.di-consejo:active { transform: scale(.985); }
 .di-consejo__emoji { font-size: 24px; line-height: 1; flex: none; }
 .di-consejo__texto { flex: 1; min-width: 0; font-size: var(--t-s); font-weight: 600; line-height: 1.4; }
 .di-consejo__ir { color: var(--texto-3); font-size: 22px; flex: none; }
-.di-consejo--ok { background: var(--ok-50); }
 .di-consejo--alerta { background: var(--alerta-50); }
 .di-consejo--peligro { background: var(--peligro-50); }
 .tarjeta .di-consejo, .hoja .di-consejo { box-shadow: none; }
@@ -31,7 +30,8 @@ a.di-consejo:active { transform: scale(.985); }
 .di-reportes .chips { border-bottom: 0; box-shadow: none; }
 .di-reportes .chip { white-space: nowrap; flex: 0 0 auto; justify-content: center; padding-inline: 8px; min-height: 44px; }
 .di-negocio { display: block; }
-.di-neto { display: flex; align-items: baseline; justify-content: space-between; gap: var(--e-3); margin-top: var(--e-3); padding-top: var(--e-3); border-top: 1px solid var(--borde); }
+.di-neto { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--e-3); margin-top: var(--e-3); padding-top: var(--e-3); border-top: 1px solid var(--borde); }
+.di-neto > :last-child { margin-left: auto; }
 .di-nota { font-size: var(--t-xs); margin-top: var(--e-2); }
 
 /* Reportes: una sola historia */
@@ -67,11 +67,10 @@ a.di-consejo:active { transform: scale(.985); }
 .gr-leyenda { display: flex; justify-content: center; gap: var(--e-4); margin-top: var(--e-2); font-size: var(--t-xs); color: var(--texto-2); }
 .gr-leyenda span { display: inline-flex; align-items: center; gap: 6px; }
 .gr-chip { width: 13px; height: 13px; border-radius: 50%; background: var(--relleno); display: inline-block; }
-.gr-chip--neg { background: var(--peligro); }
-.gr-chip--entro { background: #ff9d62; }
-.gr-barra--entro { fill: #ff9d62; }
+.gr-chip--entro { background: #dd9f4f; }
+.gr-barra--entro { fill: #dd9f4f; }
 .gr-texto--dentro { fill: var(--sobre); }
-.gr-barra--entro + .gr-texto--dentro { fill: #4a1700; }
+.gr-barra--entro + .gr-texto--dentro { fill: #3a1f0b; }
 .gr-guia { stroke: var(--borde); stroke-width: 1; stroke-dasharray: 3 4; }
 .gr-mes { cursor: pointer; outline: none; }
 .gr-mes__fondo { fill: transparent; }

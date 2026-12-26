@@ -1,6 +1,6 @@
 // Sincronización con Drive. Los datos viven primero en el aparato; aquí solo se unen y se suben.
 import { migrar } from './esquema.js';
-import { unirDocumentos, sinCuentasRepetidas } from './union.js';
+import { unirDocumentos, sinCuentasRepetidas, traeAlgo } from './union.js';
 import * as store from './store.js';
 import * as auth from './auth.js';
 import * as drive from './drive.js';
@@ -16,14 +16,14 @@ const textoPend = (n) => `${n} ${n === 1 ? 'cambio' : 'cambios'} por subir`;
 function mensaje(tipo, n) {
   return {
     local: 'Solo en este celular o computador',
-    sincronizado: 'Sincronizado',
+    sincronizado: 'Guardado en tu Drive',
     pendiente: textoPend(n),
     subiendo: 'Subiendo…',
     'sin-conexion': n > 0 ? `Sin conexión · ${n} por subir` : 'Sin conexión',
     reconectar: 'Toca para conectar con Drive',
     'otra-cuenta': 'Elegiste otra cuenta de Google: usa la misma con la que entraste',
-    error: 'No se pudo sincronizar. Toca para reintentar',
-    'actualizar-app': 'Actualiza la app para sincronizar',
+    error: 'No se pudo guardar en Drive. Toca para intentar otra vez',
+    'actualizar-app': 'Actualiza la app para guardar en Drive',
   }[tipo];
 }
 
@@ -47,18 +47,19 @@ async function flujo(token) {
   const { carpetaId, fotosId } = await drive.asegurarCarpetas(token);
   let archivo = await drive.buscarArchivoDatos(token, carpetaId);
   let snap = store.instantaneaPendientes();
+  const vista = await store.huellaDrive();
   if (!archivo) {
-    const { id } = await drive.crearDatos(token, carpetaId, { ...store.documento(), actualizado: new Date().toISOString() });
-    await store.limpiarPendientes(snap);
-    archivo = { id };
-  } else {
-    let unido = null;
+    const { huella } = await drive.crearDatos(token, carpetaId, { ...store.documento(), actualizado: new Date().toISOString() });
+    await store.limpiarPendientes(snap, huella);
+  } else if (snap.size || !vista || archivo.huella !== vista) { // si nada cambió aquí ni allá, no se baja ni se sube nada
+    let unido = null, remoto = null, huella;
     for (let i = 0; i < 3 && !unido; i++) {
       snap = store.instantaneaPendientes(); // antes de leer lo local: lo pendiente ya va dentro del documento
       const v1 = await drive.leerVersion(token, archivo.id);
-      let candidato;
-      try {
-        const remoto = migrar(await drive.descargarDatos(token, archivo.id));
+      let candidato = store.documento();
+      remoto = null;
+      if (!vista || v1.huella !== vista) try { // con la misma huella, lo de Drive ya está aquí y no hace falta bajarlo
+        remoto = migrar(await drive.descargarDatos(token, archivo.id));
         // Primera unión de este aparato con Drive: la «Efectivo» recién creada aquí no se suma a la que ya estaba.
         const primera = !localStorage.getItem('luka.ultimaSync');
         candidato = unirDocumentos(primera ? sinCuentasRepetidas(store.documento(), remoto) : store.documento(), remoto);
@@ -67,18 +68,17 @@ async function flujo(token) {
         // El archivo de Drive está roto: se aparta (no se borra) y se crea uno nuevo con lo del celular o computador.
         await drive.renombrarArchivo(token, archivo.id, `luka-data-danado-${new Date().toISOString().slice(0, 10)}.json`);
         archivo = await drive.crearDatos(token, carpetaId, { ...store.documento(), actualizado: new Date().toISOString() });
-        await store.limpiarPendientes(snap);
+        await store.limpiarPendientes(snap, archivo.huella);
         unido = 'recreado';
         break;
       }
-      if ((await drive.leerVersion(token, archivo.id)) === v1) unido = candidato;
+      if ((await drive.leerVersion(token, archivo.id)).version === v1.version) { unido = candidato; huella = v1.huella; }
     }
     if (!unido) throw Object.assign(new Error('El archivo de Drive sigue cambiando'), { status: 409 });
     if (unido !== 'recreado') {
-      unido.actualizado = new Date().toISOString();
-      await drive.subirDatos(token, archivo.id, unido);
-      await store.aplicarRemoto(unido);
-      await store.limpiarPendientes(snap);
+      if (!remoto || traeAlgo(unido, remoto)) huella = await drive.subirDatos(token, archivo.id, { ...unido, actualizado: new Date().toISOString() });
+      if (remoto) await store.aplicarRemoto(unido);
+      await store.limpiarPendientes(snap, huella);
     }
   }
   for (const f of await store.fotosPorSubir()) {
@@ -99,14 +99,14 @@ async function una({ interactivo = false } = {}) {
   if (navigator.onLine === false) return fijar('sin-conexion');
   fijar('subiendo');
   try {
-    // Sin toque del usuario no se pide token: el navegador bloquearía la ventana de Google.
-    let t = auth.token() || (interactivo ? await auth.renovar({ interactivo }) : null);
+    // Sin toque del usuario no se pide token: el navegador bloquearía la ventana de Google (en el APK no hay ventana: se renueva sola).
+    let t = auth.token() || (interactivo || auth.RENUEVA_SOLA ? await auth.renovar({ interactivo }) : null);
     if (!t) return fijar('reconectar');
     try {
       await flujo(t);
     } catch (e) {
       if (e.status !== 401) throw e;
-      t = interactivo ? await auth.renovar({ interactivo }) : null;
+      t = interactivo || auth.RENUEVA_SOLA ? await auth.renovar({ interactivo }) : null;
       if (!t) return fijar('reconectar');
       await flujo(t);
     }

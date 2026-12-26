@@ -1,6 +1,6 @@
-// Luka$ — resumen semanal (pieza M): pantalla y tarjeta que también usa el inicio los lunes.
+// Luka$ — resumen semanal (pieza M): pantalla «Mi semana» y su tarjeta.
 import { registrarPantalla } from '../ui/router.js';
-import { html, montar, icono } from '../ui/ui.js';
+import { html, montar } from '../ui/ui.js';
 import * as store from '../data/store.js';
 import * as registro from '../modulos/registro.js';
 import { flujosCaja } from '../core/capital.js';
@@ -48,7 +48,7 @@ export function tarjetaResumen(r, semana, categorias = []) {
       ${r.intereses > 0 ? html`<div class="di-linea"><span>📈 Intereses ganados</span><strong>${formatoPesos(r.intereses)}</strong></div>` : ''}
       <div class="mo-resumen__pie">
         ${r.topCategoria ? html`<div>Donde más gastaste: <strong>${cat ? `${cat.emoji} ${cat.nombre}` : 'Otros'}</strong> · ${formatoPesos(r.topCategoria.valor)}${r.comprasTarjeta > 0 ? ' (con las compras de tarjeta)' : ''}</div>` : ''}
-        ${r.comprasTarjeta > 0 ? html`<div>Compras con tarjeta (se pagan después): <strong>${formatoPesos(r.comprasTarjeta)}</strong></div>` : ''}
+        ${r.comprasTarjeta > 0 ? html`<div>Gastos con tarjeta (se pagan después): <strong>${formatoPesos(r.comprasTarjeta)}</strong></div>` : ''}
         <div>${lineaComparacion(r)}</div>
       </div>
     </section>`;
@@ -73,11 +73,9 @@ registrarPantalla('resumen', {
     montar(cont, html`
       <div class="pila pila--grande">
         <div class="mo-semana-nav">
-          <a class="btn btn--secundario btn--icono" href="#/resumen?semana=${antes}" aria-label="Semana anterior">${icono('atras', { tam: 20 })}</a>
+          <a class="btn btn--secundario btn--chico" href="#/resumen?semana=${antes}" aria-label="Semana anterior">‹ Anterior</a>
           <span class="negrita">${esActual ? 'Esta semana (en curso)' : 'Semana del ' + formatoCorto(semana.desde)}</span>
-          ${hayDespues
-            ? html`<a class="btn btn--secundario btn--icono" href="#/resumen?semana=${despues}" aria-label="Semana siguiente">${icono('flecha', { tam: 20 })}</a>`
-            : html`<span class="btn btn--icono mo-semana-nav__vacio" aria-hidden="true"></span>`}
+          ${hayDespues ? html`<a class="btn btn--secundario btn--chico" href="#/resumen?semana=${despues}" aria-label="Semana siguiente">Siguiente ›</a>` : ''}
         </div>
         ${r
           ? (sinMovimiento(r) ? html`<div class="tarjeta"><p class="texto-2 centro">No hay movimientos esta semana. Cuando registres algo, aparece aquí.</p></div>` : tarjetaResumen(r, semana, d.categorias || []))

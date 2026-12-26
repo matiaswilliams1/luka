@@ -1,8 +1,9 @@
 // Estado en memoria + persistencia en IndexedDB. Todo cambio se guarda en el aparato antes de avisar.
 import { COLECCIONES, documentoVacio, migrar, nuevoId, ajustesPorDefecto, registrosDanados } from './esquema.js';
-import { unirDocumentos, volverADocumento, sinCuentasRepetidas } from './union.js';
+import { unirDocumentos, volverADocumento, sinCuentasRepetidas, traeAlgo } from './union.js';
 import { hoy } from '../core/fechas.js';
 import { conBitacora } from '../core/deudas.js';
+import { FRECUENCIAS_REC } from '../core/recurrentes.js';
 import * as db from './db.js';
 import * as auth from './auth.js';
 import * as drive from './drive.js';
@@ -25,6 +26,8 @@ const oyentes = new Set();
 const urls = new Map();
 
 const ahora = () => new Date().toISOString();
+// Marca de una edición: siempre posterior a la que tenía. Si el reloj del celular se atrasa (o el de otro va adelantado), al unir ganaría la versión vieja y corregir o borrar no haría nada.
+const marca = (previa) => { const t = ahora(); return previa >= t ? new Date(Date.parse(previa) + 1).toISOString() : t; };
 const validar = (col) => { if (!COLECCIONES.includes(col)) throw new Error('Colección desconocida'); };
 
 function reconstruir() {
@@ -32,6 +35,8 @@ function reconstruir() {
   const porCreacion = (a, b) => { const x = a.createdAt || '', y = b.createdAt || ''; return x < y ? -1 : x > y ? 1 : 0; };
   cache = Object.fromEntries(COLECCIONES.map((c) => [c, doc.colecciones[c].filter((r) => !r.deleted).sort(porCreacion)]));
   cache.ajustes = doc.ajustes;
+  Object.defineProperty(cache, 'memo', { value: {} }); // cuentas hechas de esta foto de los datos; una copia {...datos} no la hereda
+  for (const c of ['pagos', 'pagosDeuda', 'comprasTarjeta', 'pagosTarjeta', 'ajustesExtracto']) Object.defineProperty(cache[c], 'memo', { value: new Map() }); // ver `recordado` en core/prestamos.js
 }
 
 function avisar(evento) {
@@ -42,23 +47,14 @@ function avisar(evento) {
 
 let canal = null; // avisa a las otras pestañas del mismo perfil que hubo cambios guardados
 
-// ¿Lo guardado trae algo que esta pestaña no tiene (registro nuevo o más reciente)? Si no, no se reordena nada.
-function guardadoTraeAlgo(g) {
-  for (const c of COLECCIONES) {
-    const mios = new Map(doc.colecciones[c].map((r) => [r.id, r.updatedAt || '']));
-    for (const r of g.colecciones?.[c] || []) if (!mios.has(r.id) || (r.updatedAt || '') > mios.get(r.id)) return true;
-  }
-  return (g.ajustes?.updatedAt || '') > (doc.ajustes?.updatedAt || '');
-}
-
 // Guarda uniendo con lo que otra pestaña haya guardado mientras tanto (no se pisa a nadie).
-// `quitar`: pendientes ya subidos [clave → updatedAt]; solo se quitan si siguen igual.
-async function persistir(quitar = null, avisarOtras = true) {
+// `quitar`: pendientes ya subidos [clave → updatedAt]; solo se quitan si siguen igual. `huella`: la del archivo de Drive que ya está incluido aquí.
+async function persistir(quitar = null, avisarOtras = true, huella) {
   const r = await db.actualizarKv(bd, (guardado, pg) => {
-    const unido = guardado && guardadoTraeAlgo(guardado) ? unirDocumentos(doc, migrar(guardado)) : doc;
+    const unido = guardado && traeAlgo(guardado, doc) ? unirDocumentos(doc, migrar(guardado)) : doc;
     const pu = { ...pg, ...Object.fromEntries(pend) };
     if (quitar) for (const [k, v] of quitar) if (pu[k] === v) delete pu[k];
-    return { unido, pu, pares: [['doc', unido], ['pendientes', pu]] };
+    return { unido, pu, pares: [['doc', unido], ['pendientes', pu], ...(huella === undefined ? [] : [['huella', huella]])] };
   });
   // Lo que cambió en esta pestaña mientras se guardaba se conserva: se une otra vez, nunca se reemplaza.
   if (r.unido !== doc) doc = unirDocumentos(doc, r.unido);
@@ -66,8 +62,25 @@ async function persistir(quitar = null, avisarOtras = true) {
   if (avisarOtras) { try { canal?.postMessage('cambio'); } catch { /* sin canal: no pasa nada */ } }
 }
 
-async function confirmarCambio(evento) {
-  await persistir();
+// Cómo devolver un registro a como está ahora, por si el celular no puede guardar el cambio que sigue.
+function foto(col, id) {
+  const clave = `${col}:${id}`, p = pend.get(clave);
+  const r = col === 'ajustes' ? doc.ajustes : doc.colecciones[col].find((x) => x.id === id);
+  const antes = r && { ...r };
+  return () => {
+    if (col === 'ajustes') doc.ajustes = antes;
+    else {
+      const lista = doc.colecciones[col], i = lista.findIndex((x) => x.id === id);
+      if (i >= 0) lista.splice(i, 1, ...(antes ? [antes] : []));
+    }
+    if (p) pend.set(clave, p); else pend.delete(clave);
+  };
+}
+
+// Si no se pudo guardar (celular lleno), la memoria vuelve a como estaba: si no, lo que «no se guardó» aparecería después, o doble.
+async function confirmarCambio(evento, fotos = []) {
+  try { await persistir(); }
+  catch (e) { for (const devolver of fotos) devolver(); reconstruir(); throw e; }
   reconstruir();
   avisar(evento);
 }
@@ -114,34 +127,36 @@ function anotarActividad(fecha) {
   const t = ahora();
   const previa = lista.find((a) => a.id === fecha);
   if (previa && !previa.deleted) return;
-  if (previa) Object.assign(previa, { deleted: false, updatedAt: t });
-  else lista.push({ id: fecha, createdAt: t, updatedAt: t, deleted: false });
-  pend.set('actividad:' + fecha, t);
+  const m = marca(previa?.updatedAt);
+  if (previa) Object.assign(previa, { deleted: false, updatedAt: m });
+  else lista.push({ id: fecha, createdAt: t, updatedAt: m, deleted: false });
+  pend.set('actividad:' + fecha, m);
 }
 
 export async function crear(col, campos) {
   validar(col);
   const t = ahora();
   const r = { ...campos, id: campos.id || nuevoId(), createdAt: t, updatedAt: t, deleted: false };
+  const fotos = [foto(col, r.id), foto('actividad', hoy())];
   doc.colecciones[col].push(r);
   pend.set(`${col}:${r.id}`, t);
   const anoto = CON_ACTIVIDAD.includes(col); // en el aviso: la persona anotó algo nuevo o cobró, y suena (ui/sonidos.js)
   if (anoto) anotarActividad(hoy());
-  await confirmarCambio({ col, tipo: 'crear', anoto });
+  await confirmarCambio({ col, tipo: 'crear', anoto }, fotos);
   return r;
 }
 
 // Para ids fijos (logros, historial, ajustes de extracto, negocios de la guía): crea o, si ya existe (aunque esté borrado), actualiza y revive.
 export async function fijar(col, id, campos) {
   validar(col);
-  const t = ahora();
   let r = doc.colecciones[col].find((x) => x.id === id);
+  const t = marca(r?.updatedAt), fotos = [foto(col, id), foto('actividad', hoy())];
   const existia = !!r;
   if (r) Object.assign(r, campos, { id, createdAt: r.createdAt, updatedAt: t, deleted: false });
   else { r = { ...campos, id, createdAt: t, updatedAt: t, deleted: false }; doc.colecciones[col].push(r); }
   pend.set(`${col}:${id}`, t);
   if (CON_ACTIVIDAD.includes(col)) anotarActividad(hoy());
-  await confirmarCambio({ col, tipo: existia ? 'actualizar' : 'crear', anoto: !existia && CON_ACTIVIDAD.includes(col) });
+  await confirmarCambio({ col, tipo: existia ? 'actualizar' : 'crear', anoto: !existia && CON_ACTIVIDAD.includes(col) }, fotos);
   return r;
 }
 
@@ -154,12 +169,12 @@ export async function actualizar(col, id, cambios) {
     avisar({ col, tipo: 'ya-borrado' });
     throw new Error('Esto ya se había borrado');
   }
-  const t = ahora();
+  const t = marca(r.updatedAt), fotos = [foto(col, id), foto('actividad', hoy())];
   const cambiaEstado = cambios.estado && cambios.estado !== r.estado && CON_ACTIVIDAD.includes(col);
   if (cambiaEstado) anotarActividad(hoy()); // cobrar lo que estaba por cobrar también es anotar
   Object.assign(r, col === 'deudas' ? conBitacora(r, cambios, t) : cambios, { id, createdAt: r.createdAt, updatedAt: t });
   pend.set(`${col}:${id}`, r.updatedAt);
-  await confirmarCambio({ col, tipo: 'actualizar', anoto: cambiaEstado && cambios.estado.startsWith('cobrad') });
+  await confirmarCambio({ col, tipo: 'actualizar', anoto: cambiaEstado && cambios.estado.startsWith('cobrad') }, fotos);
   return r;
 }
 
@@ -167,25 +182,27 @@ export async function borrar(col, id) {
   validar(col);
   const r = doc.colecciones[col].find((x) => x.id === id);
   if (!r) return;
+  const fotos = [foto(col, id)];
   r.deleted = true;
   borradosAqui.add(`${col}:${id}`);
-  r.updatedAt = ahora();
+  r.updatedAt = marca(r.updatedAt);
   pend.set(`${col}:${id}`, r.updatedAt);
-  await confirmarCambio({ col, tipo: 'borrar' });
+  await confirmarCambio({ col, tipo: 'borrar' }, fotos);
   if (col === 'fotos' && !r.driveId && blobsLocales.has(id)) await quitarFoto(id); // nunca subió: no queda copia en ningún lado
 }
 
 export async function guardarAjustes(cambios) {
-  doc.ajustes = { ...doc.ajustes, ...cambios, updatedAt: ahora() };
+  const fotos = [foto('ajustes', 'ajustes')];
+  doc.ajustes = { ...doc.ajustes, ...cambios, updatedAt: marca(doc.ajustes.updatedAt) };
   pend.set('ajustes:ajustes', doc.ajustes.updatedAt);
-  await confirmarCambio({ col: 'ajustes', tipo: 'ajustes' });
+  await confirmarCambio({ col: 'ajustes', tipo: 'ajustes' }, fotos);
   return doc.ajustes;
 }
 
 export async function registrarActividad(fecha = hoy()) {
-  const antes = pend.get('actividad:' + fecha);
+  const antes = pend.get('actividad:' + fecha), fotos = [foto('actividad', fecha)];
   anotarActividad(fecha);
-  if (pend.get('actividad:' + fecha) !== antes) await confirmarCambio({ col: 'actividad', tipo: 'crear' });
+  if (pend.get('actividad:' + fecha) !== antes) await confirmarCambio({ col: 'actividad', tipo: 'crear' }, fotos);
 }
 
 export function pendientes() {
@@ -266,11 +283,19 @@ const imposible = (col, r) => CIFRAS.some((k) => {
   if (typeof v !== 'number') return false;
   if (k === 'unidades') return !(Math.abs(v) <= Number.MAX_SAFE_INTEGER);
   return !Number.isSafeInteger(v) || (v < 0 && k !== 'saldoInicial' && col !== 'aportesMeta');
-});
+})
+  || (col === 'tarjetas' && ![r, ...(r.cortesAnteriores || [])].every((x) => [x?.diaCorte, x?.diaPago].every((d) => Number.isInteger(d) && d >= 1 && d <= 31)))
+  || (col === 'recurrentes' && !FRECUENCIAS_REC.includes(r.frecuencia))
+  || (r.partes != null && !(Array.isArray(r.partes) && r.partes.every((x) => Number.isFinite(x?.porcentaje))));
+
+// Con otra marca de tiempo (año 9999, un texto), corregir o borrar nunca le ganaría a lo que trajo la copia.
+const marcaMala = (u) => u != null && !(/^[0-8]\d{3}-\d\d-\d\dT[\d:.]+Z$/.test(u) && Date.parse(u) >= 0);
+// Estos dos cuentan también en lo borrado: la foto borrada se le pide a Drive por su identificador.
+const enganoso = (col, r) => marcaMala(r.updatedAt) || (col === 'fotos' && r.driveId != null && !/^[\w-]{10,}$/.test(r.driveId));
 
 function validarCopia(copia) {
   if (!copia || copia.app !== 'luka') throw new Error('Ese archivo no es una copia de Luka$');
-  const raros = Object.entries(copia.colecciones || {}).reduce((n, [col, l]) => n + (Array.isArray(l) ? l.filter((r) => r && !r.deleted && imposible(col, r)).length : 0), 0);
+  const raros = Object.entries(copia.colecciones || {}).reduce((n, [col, l]) => n + (Array.isArray(l) ? l.filter((r) => r && (enganoso(col, r) || (!r.deleted && imposible(col, r)))).length : 0), marcaMala(copia.ajustes?.updatedAt) ? 1 : 0);
   const danados = registrosDanados(copia) || raros;
   if (danados) throw new Error(`Esa copia de Luka$ tiene ${danados} ${danados === 1 ? 'registro dañado' : 'registros dañados'}. No se cargó nada: usa otra copia.`);
   return migrar(copia);
@@ -308,6 +333,7 @@ export async function volverACopia(copia) {
 
 export async function importarCopia(copia) {
   const c = validarCopia(copia);
+  delete c.ajustes.calendario; // igual que al volver: es de la cuenta de Google de quien hizo la copia, y los cobros irían a dar allá
   const antes = doc;
   const unido = unirDocumentos(sinCuentasRepetidas(antes, c), c);
   conservarEscrito(unido.ajustes, copia.ajustes || {});
@@ -322,12 +348,25 @@ export async function importarCopia(copia) {
   return { nuevos };
 }
 
+// Lo anotado «sin cuenta» pasa a la cuenta de Google con la que se entró. Su base se borra solo cuando ya quedó guardado allá.
+export async function traerSinCuenta() {
+  const b = await db.abrir('local');
+  try {
+    const d = await db.leer(b, 'kv', 'doc');
+    if (d) {
+      for (const id of await db.claves(b, 'fotos')) await guardarBlobFoto(id, await db.leer(b, 'fotos', id));
+      await importarCopia(d);
+    }
+    await db.borrarBase(b, 'local');
+  } finally { b.close(); }
+}
+
 export async function borrarDatosDeEsteAparato() {
   for (const u of urls.values()) URL.revokeObjectURL(u);
   urls.clear();
   await db.borrarBase(bd, perfilActual);
   // El borrador de la guía guarda saldos escritos: sin esto reaparecerían.
-  try { Object.keys(localStorage).filter((k) => k.startsWith('luka.guia.')).forEach((k) => localStorage.removeItem(k)); } catch { /* sin almacenamiento */ }
+  try { Object.keys(localStorage).filter((k) => k.startsWith('luka.guia.') || k === 'luka.ultimaSync').forEach((k) => localStorage.removeItem(k)); } catch { /* sin almacenamiento */ }
   bd = null; doc = null; cache = null; pend = new Map(); blobsLocales = new Set();
 }
 
@@ -341,7 +380,10 @@ export async function aplicarRemoto(docUnido) {
   await confirmarCambio({ col: null, tipo: 'remoto' });
 }
 
-export async function limpiarPendientes(instantanea) {
+export async function limpiarPendientes(instantanea, huella = null) {
   for (const [k, v] of instantanea) if (pend.get(k) === v) pend.delete(k);
-  await persistir(instantanea);
+  await persistir(instantanea, true, huella);
 }
+
+// Huella del archivo de Drive cuyo contenido ya está en estos datos. Vive junto a ellos: si se borran, se vuelve a bajar todo.
+export const huellaDrive = async () => (await db.leer(bd, 'kv', 'huella')) || null;

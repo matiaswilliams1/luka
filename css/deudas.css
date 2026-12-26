@@ -1,6 +1,6 @@
 /* Deudas y tarjetas (pieza D). Prefijo dt-. Usa las variables de luka.css. */
 .dt-pequeno { font-size: var(--t-xs); }
-.dt-titulo { margin: 0; font-size: var(--t-m); overflow-wrap: anywhere; }
+.dt-titulo { margin: 0; font-size: var(--t-m); }
 .dt-der { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; font-variant-numeric: tabular-nums; font-weight: 700; }
 
 /* Tarjeta de crédito dibujada */
@@ -10,13 +10,14 @@
 }
 .dt-tarjeta::after {
   content: ""; position: absolute; right: -34px; top: -46px; width: 130px; height: 130px; border-radius: 50%;
-  background: radial-gradient(circle at 34% 30%, #ffe0c4, #ffb27a 45%, #f58344); filter: blur(5px); pointer-events: none; /* una esfera detrás del vidrio */
+  background: radial-gradient(circle at 34% 30%, #fbe5bb, #edb665 45%, #c98436); filter: blur(5px); pointer-events: none; /* una esfera detrás del vidrio */
 }
 .dt-tarjeta--archivada { filter: grayscale(.8); opacity: .8; }
 .dt-tarjeta__arriba, .dt-tarjeta__abajo { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); }
-.dt-tarjeta__banco { font-size: var(--t-s); font-weight: 600; }
+.dt-tarjeta__banco { min-width: 0; overflow-wrap: break-word; font-size: var(--t-s); font-weight: 600; }
 .dt-tarjeta__numero { font-size: var(--t-l); letter-spacing: .12em; font-variant-numeric: tabular-nums; font-weight: 600; }
-.dt-tarjeta__nombre { font-weight: 700; overflow-wrap: anywhere; }
+.dt-tarjeta__nombre { min-width: 0; font-weight: 700; overflow-wrap: break-word; }
+.dt-tarjeta__abajo { flex-wrap: wrap; }
 .dt-tarjeta__corte { font-size: var(--t-xs); color: var(--texto-2); text-align: right; }
 
 /* Barra de cupo / avance */
@@ -61,14 +62,8 @@
 .fila__titulo, .fila__sub, .dt-titulo { overflow-wrap: break-word; white-space: normal; }
 [data-plan] p { margin: 0; }
 
-/* Bloque «Tus deudas» de Inicio y avisos amables */
+/* Avisos amables */
 .dt-ok { color: var(--luka-700); }
-.dt-inicio { display: flex; flex-direction: column; gap: var(--e-3); }
-.dt-inicio__plan { font-size: var(--t-l); font-weight: 700; letter-spacing: -0.01em; color: var(--texto); overflow-wrap: anywhere; }
-.dt-inicio__bien { color: var(--luka-700); font-weight: 600; }
-.dt-inicio__paso { line-height: 1.4; overflow-wrap: anywhere; }
-.dt-inicio__enlace { display: inline-flex; align-items: center; min-height: 44px; color: var(--luka-700); font-weight: 600; text-decoration: none; }
-.dt-inicio .btn { min-height: 48px; }
 
 /* Borrar: botón de texto rojo, al final y separado */
 .dt-borrar { margin-top: var(--e-4); }

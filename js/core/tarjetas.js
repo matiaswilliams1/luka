@@ -4,10 +4,11 @@ import { esFechaValida, diasEntre, sumarDias, sumarMeses, formatoCorto } from '.
 import { formatoPesos } from './dinero.js';
 import * as anotar from './anotar.js';
 import { cuentaQueAlcance } from './capital.js';
+import { recordado } from './prestamos.js';
 
 // V1/V6: toda pantalla proyecta igual de lejos, así el mínimo y la fecha son los mismos en Pagar, Inicio y Agenda.
 export const HORIZONTE_DIAS = 400;
-export const AVISO_MINIMO_36 = 'Calculamos el mínimo como si pagaras esta deuda en 36 cuotas. Si tu extracto dice otra cifra, toca «Corregir con mi extracto»: sale en la tarjeta cuando ya hay un extracto.';
+export const AVISO_MINIMO_36 = 'Calculamos el mínimo como si pagaras esta deuda en 36 cuotas. Cuando tengas un extracto, puedes poner la cifra exacta en «Corregir con mi extracto».';
 
 const esEntero = (n) => Number.isInteger(n);
 const vivos = (l) => (l || []).filter((x) => x && !x.deleted);
@@ -71,8 +72,8 @@ export function cambiarCorte(tarjeta, ultimo, hoy) {
 // si la tarjeta cambió de día sin guardar el anterior, ese es el corte de su mes.
 function listaCortes(tarjeta, desde, limite, ajustes) {
   const fijos = [...ajustes.keys()].filter((f) => f >= desde && f <= limite);
-  const cortes = new Set(fijos);
-  for (let f = corteDeCompra(tarjeta, desde), k = 0; k < 400; f = siguienteCorte(tarjeta, f), k++) {
+  const cortes = new Set(fijos), tope = sumarMeses(limite, -396); // con una compra más vieja (1926 por 2026) se cuentan los últimos 33 años: sin próximo corte, la pantalla no abre
+  for (let f = corteDeCompra(tarjeta, desde > tope ? desde : tope), k = 0; k < 400; f = siguienteCorte(tarjeta, f), k++) {
     if (fijos.some((x) => x.slice(0, 7) === f.slice(0, 7))) continue;
     cortes.add(f);
     if (f > limite) break;
@@ -154,7 +155,11 @@ function cuotaCapital(c) {
   return c.cuotasFact + 1 >= n ? c.restante : Math.min(Math.round(c.valor / n), c.restante);
 }
 
-export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, hoy, { proyectarHasta = null } = {}) {
+export function estadoTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, hoy, opciones = {}) {
+  return recordado([comprasTodas, pagosTodos, ajustesTodos], tarjeta, `${hoy}|${opciones.proyectarHasta || ''}`, () => calcularTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, hoy, opciones));
+}
+
+function calcularTarjeta(tarjeta, comprasTodas, pagosTodos, ajustesTodos, hoy, { proyectarHasta = null }) {
   const tasa = tarjeta.tasaMensual || 0;
   const manejo = tarjeta.cuotaManejo || 0;
   const propias = vivos(comprasTodas).filter((c) => c.tarjetaId === tarjeta.id && c.fecha <= hoy);

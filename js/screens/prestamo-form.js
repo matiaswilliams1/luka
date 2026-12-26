@@ -3,7 +3,7 @@ import * as store from '../data/store.js';
 import {
   html, $, toast, celebrar, leerFormulario, boton, campoDinero, campoFecha, campoTexto, selector, segmentado, crudo, montar,
 } from '../ui/ui.js';
-import { formatoPesos, formatoMiles, formatoPorcentaje, leerPesos } from '../core/dinero.js';
+import { formatoPesos, formatoMiles, leerPesos } from '../core/dinero.js';
 import { esFechaValida, formatoFecha, hoy, sumarDias } from '../core/fechas.js';
 import {
   calcularTotal, calcularPorcentaje, calcularCuota, normalizarPrestamo, validarPrestamo,
@@ -20,10 +20,7 @@ const num = (s) => {
   const n = parseFloat(String(s ?? '').replace(',', '.'));
   return Number.isFinite(n) ? n : null;
 };
-const entero = (s) => {
-  const n = parseInt(String(s ?? ''), 10);
-  return Number.isFinite(n) ? n : null;
-};
+const entero = (s) => { const n = Number(String(s ?? '').trim() || NaN); return Number.isInteger(n) ? n : null; }; // «1.5» no se recorta a 1: se avisa
 const fmtPct = (n) => (n == null ? '' : String(n).replace('.', ','));
 
 export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe = null } = {}) {
@@ -66,7 +63,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
                  <div class="tarjeta tarjeta--plana"><div class="texto-2">Cliente</div><div class="negrita">${cliViejo?.nombre || 'Cliente'}</div>
                  <div class="texto-2">Saldo anterior: <span class="negrita">${formatoPesos(arrastre)}</span> (se suma al préstamo nuevo)</div></div>`
           : selector({ nombre: 'clienteId', etiqueta: esVenta ? 'Compradora o comprador' : 'Cliente', valor: cliId, opciones: opcionesClientes, requerido: true })}
-        ${existente?.porCompletar ? html`<div class="banner banner--alerta">Completa lo que sepas. Si no sabes cuánto entregaste, déjalo en 0 y se queda «por completar». Lo que pongas como entregado queda solo como dato: no cambia el saldo de tus cuentas.</div>` : ''}
+        ${existente?.porCompletar ? html`<div class="banner banner--alerta">Completa lo que sepas. Si no sabes cuánto entregaste, déjalo en 0. Lo que pongas como entregado no cambia el saldo de tus cuentas.</div>` : ''}
         ${sencillo ? html`
         ${campoDinero({ nombre: 'entregado', etiqueta: viejo ? 'Plata nueva que entregas' : esVenta ? 'Precio de contado' : sencillo ? '¿Cuánto le prestaste?' : 'Monto entregado', valor: v.entregado ?? null, requerido: !viejo })}
         <label class="hilera"><input type="checkbox" name="abierto" ${v.abierto ? crudo('checked') : ''}> <span>Me abona cuando pueda (sin cuotas ni fecha)</span></label>
@@ -74,7 +71,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         <details class="detalles" data-mas><summary>Más opciones</summary><div class="pila">
         <div class="rejilla-2">
           ${campoDinero({ nombre: 'totalDevolver', etiqueta: esVenta ? 'Total que pagará' : 'Total a devolver', valor: v.totalDevolver ?? null, requerido: true })}
-          ${campoTexto({ nombre: 'porcentaje', etiqueta: esVenta ? '% de recargo' : '% de ganancia', valor: fmtPct(pctIni), placeholder: 'Ej: 20', attrs: { inputmode: 'decimal' } })}
+          ${campoTexto({ nombre: 'porcentaje', etiqueta: esVenta ? '% de recargo' : '% de ganancia', valor: fmtPct(pctIni), placeholder: 'Ej. 20', attrs: { inputmode: 'decimal' } })}
         </div>
         <div class="rejilla-2" data-cuotas>
           ${campoTexto({ nombre: 'numCuotas', etiqueta: 'Número de cuotas', valor: v.numCuotas ?? '', tipo: 'number', requerido: true, attrs: { min: '1', step: '1', inputmode: 'numeric' } })}
@@ -88,7 +85,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         ${existente?.importado || existente?.origen === 'venta' ? '' : selector({ nombre: 'cuentaId', etiqueta: 'Cuenta de donde salió la plata', valor: cuentaIni, opciones: [{ valor: '', texto: 'Elige una cuenta' }, ...cuentas] })}
         <div class="pila pila--chica" data-recargo><label class="hilera"><input type="checkbox" name="cobrarRecargo" ${(v.mora?.porcentaje ?? 0) > 0 ? crudo('checked') : ''}> <span>Cobrar recargo si se atrasa</span></label>
         <div class="texto-2" data-recargo-linea></div>
-        ${!existente && !viejo && recargoEscogido(aj) && aj.moraDefecto?.porcentaje > 0 ? html`<div class="texto-3">Viene marcado porque es tu recargo de Ajustes.</div>` : ''}</div>
+        ${!existente && !viejo && recargoEscogido(aj) && aj.moraDefecto?.porcentaje > 0 ? html`<div class="texto-3">Viene marcado porque así lo dejaste en Menú.</div>` : ''}</div>
         <div class="tarjeta tarjeta--plana p-resumen-vivo" data-resumen aria-live="polite"></div>
         <details class="detalles" data-avanzadas>
           <summary>Opciones avanzadas</summary>
@@ -109,7 +106,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         ${campoDinero({ nombre: 'entregado', etiqueta: viejo ? 'Plata nueva que entregas' : esVenta ? 'Precio de contado' : sencillo ? '¿Cuánto le prestaste?' : 'Monto entregado', valor: v.entregado ?? null, requerido: !viejo })}
         <div class="rejilla-2">
           ${campoDinero({ nombre: 'totalDevolver', etiqueta: esVenta ? 'Total que pagará' : 'Total a devolver', valor: v.totalDevolver ?? null, requerido: true })}
-          ${campoTexto({ nombre: 'porcentaje', etiqueta: esVenta ? '% de recargo' : '% de ganancia', valor: fmtPct(pctIni), placeholder: 'Ej: 20', attrs: { inputmode: 'decimal' } })}
+          ${campoTexto({ nombre: 'porcentaje', etiqueta: esVenta ? '% de recargo' : '% de ganancia', valor: fmtPct(pctIni), placeholder: 'Ej. 20', attrs: { inputmode: 'decimal' } })}
         </div>
         <label class="hilera"><input type="checkbox" name="abierto" ${v.abierto ? crudo('checked') : ''}> <span>Me abona cuando pueda (sin cuotas ni fecha)</span></label>
         <div data-cuando ${v.abierto ? '' : crudo('hidden')}>${campoFecha({ nombre: 'fechaCobro', etiqueta: '¿Cuándo te paga? (opcional)', valor: v.fechaCobro || '' })}</div>
@@ -125,7 +122,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
         ${existente?.importado || existente?.origen === 'venta' ? '' : selector({ nombre: 'cuentaId', etiqueta: 'Cuenta de donde salió la plata', valor: cuentaIni, opciones: [{ valor: '', texto: 'Elige una cuenta' }, ...cuentas] })}
         <div class="pila pila--chica" data-recargo><label class="hilera"><input type="checkbox" name="cobrarRecargo" ${(v.mora?.porcentaje ?? 0) > 0 ? crudo('checked') : ''}> <span>Cobrar recargo si se atrasa</span></label>
         <div class="texto-2" data-recargo-linea></div>
-        ${!existente && !viejo && recargoEscogido(aj) && aj.moraDefecto?.porcentaje > 0 ? html`<div class="texto-3">Viene marcado porque es tu recargo de Ajustes.</div>` : ''}</div>
+        ${!existente && !viejo && recargoEscogido(aj) && aj.moraDefecto?.porcentaje > 0 ? html`<div class="texto-3">Viene marcado porque así lo dejaste en Menú.</div>` : ''}</div>
         <div class="tarjeta tarjeta--plana p-resumen-vivo" data-resumen aria-live="polite"></div>
         <details class="detalles" data-avanzadas>
           <summary>Opciones avanzadas</summary>
@@ -225,8 +222,8 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
             <div class="hilera hilera--entre"><span class="texto-2">Total a devolver</span><span class="negrita">${formatoPesos(c.totalDevolver)}</span></div>
             ${base > 0 && ganancia > 0 ? html`<div class="hilera hilera--entre"><span class="texto-2">Ganancia</span><span class="negrita">${formatoPesos(ganancia)}${pct != null ? ` (${fmtPct(pct)} %)` : ''}</span></div>` : ''}
             <div class="hilera hilera--entre"><span class="texto-2">Cuotas</span><span class="negrita">${c.numCuotas} de ${formatoPesos(c.valorCuota)}${ultima !== c.valorCuota ? ` (la última, ${formatoPesos(ultima)})` : ''}</span></div>
-            <div class="hilera hilera--entre"><span class="texto-2">Cierre estimado</span><span class="negrita">${cierre ? formatoFecha(cierre) : '—'}</span></div>
-            <div class="texto-2">${c.mora.porcentaje > 0 ? `Mora si se atrasa: ${fmtPct(c.mora.porcentaje)} % ${NOM_PERIODO[c.mora.periodicidad] || 'cada mes'} sobre ${c.mora.base === 'total' ? 'el total' : 'el saldo'} (puedes cambiarla en Opciones avanzadas)` : 'Sin mora si se atrasa'}</div>
+            <div class="hilera hilera--entre"><span class="texto-2">Última cuota</span><span class="negrita">${cierre ? formatoFecha(cierre) : '—'}</span></div>
+            <div class="texto-2">${c.mora.porcentaje > 0 ? `Recargo si se atrasa: ${fmtPct(c.mora.porcentaje)} % ${NOM_PERIODO[c.mora.periodicidad] || 'cada mes'} sobre ${c.mora.base === 'total' ? 'el total' : 'el saldo'} (puedes cambiarlo en Opciones avanzadas)` : 'Sin recargo si se atrasa'}</div>
             ${tv.corto && base > 0 ? html`<div class="hilera hilera--entre"><span class="texto-2">Ganas</span><span class="negrita">${tv.textoCorto.replace(/^Ganas /, '')}</span></div>`
               : tv.mensualTexto && ganancia > 0 ? html`<div class="hilera hilera--entre"><span class="texto-2">Tasa real</span><span class="negrita">${tv.mensualTexto} mensual</span></div><details class="n-detalles"><summary>Más detalles</summary><div class="hilera hilera--entre"><span class="texto-2">Tasa efectiva anual</span><span class="negrita">${tv.anualTexto}</span></div></details>` : ''}
           </div>`);
@@ -299,6 +296,7 @@ export async function abrirFormPrestamo({ id = null, clienteId = null, renovarDe
     };
     form.addEventListener('input', alCambiar);
     form.addEventListener('change', alCambiar);
+    form.addEventListener('click', (ev) => { if (ev.target.name === 'frecuencia') frecTocada = true; }); // tocar la que ya estaba marcada también es elegirla
     sincronizar(existente ? 'resumen' : 'init');
 
     // "+ Nuevo cliente" desde el selector.

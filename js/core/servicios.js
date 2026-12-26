@@ -115,7 +115,8 @@ export function fechasServicios(datos, { desde, hasta, hoy, cuentaId = null }) {
           clave: `iguala:${r.id}:${f}`, modulo: 'servicios', tipo: 'cobro', fecha: f,
           titulo: `Cobrar: ${quien}`, detalle: `Servicio mensual · ${r.nombre}`, monto: r.valor,
           vencido: f < hoy, ruta: 'servicios', enCalendario: true,
-          acciones: [
+          // Solo la próxima se cobra o se salta, como en fechasRecurrentes: la acción siempre avanza desde esa.
+          acciones: f !== r.proximaFecha ? [] : [
             { clave: 'recibido', texto: 'Me pagó' },
             { clave: 'por-cobrar', texto: 'Queda por cobrar', variante: 'secundario' },
             { clave: 'omitir', texto: 'No aplica este mes', variante: 'secundario' },

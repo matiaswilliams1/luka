@@ -13,7 +13,7 @@
     /** No alcanzó a salir. La primera vez el aparato apenas está preparando el dibujo y la siguiente ya lo tiene listo: un solo tropiezo no cuenta. */
     fallo() { guarda('luka.apertura.fallas', lee('luka.apertura.fallas') ? Date.now() : 1); },
     /** La franja del reloj del celular va oscura con la animación y violeta con la app. */
-    franja(oscura) { document.querySelector('meta[name="theme-color"]').content = oscura ? '#03010F' : '#4E0DCF'; },
+    franja(oscura) { document.querySelector('meta[name="theme-color"]').content = oscura ? '#060302' : '#4B2C1C'; },
     /** Tapa la app con la animación. */
     pon() {
       C.franja(true); raiz.style.setProperty('--canal', Math.max(0, innerWidth - raiz.getBoundingClientRect().width) + 'px');

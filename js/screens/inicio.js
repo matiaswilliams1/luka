@@ -11,7 +11,7 @@ import { patrimonioNeto, saldosCuentas } from '../core/capital.js';
 import { quienMeDebe, deudasSinFila, ordenarPorRuta, textoCobroPersona, enlaceWhatsAppLibre } from '../core/clientes.js';
 import { textoPromesa, quedaronDePagar } from '../core/promesa.js';
 import { ingresoPorRepartir } from '../core/repartir.js';
-import { perfilInicio, resumenCobros, limpioHoy, cuotaCarro, cuentasNegativas, ordenarHoy, ventasDeHoy, porAcabarse, textoVencido, resumenHechoDetalle, actividadHoy, partesCapital, agruparDiarias, cifraLibre, sinSaldo, nombresCuentas, ultimoPagoDeHoy, textoFalta, textoAtraso, hormigaMes, claveFila, fraseCobros, nombrePago, nombreItem } from '../core/inicio.js';
+import { perfilInicio, resumenCobros, cobradoHoy, loQueViene, limpioHoy, cuotaCarro, cuentasNegativas, ordenarHoy, ventasDeHoy, porAcabarse, textoVencido, resumenHechoDetalle, actividadHoy, partesCapital, agruparDiarias, cifraLibre, sinSaldo, nombresCuentas, ultimoPagoDeHoy, textoFalta, textoAtraso, hormigaMes, claveFila, fraseCobros, nombrePago, nombreItem } from '../core/inicio.js';
 import { bolitas } from '../core/reloj.js';
 import { todosLosMovimientos } from '../core/movimientos.js';
 import { accionCobro, diceCobro } from './quien-debe.js';
@@ -163,7 +163,7 @@ function puedes({ d, h, hoyItems, vienen, estado }) {
 }
 function datoPuedesGastar(ctx) {
   const x = puedes(ctx);
-  return dato(x.valor === null ? x.rotulo : html`${x.rotulo} <button type="button" class="in-pregunta" data-accion="desglose-libre" aria-label="¿Cómo se calcula?">?</button>`, x.valor, x.sub, '', { rojo: x.rojo !== false });
+  return dato(x.valor === null ? x.rotulo : html`${x.rotulo} <button type="button" class="di-ayuda" data-accion="desglose-libre" aria-label="¿Cómo se calcula?">?</button>`, x.valor, x.sub, '', { rojo: x.rojo !== false });
 }
 
 function franja(perfil, { d, h, p, hoyItems, vienen, estado }) {
@@ -176,17 +176,17 @@ function franja(perfil, { d, h, p, hoyItems, vienen, estado }) {
   const conDeudas = mods.has('deudas') || mods.has('tarjetas');
   let a, b, principal = '', extra = '', linea = '', compacta = '';
   if (perfil === 'prestamista') {
-    const r = resumenCobros(hoyItems);
+    const r = { ...resumenCobros(hoyItems), cobrado: cobradoHoy(d, h) };
     const cap = partesCapital(d, h);
     const pct = r.total > 0 ? Math.max(0, Math.min(100, Math.round(100 * r.alDia / r.total))) : undefined;
     const sub = r.total <= 0 ? 'Hoy no te toca cobrar a nadie' : r.faltanMonto <= 0 ? '¡Ya cobraste todo lo de hoy!' : `Faltan ${$p(r.faltanMonto)} de ${$p(r.total)}`;
-    a = dato('Cobrado hoy', r.cobrado, sub, '', { barra: pct });
+    a = dato('Te pagaron hoy', r.cobrado, sub, '', { barra: pct });
     b = dato(html`Mi plata en total ${ayuda('capital-total')}`, faltaSaldo ? null : cap.total, faltaSaldo);
     // Con deudas o gastos fijos, lo que se puede gastar va primero.
     if (conDeudas || (d.recurrentes || []).some((x) => !x.deleted && x.tipo === 'gasto' && x.activo !== false)) principal = libre();
     if (r.faltan > 0) { // en la calle, con la ruta por delante: una sola línea y sin mostrar cuánta plata se tiene
-      compacta = html`<div class="in-compacta">Cobrado <strong>${$p(r.cobrado)}</strong> de ${$p(r.total)}
-        <div class="in-barra" role="progressbar" aria-label="Cobrado hoy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct || 0}"><span style="width:${pct || 0}%"></span></div></div>`;
+      compacta = html`<div class="in-compacta">Te pagaron <strong>${$p(r.cobrado)}</strong> de ${$p(r.total)}
+        <div class="in-barra" role="progressbar" aria-label="Te pagaron hoy" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct || 0}"><span style="width:${pct || 0}%"></span></div></div>`;
     }
     if (d.ajustes?.perfil === 'conductor') { // el conductor que también presta conserva su barra de la cuota
       const c = seguro('cuota', () => cuotaCarro(d, h));
@@ -207,7 +207,7 @@ function franja(perfil, { d, h, p, hoyItems, vienen, estado }) {
   } else if (perfil === 'conductor') {
     const c = seguro('cuota', () => cuotaCarro(d, h)) || null;
     const l = limpioHoy(d.movimientos, h);
-    const rot = html`Hoy me queda limpio ${ayuda('limpio-hoy')}`;
+    const rot = html`Hoy me queda ${ayuda('limpio-hoy')}`;
     const sub = `Entró ${formatoPesos(l.entro)} · gastos ${formatoPesos(l.salio)}`;
     if (!l.entro && !l.salio) a = html`<div class="in-dato"><div class="in-dato__rotulo">${rot}</div><div class="in-vacio">Aún no anotas nada hoy</div></div>`;
     else if (l.limpio < 0) a = html`<div class="in-dato"><div class="in-dato__rotulo">${rot}</div><div class="in-dato__aviso">Hoy gastaste ${formatoPesos(-l.limpio)} más de lo que entró</div><div class="in-dato__sub">${sub}</div></div>`;
@@ -225,9 +225,9 @@ function franja(perfil, { d, h, p, hoyItems, vienen, estado }) {
 }
 
 // ---------- El reloj (casa, servicios y comisiones): en el centro lo que puedes gastar; en el aro, lo que pagas y lo que te llega ----------
-const ARO = crudo(`<svg viewBox="0 0 360 360" aria-hidden="true"><defs><linearGradient id="in-aro" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#cdb8ff"/><stop offset="1" stop-color="#8f62f7"/></linearGradient></defs>
-  <circle class="in-marcas" cx="180" cy="180" r="157" fill="none" stroke="#2a0688" stroke-opacity=".55" stroke-width="15"/><circle cx="180" cy="180" r="157" fill="none" stroke="url(#in-aro)" stroke-width="5"/>
-  <g class="in-marcas" stroke="#cbb8ff" stroke-width="2" stroke-linecap="round">${Array.from({ length: 30 }, (_, i) => { const a = i * Math.PI / 15, s = i % 5 ? 133 : 130, [x, y] = [Math.sin(a), -Math.cos(a)].map((v) => (r) => (180 + r * v).toFixed(1)); return `<path stroke-opacity="${i % 5 ? 0.45 : 0.95}" d="M${x(138)} ${y(138)}L${x(s)} ${y(s)}"/>`; }).join('')}</g></svg>`);
+const ARO = crudo(`<svg viewBox="0 0 360 360" aria-hidden="true"><defs><linearGradient id="in-aro" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff8e9"/><stop offset=".5" stop-color="#e6cda2"/><stop offset="1" stop-color="#b07c42"/></linearGradient></defs>
+  <circle class="in-marcas" cx="180" cy="180" r="157" fill="none" stroke="#2a1207" stroke-opacity=".55" stroke-width="15"/><circle cx="180" cy="180" r="157" fill="none" stroke="url(#in-aro)" stroke-width="5"/>
+  <g class="in-marcas" stroke="#d6c3a3" stroke-width="2" stroke-linecap="round">${Array.from({ length: 30 }, (_, i) => { const a = i * Math.PI / 15, s = i % 5 ? 133 : 130, [x, y] = [Math.sin(a), -Math.cos(a)].map((v) => (r) => (180 + r * v).toFixed(1)); return `<path stroke-opacity="${i % 5 ? 0.45 : 0.95}" d="M${x(138)} ${y(138)}L${x(s)} ${y(s)}"/>`; }).join('')}</g></svg>`);
 // La cifra se encoge si es larga: --n es su ancho aproximado en letras.
 const textoCentro = (rotulo, monto, sub, mas) => html`<span>${rotulo}</span>${monto === null ? '' : html`<b style="--n:${anchoCifra($p(monto))}">${$p(monto)}</b>`}<small>${sub}</small>${mas ? html`<i aria-hidden="true">${mas}</i>` : ''}`;
 const nombresDe = (cosas) => { const t = nombresCuentas([...new Map(cosas.map((c) => [c.nombre, c])).values()]); return t.length > 36 ? `${cosas.length} ${cosas[0].tipo === 'cobro' ? 'pagos que te hacen' : 'pagos'}` : t; };
@@ -474,7 +474,7 @@ async function cobrarEnRuta(item, clave) {
   const antes = new Set(document.querySelectorAll('.toast'));
   await ejecutar(item, clave);
   const nuevo = [...document.querySelectorAll('.toast--ok')].filter((t) => !antes.has(t)).pop();
-  if (!nuevo || !nuevo.textContent.startsWith('Cobrado')) return; // «Quedó de pagar» conserva su «Deshacer»
+  if (!nuevo || !nuevo.textContent.startsWith('Te pagó')) return; // «Quedó de pagar» conserva su «Deshacer»
   nuevo.querySelector('.toast__accion')?.remove();
   document.querySelectorAll('.toast').forEach((t) => { if (t !== nuevo) t.remove(); });
 }
@@ -513,7 +513,7 @@ function filaRuta(it, h, { varios = false } = {}) {
     ${hecho ? html`<div class="in-ruta__nombre">${cuerpo()}</div>` : sel ? html`<label class="in-ruta__nombre" for="sel-${it.clave}">${cuerpo()}</label>`
       : html`<button type="button" class="in-ruta__nombre" data-accion="hoy" data-item="${it.clave}" data-hoy="otro">${cuerpo()}<span class="solo-lector"> · toca para otra cantidad o contacto</span></button>`}
     ${x.wa && !varios && !hecho ? html`<a class="in-ruta__wa" href="${x.wa}" target="_blank" rel="noopener" aria-label="Abrir WhatsApp de ${nombre}">${icono('whatsapp', { tam: 22 })}</a>` : ''}
-    ${hecho ? html`<span class="in-ruta__cobrado">✓ Cobrado</span>` : noPago || varios ? '' : boton('Me pagó', { variante: 'cobra', attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': 'pago', 'data-largo': '1', 'aria-label': `Me pagó ${nombre} ${$p(it.monto || 0)}` } })}
+    ${hecho ? html`<span class="in-ruta__cobrado">✓ Pagó</span>` : noPago || varios ? '' : boton('Me pagó', { variante: 'cobra', attrs: { 'data-accion': 'hoy', 'data-item': it.clave, 'data-hoy': 'pago', 'data-largo': '1', 'aria-label': `Me pagó ${nombre} ${$p(it.monto || 0)}` } })}
     ${deshacer ? html`<div class="in-ruta__deshacer">${deshacer}</div>` : ''}
   </div>`;
 }
@@ -597,7 +597,7 @@ const filaSuelta = (f) => {
 
 function seccionHecho(hoyItems, h, perfil, d) {
   const hechos = hoyItems.filter((it) => !sigueEnHoy(it));
-  const parciales = hoyItems.filter((it) => !it.marca && it.extra?.pagadoHoy > 0); // los abonos parciales también suman: cuadra con «Cobrado hoy»
+  const parciales = hoyItems.filter((it) => !it.marca && it.extra?.pagadoHoy > 0); // los abonos parciales también suman: cuadra con «Te pagaron hoy»
   const r = resumenHechoDetalle([...hechos, ...parciales]);
   const act = actividadHoy(d, h, [...hechos, ...parciales]); // gastos, ingresos, préstamos entregados, tarjetas y ventas anotados hoy
   if (!r.n && !act.filas.length) return '';
@@ -661,7 +661,7 @@ registrarPantalla('inicio', {
     } else {
       const patrimonio = patrimonioNeto(d, h, aportesPatrimonio(d, h));
       const hoyItems = itemsFecha(d, { desde: null, hasta: h, hoy: h });
-      const vienen = seguro('lo que viene', () => itemsFecha(d, { desde: sumarDias(h, 1), hasta: sumarDias(h, 45), hoy: h })) || [];
+      const vienen = seguro('lo que viene', () => loQueViene(d, h, sumarDias(h, 45), itemsFecha, hoyItems)) || [];
       const porVenir = agruparDiarias(vienen.filter((it) => it.fecha <= sumarDias(h, 30)), d, h).filter((it) => !it.marca);
       // En las listas, cada fijo sale una vez; el reloj sí muestra sus repeticiones, porque la cifra del centro las resta todas.
       const proximos = porVenir.filter((it) => it.acciones?.length || it.extra?.fechaFin);
@@ -688,6 +688,11 @@ registrarPantalla('inicio', {
       const cifras = simple ? seguro('reloj', () => reloj({ d, h, hoyItems, vienen, estado, todo: [...deHoy, ...porVenir], tarjetas }))
         : nuevo && !patrimonio.tienes.total && !patrimonio.debes.total ? '' : seguro('franja', () => franja(perfil, { d, h, p: patrimonio, hoyItems, vienen, estado }));
       const botonesDeUso = rapidos.length ? html`<div class="in-vender${rapidos.length > 1 ? ' in-vender--2' : ''}">${rapidos.map(([t, modo], i) => boton(t, { variante: i ? 'secundario' : 'primario', bloque: true, attrs: { 'data-accion': 'rapida', 'data-modo': modo } }))}</div>` : '';
+      // Recién llegada: lo primero es qué anotar, según lo que hace; los accesos salen con lo primero que anote.
+      const primera = rapidos.map(([, modo]) => (modo === 'venta' ? 'tu primera venta' : 'tu primer trabajo')).join(' o ') || (conRuta ? 'tu primer préstamo' : 'lo que gastaste o ganaste hoy');
+      const empieza = html`<section class="tarjeta in-cerrar" aria-label="Empieza aquí">
+        <p><strong>Empieza aquí:</strong> anota ${primera}</p>
+        ${rapidos.length ? botonesDeUso : conRuta ? boton('Nuevo préstamo', { bloque: true, attrs: { 'data-accion': 'atajo', 'data-clave': 'prestamo' } }) : boton('Anotar', { bloque: true, attrs: { 'data-accion': 'registrar' } })}</section>`;
       const listas = nuevo ? '' : html`
         ${conRuta ? seguro('hoy', () => seccionHoy(hoyItems.filter((it) => it.tipo === 'cobro'), h, 'prestamista')) : ''}
         ${seguro('por pagar', () => porPagar(pagos, tarjetas, h))}
@@ -696,10 +701,8 @@ registrarPantalla('inicio', {
 
       montar(cont, html`
         <div class="in-cuerpo">
-          <div class="pila pila--grande in-lado">${simple ? html`${cifras}${botonesDeUso}${seguro('accesos', () => accesosRapidos(d))}${seguro('atajos', () => atajosSimples(d, h))}` : html`${botonesDeUso}${cifras}`}</div>
+          <div class="pila pila--grande in-lado">${nuevo ? html`${empieza}${cifras}` : simple ? html`${cifras}${botonesDeUso}${seguro('accesos', () => accesosRapidos(d))}${seguro('atajos', () => atajosSimples(d, h))}` : html`${botonesDeUso}${cifras}`}</div>
           <div class="pila pila--grande">
-          ${nuevo ? html`<section class="tarjeta in-cerrar" aria-label="Empieza aquí">
-            <p><strong>Empieza aquí:</strong> anota lo que gastaste o ganaste hoy</p>${boton('Anotar', { bloque: true, attrs: { 'data-accion': 'registrar' } })}</section>` : ''}
           ${guia === 'ofrecer' ? html`
             <div class="banner banner--info n-banner-guia" role="status">
               <span class="banner__texto"><strong>Novedad:</strong> Luka$ ahora sirve para cualquier negocio. Personalízala en 1 minuto.</span>

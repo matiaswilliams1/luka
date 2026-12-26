@@ -80,18 +80,21 @@ export function formatoTelefono(tel) {
   return t;
 }
 
+// Sin medios emojis (una copia alterada los puede traer): encodeURIComponent falla con ellos y la pantalla no abre.
+const enEnlace = (texto) => encodeURIComponent((texto || '').replace(/\p{Cs}/gu, ''));
+
 /** 'https://wa.me/57XXXXXXXXXX?text=...' o null si el número no sirve. */
 export function enlaceWhatsApp(telefono, texto) {
   const d = String(telefono || '').replace(/\D/g, '');
   let n = null;
   if (d.length === 10 && d.startsWith('3')) n = '57' + d;
   else if (d.length === 12 && d.startsWith('57')) n = d;
-  return n ? `https://wa.me/${n}?text=${encodeURIComponent(texto || '')}` : null;
+  return n ? `https://wa.me/${n}?text=${enEnlace(texto)}` : null;
 }
 
 /** Igual, pero sin número válido abre wa.me para elegir el contacto. */
 export function enlaceWhatsAppLibre(telefono, texto) {
-  return enlaceWhatsApp(telefono, texto) || `https://wa.me/?text=${encodeURIComponent(texto || '')}`;
+  return enlaceWhatsApp(telefono, texto) || `https://wa.me/?text=${enEnlace(texto)}`;
 }
 
 /** Datos de contacto de una fila de cobro: siempre trae WhatsApp (libre si no hay número válido); tel solo si lo hay. */
@@ -106,9 +109,6 @@ export function contactoFijo(datos, r, fecha, hoy) {
   const c = r.clienteId && vivos(datos.clientes).find((x) => x.id === r.clienteId);
   return c ? contactoCobro(c.telefono, textoCobroServicio({ nombre: c.nombre, trato: c.trato, descripcion: r.nombre, valor: r.valor, fecha, hoy }), c.id) : {};
 }
-
-/** Inicio muestra el botón «Vender» solo a quien vende productos (módulo compraventa activo). */
-export const mostrarVender = (modulos, productos) => !!modulos?.has?.('compraventa') && (productos || []).some((p) => p && !p.deleted && !p.archivado);
 
 // Cuántas cuotas debe a hoy y cuánto de eso es recargo: con esto un cobro no le dice «su cuota» a todo lo atrasado junto.
 export const debeHoy = (est) => ({ cuotas: cuotasQueDebe(est), recargo: est.moraPendiente || 0 });

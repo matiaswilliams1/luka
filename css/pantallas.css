@@ -33,7 +33,10 @@
   .p-resumen { grid-template-columns: 1fr 1fr; gap: var(--e-3); }
 }
 
-.di-linea { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 0; }
+.di-linea { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; padding: 6px 0; }
+.di-linea > :last-child { margin-left: auto; }
+.di-filtros { display: flex; gap: var(--e-3); }
+.di-filtros > * { flex: 1; min-width: 0; }
 
 /* Hoja «Anotar» */
 /* X46: mientras hay un aviso, la hoja se encoge para que no le tape el título ni la X. */

@@ -47,7 +47,8 @@ export function leerPesos(texto) {
     else if ((num.match(/\./g) || []).length > 1) num = num.replace(/\./g, '');
     valor = Number(num) * (suf === 'k' || suf === 'mil' ? 1e3 : 1e6);
   }
-  return Number.isFinite(valor) ? signo * Math.round(valor) : null;
+  valor = Math.round(valor);
+  return Number.isSafeInteger(valor) ? signo * valor : null; // más de 15 o 16 cifras (un número de cuenta pegado) no es plata: guardarlo dejaba la copia de seguridad sin servir
 }
 
 // Como leerPesos, pero explica por qué no se pudo leer. { valor, aviso }

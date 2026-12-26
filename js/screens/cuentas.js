@@ -8,7 +8,7 @@ import { registrarPantalla, ir } from '../ui/router.js';
 import { saldosCuentas, saldoCuenta, movimientosDeCuenta } from '../core/capital.js';
 import { saldoInicialPara } from '../core/anotar.js';
 import { formatoPesos, revisarPesos } from '../core/dinero.js';
-import { formatoCorto, hoy } from '../core/fechas.js';
+import { formatoCorto, formatoFecha, hoy } from '../core/fechas.js';
 import { partesCapital, textoCapital } from '../core/inicio.js';
 import { abrirMovimiento } from './registrar.js';
 import { abrirPagar } from './prestamo-acciones.js';
@@ -91,6 +91,9 @@ export function alEnviar(form, fn) {
     // Plata mal escrita (centavos, letras) no se guarda como $0: se avisa en su campo.
     const mal = [...form.querySelectorAll('input[data-dinero]')].find((i) => i.offsetParent !== null && revisarPesos(i.value).aviso);
     if (mal) { errorCampo(mal, revisarPesos(mal.value).aviso); mal.focus(); return; }
+    // Lo que ya pasó no puede tener fecha de mañana: contaría desde hoy.
+    const tarde = [...form.querySelectorAll('input[type="date"]')].find((i) => i.validity.rangeOverflow && !i.closest('[hidden]'));
+    if (tarde) { tarde.closest('details')?.setAttribute('open', ''); errorCampo(tarde, 'Ese día no ha llegado. Elige hoy o antes.'); tarde.focus(); return; }
     if (b) b.disabled = true;
     try { await fn(leerFormulario(form)); }
     catch (e) { toast('No se pudo guardar. Intenta de nuevo', { tipo: 'error' }); }
@@ -152,18 +155,19 @@ function filaCuenta({ cuenta, saldo }) {
 // Lo que debo: tarjetas y deudas con su saldo y su próximo pago. El total es el mismo de «Deudas y tarjetas».
 function tarjetaDebo(d, h) {
   const cupo = { libre: 0, total: 0 };
+  const elDia = (valor, fecha) => `${formatoPesos(valor)} el ${formatoCorto(fecha)}`;
   const pagos = new Map(proximoPagoTarjetas(d, h).map((p) => [p.tarjetaId, p]));
   const filas = [
-    ...(d.tarjetas || []).filter((t) => !t.archivada).map((t) => {
+    ...(d.tarjetas || []).map((t) => [t, estadoTarjetaDe(d, t, h)]).filter(([t, e]) => !t.archivada || e.saldo > 0).map(([t, e]) => { // oculta no es pagada
       const p = pagos.get(t.id);
-      const e = estadoTarjetaDe(d, t, h);
-      cupo.libre += e.cupoDisponible;
-      cupo.total += t.cupo;
-      return { titulo: t.nombre, saldo: e.saldo, sub: p && !p.cubierto ? `Paga ${formatoPesos(p.pagaTotal ? p.total : p.minimo)} el ${formatoCorto(p.fecha)}` : '', tarjeta: t, avatar: iconoBanco(t.banco, t.nombre) || '💳', ruta: `tarjeta?id=${t.id}` };
+      if (!t.archivada) { cupo.libre += e.cupoDisponible; cupo.total += t.cupo; }
+      const sub = !p || p.cubierto ? '' : p.atrasado ? `Atrasada ${formatoPesos(p.atrasado)}${p.despues ? ` · y ${elDia(p.despues.valor, p.despues.fecha)}` : ''}` : `Paga ${elDia(p.pagaTotal ? p.total : p.minimo, p.fecha)}`;
+      return { titulo: `${t.nombre}${t.archivada ? ' (oculta)' : ''}`, saldo: e.saldo, sub, tarjeta: t, avatar: iconoBanco(t.banco, t.nombre) || '💳', ruta: `tarjeta?id=${t.id}` };
     }),
     ...(d.deudas || []).filter((x) => x.estado !== 'cerrada').map((x) => {
-      const e = estadoDeuda(x, d.pagosDeuda, h);
-      return { titulo: x.acreedor, saldo: capitalPendienteDeuda(x, d.pagosDeuda, h, e), sub: e.proximaCuota ? `Paga ${formatoPesos(e.proximaCuota.faltante)} el ${formatoCorto(e.proximaCuota.fecha)}` : '', avatar: iconoBanco(x.acreedor) || '🧾', ruta: `deuda?id=${x.id}` };
+      const e = estadoDeuda(x, d.pagosDeuda, h), sigue = e.proximaCuota ? elDia(e.proximaCuota.faltante, e.proximaCuota.fecha) : '';
+      const sub = e.vencido > 0 ? `Atrasado ${formatoPesos(e.vencido)}${sigue && ` · y ${sigue}`}` : sigue && `Paga ${sigue}`;
+      return { titulo: x.acreedor, saldo: capitalPendienteDeuda(x, d.pagosDeuda, h, e), sub, avatar: iconoBanco(x.acreedor) || '🧾', ruta: `deuda?id=${x.id}` };
     }),
   ];
   // Las tarjetas salen todas; la que está en $0 dice cuánto cupo queda.
@@ -247,7 +251,7 @@ function renderCuenta(cont, { id } = {}) {
         ${movs.length
           ? html`<div class="lista">${movs.slice(0, 150).map((m) => fila({
             titulo: m.titulo,
-            subtitulo: formatoCorto(m.fecha) + (m.detalle ? ' · ' + m.detalle : ''),
+            subtitulo: formatoFecha(m.fecha) + (m.detalle ? ' · ' + m.detalle : ''),
             derecha: cifra(m.valor, { tam: 's', signo: true }),
             attrs: { 'data-accion': 'mov', 'data-col': m.ref.col, 'data-ref': m.ref.id },
           }))}</div>`
@@ -300,17 +304,19 @@ export function abrirOrigen(col, ref) {
 
 export function abrirFormCuenta({ id = null } = {}) {
   const c = id ? store.obtener('cuentas', id) : null;
+  const primera = !c && !store.datos().cuentas.some((x) => !x.archivada); // casi todos empiezan por el efectivo: ya viene puesto
   return hojaForm({
     titulo: c ? 'Editar cuenta' : 'Nueva cuenta',
     contenido: html`
       <form class="pila" novalidate>
-        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: c?.nombre || '', requerido: true, placeholder: 'Ej. Nequi, Bancolombia', attrs: { list: 'bancos-co', autocomplete: 'off' } })}${listaBancos()}
+        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: c?.nombre || (primera ? 'Efectivo' : ''), requerido: true, placeholder: 'Ej. Nequi, Bancolombia', attrs: { list: 'bancos-co', autocomplete: 'off' } })}${listaBancos()}
         ${selector({ nombre: 'tipo', etiqueta: 'Tipo', valor: c?.tipo || 'efectivo', opciones: TIPOS_CUENTA.map((t) => ({ valor: t.valor, texto: `${t.emoji} ${t.texto}` })) })}
         ${campoDinero({ nombre: 'saldoInicial', etiqueta: c?.saldoPorPoner ? '¿Cuánto tienes hoy?' : 'Saldo inicial', valor: c && !c.saldoPorPoner ? c.saldoInicial : null, ayuda: c && !c.saldoPorPoner ? 'Lo que tenías el día que creaste la cuenta.' : 'Lo que tienes hoy en esta cuenta.' })}
         ${boton('Guardar', { tipo: 'submit', bloque: true })}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
+    if (primera) form.elements.tipo.addEventListener('change', () => { if (form.elements.nombre.value === 'Efectivo') form.elements.nombre.value = ''; });
     alEnviar(form, async (v) => {
       const nombre = String(v.nombre || '').trim();
       if (!nombre) { mostrarErrores(form, { nombre: 'Escribe un nombre' }); return; }

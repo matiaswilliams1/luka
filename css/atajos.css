@@ -2,14 +2,14 @@
 
 /* Botones de abajo: ícono y palabra, cinco que caben en 320 px */
 .nav { width: min(calc(100vw - 12px), 460px); justify-content: space-between; gap: 0; padding: 6px 5px; }
-.nav__item:not(.nav__anotar) { flex: 1 1 auto; min-width: 0; padding: 4px 1px; align-content: center; gap: 2px; justify-items: center; font-size: 14px; white-space: nowrap; }
+.nav__item:not(.nav__anotar) { flex: 1 1 auto; min-width: 44px; padding: 4px 1px; align-content: center; gap: 2px; justify-items: center; font-size: 14px; white-space: nowrap; }
 .nav__anotar { flex: none; min-width: 64px; width: 64px; height: 64px; margin: -18px 2px 0; }
 
 /* Las cuatro pestañas de «Mi plata» caben en 360 px sin deslizar */
 .n-pestana { padding: 0 8px; }
 
 /* Rejilla de botones: ícono en su cuadro y la palabra debajo */
-.at { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 2px; margin-inline: -6px; }
+.at { display: grid; grid-template-columns: repeat(4, minmax(min-content, 1fr)); gap: 10px 5px; margin-inline: -6px; }
 .at-b { display: flex; flex-direction: column; align-items: center; gap: 5px; min-height: 80px; padding: 0; border: 0; background: none; color: var(--texto); font: inherit; font-size: 14px; font-weight: 600; line-height: 1.2; letter-spacing: -.015em; text-align: center; text-decoration: none; cursor: pointer; }
 .at-b:active .at-ico { transform: scale(.94); }
 .at-ico { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 18px; background: var(--superficie); box-shadow: var(--sombra-1); color: var(--texto); }
@@ -19,13 +19,13 @@
 .at-caja .at { align-self: stretch; }
 
 /* Para que el reloj y los ocho botones se vean sin bajar */
-.in-reloj { --lado: min(80vw, 330px, 40vh); }
-@media (min-width: 900px) { .in-reloj { --lado: min(440px, 40vw, 42vh); } }
+.in-reloj { --lado: max(230px, min(80vw, 330px, 40vh)); } /* con menos de 230 el texto se sale */
+@media (min-width: 900px) { .in-reloj { --lado: max(230px, min(440px, 40vw, 42vh)); } }
 
 /* Anotar: Gasté, Me entró, las dos que más usa y Más, en el mismo contenedor */
 .p-modo.at-modo { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min-content, 1fr); gap: 2px; margin-inline: -4px; padding: 3px; border-radius: 22px; background: var(--superficie); }
 .at-modo .campo, .at-modo .chips { display: contents; }
-.at-modo .chip, .at-modo__b { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; min-width: 0; min-height: 62px; padding: 7px 2px 5px; border: 0; border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 14px; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; text-align: center; cursor: pointer; }
+.at-modo .chip, .at-modo__b { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; min-width: 44px; min-height: 62px; padding: 7px 2px 5px; border: 0; border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 14px; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; text-align: center; cursor: pointer; }
 .at-modo .chip > span { display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .at-modo .chip--activo { background: var(--relleno); color: var(--sobre); }
 html.letra-grande .at-modo .chip, html.letra-grande .at-modo__b { font-size: clamp(14px, 4.1vw, 17px); }

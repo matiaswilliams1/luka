@@ -9,6 +9,7 @@ export const DIAS_PERIODO = { diaria: 1, semanal: 7, quincenal: 15, mensual: 365
 // Semestral y anual solo se ofrecen en deudas (core/deudas.js); aquí solo se cuentan sus fechas.
 export const MESES_PERIODO = { mensual: 1, semestral: 6, anual: 12 };
 
+export const MAX_CUOTAS = 3650; // diez años de cuotas diarias. Con cientos de miles la app deja de abrir
 const MORA_FABRICA = { porcentaje: 5, base: 'saldo', periodicidad: 'mensual' };
 const esEntero = (n) => Number.isInteger(n);
 const activos = (l) => (l || []).filter((x) => !x.deleted);
@@ -79,8 +80,9 @@ export function validarPrestamo(p) {
   else if (esEntero(entregado) && !p.importado && total < entregado + arrastre) e.totalDevolver = 'El total a devolver no puede ser menor que lo entregado';
   const n = p.numCuotas;
   if (!esEntero(n) || n < 0 || (n === 0 && total !== 0)) e.numCuotas = 'Escribe el número de cuotas (mínimo 1)';
+  else if (n > MAX_CUOTAS) e.numCuotas = 'Son demasiadas cuotas (máximo 3.650)';
   if (!esEntero(p.valorCuota) || p.valorCuota < 1) e.valorCuota = 'Escribe el valor de la cuota';
-  else if (esEntero(n) && n >= 1 && esEntero(total) && total - p.valorCuota * (n - 1) < 1) e.valorCuota = 'Con esa cuota sobran cuotas';
+  else if (esEntero(n) && n >= 1 && esEntero(total) && total - p.valorCuota * (n - 1) < 1) e.valorCuota = 'Con ese valor se termina de pagar antes: pon menos cuotas o una cuota más baja';
   if (!FRECUENCIAS.includes(p.frecuencia)) e.frecuencia = 'Elige la frecuencia';
   if (!esFechaValida(p.fechaInicio)) e.fechaInicio = 'Fecha de inicio no válida';
   if (!esFechaValida(p.fechaPrimeraCuota)) e.fechaPrimeraCuota = 'Fecha de primera cuota no válida';
@@ -94,7 +96,7 @@ export function validarPrestamo(p) {
 // ---------- cronograma ----------
 const esCuentaAbierta = (p) => p.abierto === true || p.fiado === true;
 export function cronograma(p) {
-  const total = p.totalDevolver, n = p.numCuotas;
+  const total = p.totalDevolver, n = Math.min(p.numCuotas, MAX_CUOTAS); // lo que ya esté guardado o venga en una copia tampoco congela la app
   // Cuenta abierta con fecha de pago: esa es su única fecha (datos viejos guardaban inicio + 30 días).
   const primera = esCuentaAbierta(p) && esFechaValida(p.fechaCobro) ? p.fechaCobro : p.fechaPrimeraCuota;
   if (!(total > 0) || !(n >= 1) || !esFechaValida(primera)) return [];
@@ -134,7 +136,20 @@ function fechasMora(p, cierre, hasta) {
   return out;
 }
 
-export function estadoPrestamo(p, pagos, hoy) {
+// Estado ya calculado sobre la foto actual de los datos (las listas del almacén traen `memo`; una filtrada o una copia calcula de nuevo).
+// Lo que devuelve se comparte: no se modifica.
+export function recordado(listas, objeto, clave, calcular) {
+  if (!listas.every((l) => l?.memo)) return calcular();
+  const memo = listas[0].memo;
+  let suyos = memo.get(objeto);
+  if (!suyos) memo.set(objeto, (suyos = new Map()));
+  if (!suyos.has(clave)) suyos.set(clave, calcular());
+  return suyos.get(clave);
+}
+
+export const estadoPrestamo = (p, pagos, hoy) => recordado([pagos], p, hoy, () => calcularEstado(p, pagos, hoy));
+
+function calcularEstado(p, pagos, hoy) {
   const cerradoManual = p.estado && p.estado !== 'activo';
   const hoyEf = cerradoManual && p.fechaEstado && p.fechaEstado < hoy ? p.fechaEstado : hoy;
   const todos = activos(pagos).filter((x) => x.prestamoId === p.id);
@@ -155,8 +170,10 @@ export function estadoPrestamo(p, pagos, hoy) {
   };
   const cubrirAdelante = (v, hasta) => {
     for (let i = 0; i < cuotas.length && v > 0; i++) {
-      if (hasta && cuotas[i].fecha > hasta) break;
-      const x = Math.min(v, cuotas[i].faltante); cuotas[i].faltante -= x; cuotas[i].abonado += x; v -= x;
+      const c = cuotas[i];
+      // De una cuota que aún no vence solo se cubre lo que le pasó la anterior: pagar una cuota en dos partes es lo mismo que pagarla de una.
+      const x = Math.min(v, c.faltante, hasta && c.fecha > hasta ? c.traido || 0 : c.faltante); c.faltante -= x; c.abonado += x; v -= x;
+      if (c.traido) c.traido = Math.max(0, c.traido - x);
     }
     return v;
   };
@@ -169,9 +186,10 @@ export function estadoPrestamo(p, pagos, hoy) {
     else cubrirAdelante(resto);
     if (p.parcial === 'proxima') {
       for (let i = 0; i < cuotas.length - 1; i++) {
-        const c = cuotas[i];
-        if (c.fecha <= ev.fecha && c.faltante > 0 && c.abonado > 0) {
-          cuotas[i + 1].monto += c.faltante; cuotas[i + 1].faltante += c.faltante;
+        const c = cuotas[i], sig = cuotas[i + 1];
+        // Solo la última que ya venció: si pasaran todas, dos abonos pequeños borrarían el atraso.
+        if (c.fecha <= ev.fecha && sig.fecha > ev.fecha && c.faltante > 0 && c.abonado > 0) {
+          sig.monto += c.faltante; sig.faltante += c.faltante; sig.traido = (sig.traido || 0) + c.faltante;
           c.monto -= c.faltante; c.faltante = 0;
         }
       }
@@ -259,20 +277,6 @@ export function cobrosDeHoy(datos, hoy) {
     || nombreDe(a).localeCompare(nombreDe(b), 'es'));
 }
 
-export function proximosCobros(datos, hoy, dias = 7) {
-  const limite = sumarDias(hoy, dias);
-  const clientes = datos.clientes || [];
-  const items = [];
-  for (const prestamo of activos(datos.prestamos)) {
-    if (prestamo.estado !== 'activo' || prestamo.frecuencia === 'diaria') continue;
-    const c = estadoPrestamo(prestamo, datos.pagos, hoy).cuotas.find((q) => q.faltante > 0 && q.fecha > hoy);
-    if (c && c.fecha <= limite) {
-      items.push({ prestamo, cliente: clientes.find((x) => x.id === prestamo.clienteId) || null, fecha: c.fecha, monto: c.faltante });
-    }
-  }
-  return items.sort((a, b) => compararFechas(a.fecha, b.fecha));
-}
-
 // Cobros de los días que vienen en préstamos diarios: un solo ítem por día para no llenar la agenda.
 // `filtro(p)` (opcional) deja pasar solo los préstamos que el módulo muestra.
 export function cobrosDiariosFuturos(datos, { desde, hasta, hoy }, filtro = () => true, { agrupar = false } = {}) {
@@ -336,6 +340,7 @@ export function marcaPagoHoy(p, pagos, hoy) {
     else if (cuotasCubiertas >= 2) texto = `Pagó ✓ ${$(pagado)} · adelantó ${cuotasCubiertas} cuotas`;
     else texto = `Pagó ✓ ${$(pagado)} · adelantó la cuota ${cuotaN} (${formatoCorto(fechaCuota)})`;
   } else if (falta > 0) { texto = `Pagó ${$(pagado)} · abona a la cuota ${cuotaN} · faltan ${$(falta)}`; tono = 'neutro'; }
+  else if (pagado < debia) texto = `Pagó ${$(pagado)} · lo que falta pasó a la próxima cuota`;
   else if (antes.cuotasVencidas > 0 && cuotasQueDebe(antes) >= 2) texto = `Pagó ${cuotasQueDebe(antes)} cuotas atrasadas · queda al día`;
   else if (pagado > debia) texto = `Pagó ✓ ${$(pagado)} · adelantó ${$(pagado - debia)}`;
   else texto = `Pagó ✓ ${$(pagado)}`;
@@ -396,20 +401,20 @@ export function textoVistaPago(vista, valor) {
   const antes = vista.moraAntes || 0, despues = vista.moraDespues || 0;
   if (n === 0) {
     const queda0 = `Queda debiendo ${$(vista.saldoDespues)}.`;
-    if (antes > despues && despues === 0) return `Tus ${$(valor)} pagan el recargo de ${$(antes)} y abonan ${$(Math.max(0, valor - antes))} a la cuota más atrasada. ${queda0}`;
-    if (antes > despues) return `Tus ${$(valor)} abonan a la cuota más atrasada y el recargo baja de ${$(antes)} a ${$(despues)}. ${queda0}`;
-    if (vista.sinCuotas) return queda0.replace('Queda', `Tus ${$(valor)} abonan. Queda`);
-    return `Tus ${$(valor)} abonan a la ${antes > 0 ? 'cuota más atrasada' : 'cuota que sigue'}. ${queda0}`;
+    if (antes > despues && despues === 0) return `Con ${$(valor)} paga el recargo de ${$(antes)} y abona ${$(Math.max(0, valor - antes))} a la cuota más atrasada. ${queda0}`;
+    if (antes > despues) return `Con ${$(valor)} abona a la cuota más atrasada y el recargo baja de ${$(antes)} a ${$(despues)}. ${queda0}`;
+    if (vista.sinCuotas) return queda0.replace('Queda', `Con ${$(valor)} abona. Queda`);
+    return `Con ${$(valor)} abona a la ${antes > 0 ? 'cuota más atrasada' : 'cuota que sigue'}. ${queda0}`;
   }
   const cuotas = `${n} cuota${n === 1 ? '' : 's'}`;
   const queda = `Queda debiendo ${$(vista.saldoDespues)}.`;
   if (vista.sobrante > 0) {
     const rec = antes > despues ? ` El recargo baja de ${$(antes)} a ${$(despues)}.` : '';
-    return `Tus ${$(valor)} cubren ${cuotas} y abonan ${$(vista.sobrante)} a la cuota que sigue.${rec} ${queda}`;
+    return `Con ${$(valor)} cubre ${cuotas} y abona ${$(vista.sobrante)} a la cuota que sigue.${rec} ${queda}`;
   }
-  if (antes > despues && despues > 0) return `Tus ${$(valor)} cubren ${cuotas}. El recargo baja de ${$(antes)} a ${$(despues)} porque ya debe menos. ${queda}`;
-  if (antes > 0 && despues === 0) return `Tus ${$(valor)} cubren ${cuotas} y el recargo de ${$(antes)}. ${queda}`;
-  return `Tus ${$(valor)} cubren ${cuotas}. ${queda}`;
+  if (antes > despues && despues > 0) return `Con ${$(valor)} cubre ${cuotas}. El recargo baja de ${$(antes)} a ${$(despues)} porque ya debe menos. ${queda}`;
+  if (antes > 0 && despues === 0) return `Con ${$(valor)} cubre ${cuotas} y el recargo de ${$(antes)}. ${queda}`;
+  return `Con ${$(valor)} cubre ${cuotas}. ${queda}`;
 }
 
 /** Montos rápidos para «Pagó otra cantidad», sacados del préstamo: la cuota, la mitad del saldo y todo el saldo (redondeados a miles). */
@@ -500,8 +505,10 @@ export const hayCuotasPorCobrar = (datos, hoy) => (datos.prestamos || []).some((
 export function pagadoDeMas(datos, p, hoy) {
   const suyos = (datos.pagos || []).filter((g) => g && !g.deleted && g.prestamoId === p.id);
   const suma = (tipo) => suyos.filter((g) => g.tipo === tipo).reduce((s, g) => s + g.valor, 0);
-  // Un pago anotado hoy con fecha vieja pudo incluir la mora que se debía al anotarlo: esa mora se cobró, no sobra.
-  const alAnotar = suyos.map((g) => { const dia = g.createdAt ? hoyDe(new Date(g.createdAt)) : g.fecha; return dia > g.fecha ? { ...g, fecha: dia } : g; });
-  const mora = Math.max(estadoPrestamo(p, suyos, hoy).moraCausada || 0, estadoPrestamo(p, alAnotar, alAnotar.reduce((f, g) => (g.fecha > f ? g.fecha : f), hoy)).moraCausada || 0);
+  // La mora que se debía al anotar el último pago se cobró, no sobra: también si va con fecha vieja, o si se sumó ese mismo día (el estado cuenta primero el pago).
+  const alAnotar = suyos.map((g) => { const dia = g.createdAt ? hoyDe(new Date(g.createdAt)) : g.fecha; return dia > g.fecha ? { ...g, fecha: dia } : g; })
+    .sort((a, b) => compararFechas(a.fecha, b.fecha) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  const ultimo = alAnotar.pop();
+  const mora = Math.max(estadoPrestamo(p, suyos, hoy).moraCausada, ultimo ? estadoPrestamo(p, alAnotar, ultimo.fecha).moraCausada : 0);
   return Math.max(0, Math.min(suma('pago'), suma('pago') + suma('descuento') - p.totalDevolver - mora));
 }

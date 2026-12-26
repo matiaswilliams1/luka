@@ -24,7 +24,7 @@
 .mo-resumen__tit { font-size: var(--t-s); font-weight: 600; }
 .mo-resumen__pie { font-size: var(--t-s); display: flex; flex-direction: column; gap: var(--e-1); border-top: 1px solid var(--borde); padding-top: var(--e-3); }
 .mo-semana-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--e-3); }
-.mo-semana-nav__vacio { visibility: hidden; }
+.mo-semana-nav > span { flex: 1; text-align: center; }
 
 @media (prefers-reduced-motion: reduce) {
   .mo-barra > span { transition: none; }

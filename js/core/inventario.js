@@ -10,6 +10,9 @@ const porFecha = (a, b) => String(a.fecha).localeCompare(String(b.fecha)) || Str
 // V14: «Ya lo tenía» es lo que había antes de todo: va primero sin importar la fecha en que se anotó.
 const esInicial = (m) => m.tipo === 'compra' && !m.cuentaId && m.nota === 'Inventario inicial';
 
+/** Movimientos agrupados por producto, para no recorrerlos todos una vez por cada producto. */
+export const porProducto = (movs) => { const m = new Map(); for (const x of movs || []) { const l = m.get(x.productoId); if (l) l.push(x); else m.set(x.productoId, [x]); } return m; };
+
 /** Unidades, costo promedio y ganancia de un producto a partir de sus movimientos. */
 export function estadoProducto(producto, movs) {
   const lista = vivos(movs).filter((m) => m.productoId === producto.id).sort((a, b) => (esInicial(b) - esInicial(a)) || porFecha(a, b));
@@ -75,11 +78,11 @@ export function costoVenta(producto, movs, unidades, fecha) {
 export function masVendidos(datos, hoy, max = 6) {
   const movs = datos.movInventario || [];
   const desde = sumarDias(hoy, -59);
-  const vendidas = new Map();
+  const vendidas = new Map(), de = porProducto(movs);
   for (const m of vivos(movs)) if (m.tipo === 'venta' && m.fecha >= desde && m.fecha <= hoy) vendidas.set(m.productoId, (vendidas.get(m.productoId) || 0) + m.unidades);
   return vivos(datos.productos)
     .filter((p) => !p.archivado && p.precio > 0)
-    .map((p) => ({ producto: p, unidades: vendidas.get(p.id) || 0, hay: estadoProducto(p, movs).unidades }))
+    .map((p) => ({ producto: p, unidades: vendidas.get(p.id) || 0, hay: estadoProducto(p, de.get(p.id)).unidades }))
     .filter((x) => x.producto.propio || x.hay > 0)
     .sort((a, b) => b.unidades - a.unidades || b.hay - a.hay || a.producto.nombre.localeCompare(b.producto.nombre, 'es'))
     .slice(0, max)
@@ -97,7 +100,7 @@ export function armarFactura(lineas, productos) {
   (lineas || []).forEach((l, i) => {
     const nombre = String(l.nombre || '').trim();
     if (!nombre) errores[`nombre-${i}`] = 'Escribe qué llegó';
-    if (!esEntero(l.unidades) || l.unidades < 1) errores[`uni-${i}`] = 'Mínimo 1';
+    if (!esEntero(l.unidades) || l.unidades < 1) errores[`uni-${i}`] = 'Mínimo 1, sin decimales';
     if (!esEntero(l.valor) || l.valor < 1) errores[`val-${i}`] = 'Escribe cuánto costó';
     const k = llaveNombre(nombre);
     const x = juntas.get(k) || { producto: porNombre.get(k) || null, nombre: porNombre.get(k)?.nombre || nombre, unidades: 0, valor: 0, precio: 0 };
@@ -115,7 +118,7 @@ const textoUnidades = (n) => `${n} unidad${n === 1 ? '' : 'es'}`;
 export function validarCompra({ producto, unidades, valor, cuentaId, fecha }) {
   const e = {};
   if (!producto) e.productoId = 'Elige un producto';
-  if (!esEntero(unidades) || unidades < 1) e.unidades = 'Escribe cuántas unidades compraste (mínimo 1)';
+  if (!esEntero(unidades) || unidades < 1) e.unidades = 'Escribe cuántas unidades compraste (mínimo 1, sin decimales)';
   if (!esEntero(valor) || valor < 1) e.valor = 'Escribe cuánto pagaste en total';
   if (cuentaId !== null && cuentaId !== undefined && typeof cuentaId !== 'string') e.cuentaId = 'Cuenta no válida';
   if (!esFechaValida(fecha)) e.fecha = 'Elige una fecha válida';
@@ -125,7 +128,7 @@ export function validarCompra({ producto, unidades, valor, cuentaId, fecha }) {
 export function validarVenta({ producto, movs, unidades, valor, cuentaId, credito, clienteId, fecha, editandoId = null }) {
   const e = {};
   if (!producto) e.productoId = 'Elige un producto';
-  if (!esEntero(unidades) || unidades < 1) e.unidades = 'Escribe cuántas unidades vendiste (mínimo 1)';
+  if (!esEntero(unidades) || unidades < 1) e.unidades = 'Escribe cuántas unidades vendiste (mínimo 1, sin decimales)';
   else if (producto && !producto.propio) {
     const sinEsta = (movs || []).filter((m) => m.id !== editandoId);
     const disp = estadoProducto(producto, sinEsta).unidades;
@@ -375,8 +378,9 @@ export function planReembolso(datos, prestamoId, valor) {
 
 export function valorInventario(datos) {
   const movs = datos.movInventario || [];
+  const de = porProducto(movs);
   return vivos(datos.productos) // archivado no es vendido: la mercancía sigue ahí
-    .reduce((s, p) => s + estadoProducto(p, movs).valorInventario, 0);
+    .reduce((s, p) => s + estadoProducto(p, de.get(p.id)).valorInventario, 0);
 }
 
 export function aportePatrimonio(datos) {
@@ -387,11 +391,13 @@ export function aportePatrimonio(datos) {
 export function transaccionesInventario(datos, desde, hasta) {
   const out = [];
   const movs = datos.movInventario || [];
+  const de = porProducto(movs), porId = new Map(movs.map((x) => [x.id, x]));
   for (const p of vivos(datos.productos)) {
-    for (const v of estadoProducto(p, movs).ventas) {
+    const est = estadoProducto(p, de.get(p.id));
+    for (const v of est.ventas) {
       if ((desde && v.fecha < desde) || (hasta && v.fecha > hasta)) continue;
       if (v.ganancia === 0) continue;
-      const m = movs.find((x) => x.id === v.movId);
+      const m = porId.get(v.movId);
       const perdida = v.ganancia < 0;
       out.push({
         fecha: v.fecha, tipo: perdida ? 'gasto' : 'ingreso', valor: Math.abs(v.ganancia),
@@ -401,7 +407,7 @@ export function transaccionesInventario(datos, desde, hasta) {
         texto: perdida ? `Venta con pérdida · ${p.nombre}` : `Venta · ${p.nombre}`,
       });
     }
-    for (const l of estadoProducto(p, movs).perdidas) {
+    for (const l of est.perdidas) {
       if ((desde && l.fecha < desde) || (hasta && l.fecha > hasta) || l.costo <= 0) continue;
       out.push({
         fecha: l.fecha, tipo: 'gasto', valor: l.costo, categoriaId: 'cat-otros-gasto', negocioId: p.negocioId || 'neg-personal',
@@ -414,10 +420,10 @@ export function transaccionesInventario(datos, desde, hasta) {
 
 export function alertasInventario(datos) {
   const movs = datos.movInventario || [];
-  const out = [];
+  const out = [], de = porProducto(movs);
   for (const p of vivos(datos.productos)) {
     if (p.archivado) continue;
-    const est = estadoProducto(p, movs);
+    const est = estadoProducto(p, de.get(p.id));
     if (!est.bajo) continue;
     const u = Math.max(0, est.unidades);
     out.push({

@@ -73,12 +73,3 @@ export function validarAporte(a, ahorrado, hoy) {
   return { ok: Object.keys(errores).length === 0, errores };
 }
 
-// La meta que sale en inicio: la destacada activa o la activa más cercana a cumplirse.
-export function metaParaInicio(metas, calc /* (meta) => progreso */) {
-  const activas = vivos(metas).filter((m) => m.estado === 'activa');
-  const d = activas.find((m) => m.destacada);
-  if (d) return d;
-  let mejor = null, mp = -1;
-  for (const m of activas) { const p = calc(m).porcentaje; if (p > mp) { mp = p; mejor = m; } }
-  return mejor;
-}

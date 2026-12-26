@@ -24,10 +24,13 @@ export function textoPromesa(promesa, hoy) {
   return `Quedó de pagar ${cuandoPromesa(promesa.fecha, hoy)}${promesa.estado === 'incumplida' ? ' y no pagó' : ''}`;
 }
 
-/** Botones de la hoja: el viernes, el sábado y el lunes son los que siguen (nunca hoy). */
+/** Botones de la hoja, por fecha: mañana y el viernes, el sábado y el lunes que siguen (nunca hoy ni dos veces el mismo día). */
 export function opcionesPromesa(hoy) {
-  const proximo = (dia) => sumarDias(hoy, ((dia - diaSemana(hoy) + 6) % 7) + 1);
-  return [{ texto: 'Mañana', fecha: sumarDias(hoy, 1) }, { texto: 'Viernes', fecha: proximo(5) }, { texto: 'Sábado', fecha: proximo(6) }, { texto: 'El lunes', fecha: proximo(1) }];
+  const faltan = [5, 6, 1].map((dia) => ((dia - diaSemana(hoy) + 6) % 7) + 1).filter((n) => n > 1).sort((a, b) => a - b);
+  return [{ texto: 'Mañana', fecha: sumarDias(hoy, 1) }, ...faltan.map((n) => {
+    const fecha = sumarDias(hoy, n);
+    return { texto: `El ${n === 7 ? 'próximo ' : ''}${DIAS[diaSemana(fecha)]}`, fecha };
+  })];
 }
 
 /** Préstamos y fiados con promesa a futuro y saldo: los del pliegue «Quedaron de pagar», el más próximo primero. */

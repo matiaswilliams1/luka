@@ -106,7 +106,6 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
   const d = store.datos();
   const hoyF = hoy();
   const cuentas = opcionesCuentas(d);
-  const nombreCuenta = (id) => d.cuentas.find((c) => c.id === id)?.nombre || '';
   const cat = (id) => d.categorias.find((c) => c.id === id);
   const primeras = categoriasOficio(d);
   const otros = grupos()
@@ -128,9 +127,10 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
   const claves = [...deMas.keys()];
   const suyas = atajosDe(d, claves).filter((k) => CATALOGO.some((x) => x.clave === k && x.tipo === 'anotar'));
   const orden = (ks) => CATALOGO.map((x) => x.clave).filter((k) => ks.includes(k));
-  const dos = orden([...new Set([...anotarMasUsados(d, suyas, 2), ...anotarMasUsados(d, claves, claves.length)])].slice(0, 2));
+  const dos = orden([...new Set([...anotarMasUsados(d, suyas, 2), ...anotarMasUsados(d, claves, claves.length)])].filter((k) => k !== 'cuadrar').slice(0, 2)); // «Revisar saldos» no es anotar: queda en «Más»
   const boton2 = (a) => html`<button type="button" class="at-modo__b" data-accion="${a.accion}">${icono(a.icono)}<span>${a.texto}</span></button>`;
 
+  const tactil = matchMedia('(pointer: coarse)').matches; // con teclado propio de números: el campo lo dice desde que nace, o el celular alcanza a sacar el suyo
   const h = abrirHoja({
     titulo: 'Anotar', ancho: 'noche',
     contenido: html`<div class="pila">
@@ -142,9 +142,9 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
           <div class="at">${[...deMas].filter(([k]) => !dos.includes(k)).map(([, a]) => html`<button type="button" class="at-b" data-accion="${a.accion}">${cajita(a.icono, a.texto)}</button>`)}</div>
           <a class="btn btn--texto btn--chico" href="#/modulos">¿No está aquí? Prende más secciones ›</a>
         </div>
-        <div class="p-monto">${campoDinero({ nombre: 'valor', etiqueta: '¿Cuánto?', attrs: { autofocus: true, size: '1', 'aria-required': 'true' } })}
+        <div class="p-monto">${campoDinero({ nombre: 'valor', etiqueta: '¿Cuánto?', attrs: { autofocus: true, size: '1', 'aria-required': 'true', inputmode: tactil ? 'none' : 'numeric' } })}
           <p class="p-anotar-eco" aria-live="polite"></p></div>
-        <div class="p-teclas" hidden>${['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0'].map((k) => html`<button type="button">${k}</button>`)}<button type="button" aria-label="Borrar el último número">⌫</button></div>
+        <div class="p-teclas"${tactil ? '' : ' hidden'}>${['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0'].map((k) => html`<button type="button">${k}</button>`)}<button type="button" aria-label="Borrar el último número">⌫</button></div>
         ${verNegocio ? html`<div class="p-anotar-fila" role="group" aria-label="¿De la casa o de un negocio?">
           ${segmentado({ nombre: 'neg', etiqueta: '', valor: 'neg-personal', opciones: [{ valor: 'neg-personal', texto: '🏠 Casa' },
             ...(negocios.length > 3 ? [{ valor: '__otro', texto: '🏪 Negocio' }] : negocios.map((n) => ({ valor: n.id, texto: `🏪 ${n.nombre}` })))] })}
@@ -173,7 +173,7 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
             </div>
           </div>
         </div>
-            ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoyF, requerido: true })}
+            ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoyF, requerido: true, max: hoyF })}
           </div>
         </details>
         <div class="p-anotar-guardar">${boton('Guardar', { tipo: 'submit', bloque: true })}</div>
@@ -348,14 +348,14 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
       campo.addEventListener('input', pintarMonto); campo.addEventListener('change', pintarMonto);
       pintarMonto();
       // En pantallas táctiles, teclado propio de números: escribe en el mismo campo, con las mismas revisiones.
-      if (matchMedia('(pointer: coarse)').matches) {
+      if (tactil) {
         const teclas = $('.p-teclas', form);
-        teclas.hidden = false; campo.setAttribute('inputmode', 'none');
         teclas.addEventListener('mousedown', (ev) => ev.preventDefault()); // el cursor se queda en la cifra
         delegar(teclas, 'click', 'button', (ev, b) => {
           const n = campo.value.replace(/\D/g, '');
           campo.value = b.textContent === '⌫' ? n.slice(0, -1) : (n + b.textContent).replace(/^0+/, '').slice(0, 12);
           campo.dispatchEvent(new Event('input', { bubbles: true }));
+          campo.dispatchEvent(new CustomEvent('hoja:sucia', { bubbles: true })); // para que pregunte antes de cerrar sin guardar
         });
       }
       linea.addEventListener('click', () => {
@@ -495,7 +495,7 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null, destin
         ${esTransf ? '' : (cats.length ? segmentado({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: editado?.categoriaId || def.categoriaId, opciones: cats.map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` })) }) : '')}
         ${selector({ nombre: 'cuentaId', etiqueta: esTransf ? 'De la cuenta' : tipo === 'gasto' ? 'Lo pagué con' : 'Entró a', valor: cuentaIni, opciones: cuentas, requerido: true })}
         ${esTransf ? selector({ nombre: 'cuentaDestinoId', etiqueta: 'A la cuenta', valor: destinoIni, opciones: cuentas, requerido: true }) : ''}
-        ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true })}
+        ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true, max: hoyF })}
         ${esTransf || !mostrarNegocio(d, editado) ? '' : selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: negocioIni, opciones: negocios })}
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '' })}
         ${boton(editado ? 'Guardar cambios' : 'Guardar', { tipo: 'submit', bloque: true })}

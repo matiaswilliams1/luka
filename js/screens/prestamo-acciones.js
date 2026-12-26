@@ -79,7 +79,7 @@ export async function pagoRapido(prestamoId) {
     const r = await pagarSugerido(prestamoId, { preguntar: true });
     if (!r.pago) { if (!r.silencio) toast(r.motivo, { tipo: r.motivo.startsWith('Este préstamo') ? 'info' : 'error' }); return null; }
     const nomCta = store.datos().cuentas.find((c) => c.id === r.cuentaId)?.nombre;
-    toast(`Cobrado ${formatoPesos(r.valor)}${nomCta ? ` · se anotó en ${nomCta}` : ''}`, { tipo: 'ok', duracion: 5000, enlace: avisarCliente(prestamoId, r.valor), accion: { texto: 'Deshacer', alTocar: async () => { await store.borrar('pagos', r.pago.id); toast('Listo, se deshizo'); } } });
+    toast(`Te pagó ${formatoPesos(r.valor)}${nomCta ? ` · se anotó en ${nomCta}` : ''}`, { tipo: 'ok', duracion: 5000, enlace: avisarCliente(prestamoId, r.valor), accion: { texto: 'Deshacer', alTocar: async () => { await store.borrar('pagos', r.pago.id); toast('Listo, se deshizo'); } } });
     return r.pago;
   } catch (e) {
     toast('No se pudo registrar el pago', { tipo: 'error' });
@@ -174,7 +174,7 @@ function conectarPromesa(caja, prestamoIds, alTerminar) {
   $('[data-otra]', caja).addEventListener('click', () => { $('[data-otra-caja]', caja).hidden = false; });
   const campo = $('[name="fechaPromesa"]', caja);
   const anotarOtra = () => {
-    if (!esFechaValida(campo.value) || campo.value <= hoy()) { errorCampo(campo, 'Escoge un día desde mañana'); return; }
+    if (!esFechaValida(campo.value) || campo.value <= hoy()) { errorCampo(campo, 'Elige un día desde mañana'); return; }
     anotar(campo.value);
   };
   $('[data-anotar]', caja).addEventListener('click', anotarOtra);
@@ -239,7 +239,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor recibido', valor: valorIni || null, requerido: true })}
         ${chips.length ? html`<div class="rc2-chips" role="group" aria-label="Valores rápidos">${chips.map((v) => html`<button type="button" class="chip rc2-chip" data-chip="${v}">${v === est.saldo ? 'Todo · ' : v === Math.ceil((p.valorCuota || 0) / 1000) * 1000 && !p.abierto ? 'La cuota · ' : 'La mitad · '}${formatoPesos(v)}</button>`)}</div>` : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado ? editado.fecha : (fecha || hoyF), requerido: true, min: p.fechaInicio, max: hoyF })}
-        ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: editado?.cuentaId || cuentaParaCobro(d, p) || '', opciones: opcionesCuentas(d, { incluir: editado?.cuentaId }), requerido: true })}
+        ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a', valor: editado?.cuentaId || cuentaParaCobro(d, p) || '', opciones: opcionesCuentas(d, { incluir: editado?.cuentaId }), requerido: true })}
         ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         <div class="p-vista-previa" data-vista aria-live="polite"></div>
         ${boton(editado ? 'Guardar cambios' : 'Guardar pago', { tipo: 'submit', bloque: true })}
@@ -327,7 +327,7 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
           toast('Listo, se deshizo');
         } };
         if (queda === 0) celebrar('¡Terminó de pagar!');
-        toast(`Cobrado ${formatoPesos(v.valor)} · ${textoQueda(queda, debeEnTotal(store.datos(), p.clienteId, hoyF))}`, { tipo: 'ok', enlace: avisarCliente(prestamoId, v.valor), accion: deshacer });
+        toast(`Te pagó ${formatoPesos(v.valor)} · ${textoQueda(queda, debeEnTotal(store.datos(), p.clienteId, hoyF))}`, { tipo: 'ok', enlace: avisarCliente(prestamoId, v.valor), accion: deshacer });
         cerrar(c.id);
       }
     });

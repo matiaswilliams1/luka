@@ -83,7 +83,7 @@ const LOGOS = {
   'Plata': 'plata', 'Cooperativa Financiera de Antioquia': 'cfa', 'JFK Cooperativa Financiera': 'jfk', 'Cotrafa': 'cotrafa',
   'Confiar': 'confiar', 'Fondo Nacional del Ahorro': 'fna', 'Coink': 'coink', 'Bancóldex': 'bancoldex',
 };
-for (const b of BANCOS) if (LOGOS[b.nombre]) b.logo = `./icons/bancos/${LOGOS[b.nombre]}.png`;
+for (const b of BANCOS) if (LOGOS[b.nombre]) b.logo = `./icons/bancos/${LOGOS[b.nombre]}.webp`;
 
 const norm = (s) => ` ${String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
 

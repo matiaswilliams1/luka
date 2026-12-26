@@ -4,6 +4,8 @@ precision highp float; precision highp int;
 float az(uvec2 v){ uint x=v.x*1597334677u^v.y*3812015801u; x=(x^(x>>15u))*2246822519u; x^=x>>13u; x*=3266489917u; x^=x>>16u; return float(x>>8u)/16777216.; }
 float cua(float x){ return x*x; } // el cuadrado va así: con pow(x,2.) y x negativo, los iPhone pintan manchas negras
 float ruido(vec2 p){ vec2 i=floor(p), f=p-i; f=f*f*(3.-2.*f); uvec2 u=uvec2(ivec2(i)+32768); return mix(mix(az(u),az(u+uvec2(1,0)),f.x),mix(az(u+uvec2(0,1)),az(u+uvec2(1,1)),f.x),f.y); }
+// La paleta: lo violeta sale en tierra, lo rosado en miel y lo blanco en marfil; los dorados y los rojos quedan igual. Se aplica al final de cada pieza.
+vec3 tierra(vec3 c){ c+=max(c.b-c.g,0.)*vec3(.09,.17,-1.06); c+=max(c.r+2.*c.b-3.*c.g,0.)*vec3(0.,.20,-.34); c*=vec3(1.,.965,.90); return max(mix(c,vec3(dot(c,vec3(.21,.72,.07))),.12),0.); }
 `;
 // ONDA son los segundos desde el golpe (negativo: todavía no). \`pasa\` dice hace cuánto pasó la onda por un punto a \`d\` del centro.
 const CIU_AIRE = `uniform float ONDA, LUZ, T; float pasa(float d){ return ONDA-(.62*(1.-exp(-d/9.))+d*.007); }

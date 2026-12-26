@@ -62,15 +62,16 @@ export async function asegurarCarpetas(token) {
 }
 
 export async function buscarArchivoDatos(token, carpetaId) {
-  const f = (await buscar(token, `name='${NOMBRE_DATOS}' and '${comilla(carpetaId)}' in parents and trashed=false`))[0];
+  const f = (await buscar(token, `name='${NOMBRE_DATOS}' and '${comilla(carpetaId)}' in parents and trashed=false`, 'id,md5Checksum'))[0];
   if (!f) return null;
   guardarCache({ archivoId: f.id });
-  return { id: f.id, version: f.version };
+  return { id: f.id, huella: f.md5Checksum };
 }
 
+// huella: cambia solo si cambia el contenido; version: con cualquier cambio.
 export async function leerVersion(token, archivoId) {
-  const r = await pedir(token, `${API}/${archivoId}?fields=version`);
-  return (await r.json()).version;
+  const { version, md5Checksum } = await (await pedir(token, `${API}/${archivoId}?fields=version,md5Checksum`)).json();
+  return { version, huella: md5Checksum };
 }
 
 export async function descargarDatos(token, archivoId) {
@@ -86,14 +87,15 @@ function multipart(meta, blob, tipo) {
 
 export async function crearDatos(token, carpetaId, doc) {
   const m = multipart({ name: NOMBRE_DATOS, parents: [carpetaId], mimeType: 'application/json' }, new Blob([JSON.stringify(doc)]), 'application/json');
-  const r = await pedir(token, `${SUBIDA}?uploadType=multipart&fields=id`, { method: 'POST', ...m });
-  const { id } = await r.json();
+  const r = await pedir(token, `${SUBIDA}?uploadType=multipart&fields=id,md5Checksum`, { method: 'POST', ...m });
+  const { id, md5Checksum } = await r.json();
   guardarCache({ archivoId: id });
-  return { id };
+  return { id, huella: md5Checksum };
 }
 
 export async function subirDatos(token, archivoId, doc) {
-  await pedir(token, `${SUBIDA}/${archivoId}?uploadType=media`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(doc) });
+  const r = await pedir(token, `${SUBIDA}/${archivoId}?uploadType=media&fields=md5Checksum`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(doc) });
+  return (await r.json()).md5Checksum;
 }
 
 export async function subirFoto(token, fotosId, nombre, blob) {

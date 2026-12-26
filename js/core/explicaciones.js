@@ -6,7 +6,7 @@ export const EXPLICACIONES = {
   'lo-que-debes': { titulo: 'Lo que debes', texto: 'La suma de lo que debes hoy: el capital que te falta pagar de tus deudas (sin los intereses que todavía no se causan) y lo que debes en tus tarjetas de crédito.' },
   'cuentas': { titulo: 'Cuentas', texto: 'Son los lugares donde está tu plata: efectivo, Nequi, Nubank, el banco. Cada vez que registras algo, dices de cuál cuenta salió o a cuál entró.' },
   'cartera': { titulo: 'Cartera', texto: 'Es toda la plata que te deben por préstamos y ventas a crédito. Mientras no te la paguen no está en tu bolsillo, pero sí cuenta como tuya.' },
-  'mora': { titulo: 'Mora', texto: 'Es el recargo que se cobra cuando alguien se atrasa en un pago. Tú defines el porcentaje en Ajustes. Mientras más tarde pague, más crece lo que debe.' },
+  'mora': { titulo: 'Recargo por atraso (mora)', texto: 'Es lo que se cobra de más cuando alguien se atrasa en un pago. Tú pones el porcentaje en Menú. Mientras más tarde pague, más crece lo que debe.' },
   'tasa-real': { titulo: 'Tasa real', texto: 'Es lo que de verdad rinde o cuesta el dinero cada mes, contando cuándo entra y sale cada pago. Sirve para comparar un préstamo con otro de forma justa.' },
   'ganancia-prestamo': { titulo: 'Ganancia del préstamo', texto: 'Es lo que te devuelven de más: total a devolver menos lo que entregaste. Solo cuenta como ganancia a medida que te van pagando.' },
   'venta-credito': { titulo: 'Venta a crédito', texto: 'Vendes hoy y te pagan en cuotas. Luka$ la trata como un préstamo: ves cada cuota, la mora y cuánto te falta cobrar. El producto sale del inventario al vender.' },
@@ -48,5 +48,3 @@ export const EXPLICACIONES = {
   'limpio-hoy': { titulo: 'Hoy te quedó limpio', texto: 'Lo que entró hoy menos lo que gastaste hoy. Lo que apartas para la cuota se muestra aparte.' },
   'intereses-dias': { titulo: 'Intereses de los días', texto: 'Los intereses corren cada día: por eso lo que debes hoy es un poco más que ayer.' },
 };
-
-export const CLAVES_AYUDA = Object.keys(EXPLICACIONES);

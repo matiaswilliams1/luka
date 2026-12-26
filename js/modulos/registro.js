@@ -111,12 +111,6 @@ export function entradasRegistrar(datos) {
     .filter((g) => g.entradas.length);
 }
 
-export function bloquesInicio(datos) {
-  return deActivos(datos)
-    .flatMap((m) => (m.bloques || []).map((b) => ({ ...b, modulo: m.id })))
-    .sort((a, b) => a.orden - b.orden);
-}
-
 export function itemsFecha(datos, { desde, hasta, hoy }) {
   const out = [];
   // `avisaSiempre`: apagar la sección la esconde del menú, pero lo que vence se sigue avisando.

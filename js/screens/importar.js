@@ -16,7 +16,7 @@ function paso1(cont, _params, textoPrevio = '') {
       <div>
         <p class="texto-2">Copia el texto de tu nota con las cuentas y los préstamos. Antes de guardar nada vas a poder revisarlo y corregirlo.</p>
       </div>
-      ${campoArea({ nombre: 'nota', etiqueta: 'Tu lista', valor: textoPrevio, filas: 14, placeholder: 'EFECTIVO: $500.000\nDiarios\nPréstamo Ana: $300.000 📅 $20k' })}
+      ${campoArea({ nombre: 'nota', etiqueta: 'Tu lista', valor: textoPrevio, filas: 14, placeholder: 'EFECTIVO: $500.000\nDiarios\nPréstamo Ana: $300.000 📅 $20.000' })}
       ${boton('Leer lista', { bloque: true, attrs: { 'data-accion': 'leer' } })}
     </div>`, {
     leer: () => {
@@ -84,7 +84,7 @@ function paso2(cont, res, texto) {
         <label class="campo"><span class="campo__etiqueta">Frecuencia (solo para las filas que no la traen)</span><select class="campo__control" data-todos="frecuencia" aria-label="Frecuencia para todos">${opciones([{ valor: '', texto: 'La de cada fila' }, ...FRECUENCIAS.slice(1)], freqDefecto)}</select></label>
         <label class="campo"><span class="campo__etiqueta">¿Cuánto ganas?</span><select class="campo__control" data-todos="modoGana" aria-label="Cómo se cuenta lo que ganas">
           <option value="fila" selected>Lo escribo en cada fila</option><option value="pct">Un % de ganancia para todos</option></select></label>
-        <label class="campo im-pct" data-pct hidden><span class="campo__etiqueta">% de ganancia</span><input class="campo__control" data-todos="pct" inputmode="decimal" placeholder="Ej: 20" aria-label="Porcentaje de ganancia para todos"></label>
+        <label class="campo im-pct" data-pct hidden><span class="campo__etiqueta">% de ganancia</span><input class="campo__control" data-todos="pct" inputmode="decimal" placeholder="Ej. 20" aria-label="Porcentaje de ganancia para todos"></label>
         <label class="campo"><span class="campo__etiqueta">Recargo si se atrasan (%)</span><input class="campo__control" data-todos="mora" inputmode="decimal" value="${String(mora.porcentaje).replace('.', ',')}" aria-label="Recargo si se atrasan, en porcentaje, para todos"><span class="texto-3">0 = sin recargo. ${CADA[mora.periodicidad] || 'cada mes'}, sobre ${mora.base === 'total' ? 'el total' : 'el saldo'}.</span></label>
         <label class="campo"><span class="campo__etiqueta">¿A qué cuenta entran los cobros?</span><select class="campo__control" data-todos="cuenta" aria-label="Cuenta donde entran los cobros">${vivas.length ? vivas.map((c) => html`<option value="${c.id}" ${c.id === cuentaIni ? crudo('selected') : ''}>${c.nombre}</option>`) : html`<option value="">Efectivo</option>`}</select></label>
       </div>

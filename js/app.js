@@ -6,6 +6,8 @@ import * as registro from './modulos/registro.js';
 import { iniciarRouter, alCambiarRuta, repintar, atras } from './ui/router.js';
 import { html, montar, icono, crudo, $, $$, toast, delegar } from './ui/ui.js';
 import { nomSvg } from './apertura/nombre.js';
+import { hoy } from './core/fechas.js';
+import { INSTALADA } from '../config.js';
 
 // Pantallas y módulos se cargan por separado con import(): si uno falla, el resto de la app sigue.
 const PANTALLAS = [
@@ -26,13 +28,19 @@ let pestanaActual = null, rutaVisible = '', tituloVisible = '';
 let firmaNav = '';
 
 function registrarSW() {
-  if (!('serviceWorker' in navigator)) return;
-  const habiaControlador = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('./sw.js').catch((e) => console.error('No se pudo registrar el service worker:', e?.message));
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!habiaControlador) return; // primera instalación: nada que actualizar
-    toast('Hay una versión nueva de Luka$', { duracion: 15000, accion: { texto: 'Actualizar', alTocar: () => location.reload() } });
-  });
+  if (INSTALADA || !('serviceWorker' in navigator)) return;
+  const sw = navigator.serviceWorker;
+  let tocada = false;
+  const avisar = (alTocar) => toast('Hay una versión nueva de Luka$', { duracion: 15000, accion: { texto: 'Actualizar', alTocar } });
+  const habia = !!sw.controller; // sin nada antes es la primera instalación: nada que actualizar
+  sw.addEventListener('controllerchange', () => { if (tocada) location.reload(); else if (habia) avisar(() => location.reload()); }); // el segundo caso: la actualizaron desde otra ventana
+  sw.register('./sw.js').then((reg) => {
+    const lista = () => {
+      if (reg.waiting && sw.controller) avisar(() => { if (!reg.waiting) return location.reload(); tocada = true; reg.waiting.postMessage('actualizar'); });
+    };
+    lista();
+    reg.addEventListener('updatefound', () => reg.installing?.addEventListener('statechange', lista));
+  }).catch((e) => console.error('No se pudo registrar el service worker:', e?.message));
 }
 
 function pintarEsqueleto(conIndicador) {
@@ -40,7 +48,7 @@ function pintarEsqueleto(conIndicador) {
     <div class="barra__in">
       <button type="button" class="redondo" id="btn-atras" aria-label="Volver" hidden>${icono('atras')}</button>
       <button type="button" class="logo" id="logo" aria-label="Luka$, ver la animación">
-        <img src="./icons/logo.png" alt="" width="42" height="42"><span id="nombre">${crudo(nomSvg())}</span></button>
+        <img src="./icons/logo.webp" alt="" width="42" height="42"><span id="nombre">${crudo(nomSvg())}</span></button>
       <h1 class="barra__titulo" id="titulo-barra"></h1>
       ${conIndicador ? html`<button type="button" class="pill pill--off" id="indicador"></button>` : ''}
     </div>`);
@@ -103,11 +111,11 @@ function pintarIndicador(est) {
   b.className = `pill pill--${CLASE_PILL[est.tipo] || 'off'}`;
   const mensaje = est.mensaje || '';
   // En celular solo cabe una palabra corta: el mensaje largo va en title y aria-label.
-  const corto = { local: 'Prueba', sincronizado: '', pendiente: est.pendientes ? String(est.pendientes) : '…', subiendo: '…', 'sin-conexion': 'Sin señal', reconectar: 'Drive', 'otra-cuenta': 'Cuenta', error: 'Error', 'actualizar-app': 'Actualizar' }[est.tipo] ?? '';
+  const corto = { sincronizado: '', pendiente: est.pendientes ? String(est.pendientes) : '…', subiendo: '…', 'sin-conexion': 'Sin señal', reconectar: 'Drive', 'otra-cuenta': 'Cuenta', error: 'Error', 'actualizar-app': 'Actualizar' }[est.tipo] ?? '';
   const largo = document.createElement('span'); largo.className = 'pill__largo'; largo.textContent = mensaje;
   const cortoEl = document.createElement('span'); cortoEl.className = 'pill__corto'; cortoEl.textContent = corto;
   b.replaceChildren(largo, cortoEl);
-  const ultima = est.ultima ? `Última sincronización: ${new Date(est.ultima).toLocaleString('es-CO', { timeZone: 'America/Bogota' })}` : '';
+  const ultima = est.ultima ? `Última vez: ${new Date(est.ultima).toLocaleString('es-CO', { timeZone: 'America/Bogota' })}` : '';
   b.title = [mensaje, ultima].filter(Boolean).join(' · ');
   b.setAttribute('aria-label', mensaje);
   b.disabled = est.tipo === 'local';
@@ -157,6 +165,10 @@ async function cargarTodo() {
 
 async function arrancar() {
   registrarSW();
+  const letraDelCelular = !!globalThis.LukaAndroid?.letraGrande(); // en el APK, quien ya usa letra grande en su celular la encuentra puesta
+  document.documentElement.classList.toggle('letra-grande', letraDelCelular);
+  // Se cerró o cambió la cuenta en otra pestaña: esta se recarga, para no mezclar los datos de dos personas.
+  window.addEventListener('storage', (e) => { if (e.key === 'luka.sesion' || e.key === 'luka.modo') location.reload(); });
   const modo = localStorage.getItem('luka.modo');
   let perfil = null;
   if (modo === 'local') perfil = 'local';
@@ -185,11 +197,16 @@ async function arrancar() {
     return;
   }
 
+  if (modo === 'google' && localStorage.getItem('luka.pasar')) {
+    try { await store.traerSinCuenta(); localStorage.removeItem('luka.pasar'); }
+    catch (e) { console.error('Pasar a la cuenta:', e?.message); toast('No pudimos pasar lo que anotaste sin cuenta. Sigue guardado aquí', { tipo: 'error', fijo: true }); }
+  }
+
   sync.iniciar();
   pintarIndicador(sync.estado());
   sync.suscribir(pintarIndicador);
   $('#indicador').addEventListener('click', () => {
-    sync.sincronizar({ interactivo: true }).catch(() => toast('No se pudo sincronizar. Intenta de nuevo', { tipo: 'error' }));
+    sync.sincronizar({ interactivo: true }).catch(() => toast('No se pudo guardar en Drive. Intenta de nuevo', { tipo: 'error' }));
   });
 
   // Cada módulo arranca lo suyo (suscripciones, calendario…); si uno falla, los demás siguen.
@@ -197,7 +214,7 @@ async function arrancar() {
     try { m.iniciar?.(); } catch (e) { console.error(`No arrancó el módulo «${m.id}»:`, e?.message); }
   }
 
-  const aplicarLetra = () => document.documentElement.classList.toggle('letra-grande', !!store.ajustes()?.letraGrande);
+  const aplicarLetra = () => document.documentElement.classList.toggle('letra-grande', store.ajustes()?.letraGrande ?? letraDelCelular);
   aplicarLetra();
   delegar($('#nav'), 'click', '[data-anotar]', abrirAnotar);
   pintarNav();
@@ -209,11 +226,17 @@ async function arrancar() {
     pendiente = setTimeout(() => { pintarNav(); repintar(); }, 120);
   });
 
+  // La app puede quedar abierta varios días: al volver con otra fecha, lo que se ve se pone al día.
+  let dia = hoy();
+  const otroDia = () => { if (document.hidden || dia === hoy()) return; dia = hoy(); pintarNav(); repintar(); };
+  document.addEventListener('visibilitychange', otroDia);
+  window.addEventListener('focus', otroDia);
+
   iniciarRouter({ inicial: 'inicio' });
 }
 
 arrancar().catch((e) => {
   console.error('Error de arranque:', e?.message);
   document.body.classList.add('sin-shell');
-  mostrarFallo('Ocurrió un error al arrancar. Tus datos no se tocaron.');
+  mostrarFallo('Algo falló al abrir Luka$. Tus datos no se tocaron.');
 });

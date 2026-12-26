@@ -108,21 +108,22 @@ export function estadoGuia(ajustes, colecciones) {
 // Cifras y fechas de las colecciones de plata: si vienen, deben ser números y fechas reales.
 const PLATA = {
   cuentas: ['saldoInicial'], prestamos: ['entregado', 'totalDevolver', 'arrastre', 'valorCuota', 'fechaInicio'],
-  pagos: ['valor', 'fecha'], movimientos: ['valor', 'fecha'], recurrentes: ['valor', 'proximaFecha'],
-  movInventario: ['valor', 'unidades', 'fecha'], serviciosPrestados: ['valor', 'fecha', 'fechaCobro'],
-  comisiones: ['valor', 'fecha', 'fechaCobro'], deudas: ['totalPagar', 'valorCuota', 'recibido', 'saldoCapital', 'fechaInicio', 'fechaPrimeraCuota'],
+  pagos: ['valor', 'fecha'], movimientos: ['valor', 'fecha'], recurrentes: ['valor', 'fechaInicio', 'proximaFecha'],
+  movInventario: ['valor', 'unidades', 'fecha'], serviciosPrestados: ['valor', 'fecha', 'fechaCobro', 'fechaVence'],
+  comisiones: ['valor', 'fecha', 'fechaCobro', 'fechaVence'], deudas: ['totalPagar', 'valorCuota', 'recibido', 'saldoCapital', 'fechaInicio', 'fechaPrimeraCuota'],
   pagosDeuda: ['valor', 'fecha'], tarjetas: ['cupo', 'cuotaManejo'], comprasTarjeta: ['valor', 'fecha'],
-  pagosTarjeta: ['valor', 'fecha'], ajustesExtracto: ['pagoMinimo', 'pagoTotal', 'fechaCorte'], metas: ['objetivo'], aportesMeta: ['valor', 'fecha'],
+  pagosTarjeta: ['valor', 'fecha'], ajustesExtracto: ['pagoMinimo', 'pagoTotal', 'fechaCorte'], metas: ['objetivo', 'fechaObjetivo'], aportesMeta: ['valor', 'fecha'],
   pagosEquipo: ['valor', 'fecha'], cierres: ['fecha'],
 };
+const SIEMPRE = new Set(['fecha', 'fechaInicio', 'proximaFecha']); // la app siempre las guarda, y sin ellas la pantalla no pinta
 
-// Cuántos registros vivos traen un dato dañado. Un campo que falta no cuenta (copias viejas).
+// Cuántos registros vivos traen un dato dañado. Otro campo que falte no cuenta (copias viejas).
 export function registrosDanados(doc) {
   let n = 0;
   for (const [col, campos] of Object.entries(PLATA)) {
     n += vivos(doc?.colecciones?.[col]).filter((r) => campos.some((k) => {
       const v = r[k];
-      if (v === undefined || v === null || v === '') return false;
+      if (v === undefined || v === null || v === '') return SIEMPRE.has(k);
       return /^fecha|Fecha/.test(k) ? !esFechaValida(v) : !Number.isFinite(v);
     })).length;
   }

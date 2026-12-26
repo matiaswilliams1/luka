@@ -42,14 +42,14 @@ export async function abrirFactura() {
         ${campoTexto({ nombre: 'proveedor', etiqueta: 'Proveedor (opcional)', placeholder: '¿Quién te lo trajo?' })}
         <div class="pila" data-lineas></div>
         ${boton('+ Otro producto', { variante: 'secundario', bloque: true, attrs: { 'data-agregar': '1' } })}
-        ${segmentado({ nombre: 'pago', etiqueta: '¿Cómo la pagaste?', valor: 'cuenta', opciones: [{ valor: 'cuenta', texto: '💵 De una cuenta' }, { valor: 'deuda', texto: '📒 Lo quedo debiendo' }, ...(tarjetas.length ? [{ valor: 'tarjeta', texto: '💳 Con tarjeta' }] : [])] })}
+        ${segmentado({ nombre: 'pago', etiqueta: '¿Cómo la pagaste?', valor: 'cuenta', opciones: [{ valor: 'cuenta', texto: '💵 De una cuenta' }, { valor: 'deuda', texto: '📒 Quedé debiendo' }, ...(tarjetas.length ? [{ valor: 'tarjeta', texto: '💳 Con tarjeta' }] : [])] })}
         <div data-solo="cuenta">${selector({ nombre: 'cuentaId', etiqueta: 'Lo pagué con', valor: cuentaPorDefecto(d, 'sale') || '', opciones: opcionesCuentas(d) })}</div>
         ${tarjetas.length ? html`<div class="pila" data-solo="tarjeta" hidden>
           ${selector({ nombre: 'tarjetaId', etiqueta: 'Tarjeta', valor: tarjetas[0].id, opciones: tarjetas.map((t) => ({ valor: t.id, texto: t.ultimos4 ? `${t.nombre} ••${t.ultimos4}` : t.nombre })) })}
           ${campoTexto({ nombre: 'cuotas', etiqueta: 'Cuotas (1 a 36)', tipo: 'number', valor: 1, attrs: { min: '1', max: '36', step: '1', inputmode: 'numeric' } })}
         </div>` : ''}
         <div data-solo="deuda" hidden>${campoFecha({ nombre: 'fechaPago', etiqueta: '¿Cuándo le pagas?', valor: sumarDias(hoy(), 15) })}</div>
-        ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoy(), requerido: true })}
+        ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoy(), requerido: true, max: hoy() })}
         ${mostrarNegocio(d) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio de los productos nuevos', valor: negocioIni, opciones: d.negocios.map((n) => ({ valor: n.id, texto: n.nombre })) }) : ''}
         <div class="hoja__pie pila pila--chica">
           <div class="ng-total" data-total aria-live="polite"></div>

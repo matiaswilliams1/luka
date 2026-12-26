@@ -161,8 +161,8 @@ function estadoInicial() {
   return est;
 }
 
-// «Tus negocios» no tiene sentido sin actividad de negocio ni negocios ya creados.
-const saltaNegocios = (est) => !['compraventa', 'servicios', 'comisiones', 'prestamos'].some((m) => est.mods.has(m)) && !negociosDeTipos([...est.tipos]).length && !usaNegocios(store.datos());
+// «Tus negocios» no tiene sentido sin actividad de negocio ni negocios ya creados. Quien solo presta tampoco lo ve: el suyo se crea como «Préstamos».
+const saltaNegocios = (est) => !['compraventa', 'servicios', 'comisiones'].some((m) => est.mods.has(m)) && !negociosDeTipos([...est.tipos]).some((n) => n.mod !== 'prestamos') && !usaNegocios(store.datos());
 const totalPasos = (est) => (saltaNegocios(est) ? PASOS - 1 : PASOS);
 const numeroPaso = (est) => (saltaNegocios(est) && est.paso > 3 ? est.paso : est.paso + 1);
 
@@ -228,7 +228,7 @@ const opcionesPersonales = (est) => OPCIONES.filter((o) => !DE_TRABAJO.includes(
 
 function pasoPersonal(est) {
   return html`
-    ${cabeza('🧭', '¿Y en lo personal?', 'Elige todo lo que aplique. Lo puedes cambiar cuando quieras en Menú › Elegir secciones.')}
+    ${cabeza('🧭', '¿Y en lo personal?', 'Elige todo lo que te sirva. Lo puedes cambiar cuando quieras en Menú › Elegir secciones.')}
     <div class="n-guia__opciones">${opcionesPersonales(est).map((o) => chip(est.mods.has(o.id), 'toggle-modulo', o))}</div>
     <div class="n-guia__subtitulo">¿Y en tu día a día?</div>
     <div class="n-guia__opciones">${PERFILES_GUIA.filter((o) => o.id !== 'conductor' && o.id !== 'domicilios').map((o) => chip(est.perfiles.has(o.id), 'toggle-perfil', o))}</div>
@@ -384,7 +384,7 @@ function pasoListo(est) {
     || (store.datos().recurrentes || []).some((r) => !r.deleted && r.activo !== false && r.categoriaId === 'cat-sueldo');
   const cambia = queCambia([...est.perfiles], [...est.mods], haySueldo);
   return html`
-    ${cabeza('🎉', '¡Todo listo!', 'Esto es lo que vamos a dejar configurado. Al tocar «Terminar» se guarda.')}
+    ${cabeza('🎉', '¡Todo listo!', 'Así queda Luka$ para ti. Al tocar «Terminar» se guarda.')}
     <div class="n-guia__lista">
       <div class="n-guia__punto"><span>🧩</span><div><strong>Lo que vas a usar</strong><br><span class="texto-2">${nombres.length ? nombres.map((o) => `${o.emoji} ${o.texto}`).join(' · ') : 'Solo finanzas personales'}</span></div></div>
       <div class="n-guia__punto"><span>🧭</span><div><strong>Lo que haces: ${perfil}</strong></div></div>
@@ -394,7 +394,7 @@ function pasoListo(est) {
     </div>
     ${cambia.length ? html`<div class="pf-cambia"><h2 class="pf-cambia__titulo">Esto cambia para ti</h2><ul class="pf-cambia__lista">${cambia.map((t) => html`<li>${t}</li>`)}</ul></div>` : ''}
     ${ofreceLetra(est) ? html`<button type="button" class="pf-letra" role="switch" aria-checked="${est.letraGrande ? 'true' : 'false'}" data-accion="toggle-letra">
-      <span class="pf-letra__texto"><strong>Letra grande</strong><small>Agranda los textos de toda la app. La puedes cambiar en Ajustes.</small></span>
+      <span class="pf-letra__texto"><strong>Letra grande</strong><small>Agranda los textos de toda la app. La puedes cambiar en Menú.</small></span>
       <span class="n-switch" aria-hidden="true"><span class="n-switch__bola"></span></span>
     </button>` : ''}`;
 }

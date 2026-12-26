@@ -84,9 +84,3 @@ export function juntarCierre(anteriores, nuevas) {
 }
 
 export const cierreDe = (datos, fecha) => vivos(datos.cierres).find((c) => c.id === fecha) || null;
-
-// La tarjeta «Cerrar el día» sale desde las 5 p. m., o desde el último aviso si es antes.
-export function tocaCerrar({ hora, avisos = [], cerrado }) {
-  const ultimo = avisos[avisos.length - 1];
-  return !cerrado && hora >= (ultimo && ultimo < '17:00' ? ultimo : '17:00');
-}

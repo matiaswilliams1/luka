@@ -17,7 +17,7 @@ import * as anotar from '../core/anotar.js';
 import { esTienda, palabrasCredito, mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import { validarDeuda } from '../core/deudas.js';
 import {
-  estadoProducto, valorInventario, validarCompra, validarVenta, crearVentaCredito,
+  estadoProducto, porProducto, valorInventario, validarCompra, validarVenta, crearVentaCredito,
   costoVenta, deudaProveedor, lineasFactura, valorFactura, cambiosDeudaFactura, cambiosDeudaCompra, deudaSinCambiar, juntarLineas, validarCarrito, crearVentaCarrito, planBorrarVenta, compraDeTarjeta, planDevolucion, planReembolso, porDevolver,
 } from '../core/inventario.js';
 import { negocioQueVende } from '../core/cierre.js';
@@ -31,7 +31,7 @@ import { gananciaVentas } from '../core/reportes.js';
 // ---------- Ayudantes (los usan también servicios.js y comisiones.js) ----------
 
 const unidadesTexto = (n) => `${n} unidad${n === 1 ? '' : 'es'}`;
-const entero = (s) => { const n = parseInt(String(s ?? ''), 10); return Number.isFinite(n) ? n : null; };
+const entero = (s) => { const n = Number(String(s ?? '').trim() || NaN); return Number.isInteger(n) ? n : null; }; // «1.5» no se recorta a 1: se avisa
 const decimal = (s) => { const n = parseFloat(String(s ?? '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
 const fmtPct = (n) => (n == null ? '' : String(n).replace('.', ','));
 /** Una sola explicación de lo que deja una venta en cuotas: la venta y el recargo por financiar. */
@@ -147,7 +147,8 @@ function filaProducto(p, est, d) {
 }
 
 function listaProductos(d, q) {
-  const todos = d.productos.map((p) => ({ p, est: estadoProducto(p, d.movInventario) }))
+  const de = porProducto(d.movInventario);
+  const todos = d.productos.map((p) => ({ p, est: estadoProducto(p, de.get(p.id)) }))
     .filter((x) => !q || normalizarNombre(x.p.nombre).includes(q))
     .sort((a, b) => a.p.nombre.localeCompare(b.p.nombre, 'es'));
   const activos = todos.filter((x) => !x.p.archivado);
@@ -170,7 +171,8 @@ function listaProductos(d, q) {
 function renderInventario(cont) {
   const d = store.datos();
   const activos = d.productos.filter((p) => !p.archivado);
-  const estados = activos.map((p) => estadoProducto(p, d.movInventario));
+  const de = porProducto(d.movInventario);
+  const estados = activos.map((p) => estadoProducto(p, de.get(p.id)));
   const unidades = estados.reduce((s, e) => s + Math.max(0, e.unidades), 0);
   const bajos = activos.map((p, i) => ({ p, e: estados[i] })).filter((x) => x.e.bajo);
   const hoyF = hoy();
@@ -179,24 +181,24 @@ function renderInventario(cont) {
   const raiz = pintar(cont, html`
     <div class="pila pila--grande">
       <div class="tarjeta tarjeta--luka">
-        <div class="ng-hero-titulo">Inventario a costo ${ayuda('valor-inventario')}</div>
+        <div class="ng-hero-titulo">Tu mercancía, a lo que te costó ${ayuda('valor-inventario')}</div>
         ${cifra(valorInventario(d), { tam: 'xl' })}
         <div class="ng-stats">
           <div class="ng-stat"><div class="ng-stat__valor">${activos.length}</div><div class="ng-stat__rotulo">productos</div></div>
           <div class="ng-stat"><div class="ng-stat__valor">${unidades}</div><div class="ng-stat__rotulo">unidades</div></div>
-          <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(ganancia)}</div><div class="ng-stat__rotulo">Ventas menos costo y pérdidas, este mes</div></div>
+          <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(ganancia)}</div><div class="ng-stat__rotulo">ganaste vendiendo este mes</div></div>
         </div>
       </div>
       ${bajos.map(({ p, e }) => html`<a class="banner banner--alerta" href="#/producto?id=${p.id}"><span class="banner__texto">${e.unidades <= 0 ? `Se te acabó ${p.nombre}` : `Te quedan ${unidadesTexto(e.unidades)} de ${p.nombre}`}. Toca para reponer.</span></a>`)}
-      <div class="rejilla-2">
+      ${d.productos.length ? html`<div class="rejilla-2">
         ${boton('Vendí', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'venta' } })}
         ${boton('Compré mercancía', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'compra' } })}
       </div>
-      ${boton('🚚 Llegó surtido', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'factura' } })}
+      ${boton('🚚 Llegó surtido', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'factura' } })}` : ''}
       ${d.productos.length > 5 ? campoTexto({ nombre: 'buscar', etiqueta: 'Buscar producto', tipo: 'search', valor: busqueda, placeholder: 'Nombre del producto' }) : ''}
       <div data-lista>${listaProductos(d, normalizarNombre(busqueda))}</div>
       <div class="rejilla-2">
-        ${boton('Nuevo producto', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'nuevo' } })}
+        ${boton('Nuevo producto', { variante: d.productos.length ? 'secundario' : 'primario', bloque: true, attrs: { 'data-accion': 'nuevo' } })}
         ${boton('Artículo suelto', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'suelto' } })}
       </div>
       <p class="texto-3 centro">Un artículo suelto es una sola unidad, como un celular usado o una moto.</p>
@@ -352,7 +354,7 @@ export async function abrirFormProducto({ id = null, suelto = false } = {}) {
     ancho: 'ancho',
     contenido: html`
       <form class="pila" novalidate>
-        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: existente?.nombre || '', requerido: true, placeholder: esSuelto ? 'Ej: Celular usado' : 'Ej: Gorra' })}
+        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: existente?.nombre || '', requerido: true, placeholder: esSuelto ? 'Ej. Celular usado' : 'Ej. Gorra' })}
         <div class="rejilla-2">
           ${campoDinero({ nombre: 'costo', etiqueta: esSuelto ? 'Lo que te costó' : 'Costo por unidad', valor: existente?.costo || null, requerido: esSuelto && !existente })}
           ${campoDinero({ nombre: 'precio', etiqueta: esSuelto ? 'Precio al que lo quieres vender' : 'Precio de venta', valor: existente?.precio || null })}
@@ -391,8 +393,10 @@ export async function abrirFormProducto({ id = null, suelto = false } = {}) {
       if (!nombre) errores.nombre = 'Escribe el nombre';
       const costo = Number.isInteger(v.costo) && v.costo > 0 ? v.costo : 0;
       const precio = Number.isInteger(v.precio) && v.precio > 0 ? v.precio : 0;
+      for (const k of ['minimo', 'unidades']) if (v[k] != null && entero(v[k]) === null) errores[k] = 'Escribe un número sin decimales';
       const minimo = esSuelto ? 0 : Math.max(0, entero(v.minimo) || 0);
       const unidades = existente ? 0 : (esSuelto ? 1 : Math.max(0, entero(v.unidades) || 0));
+      if (!Number.isSafeInteger(costo * unidades)) errores.unidades = 'Son demasiadas unidades'; // un código de barras escrito aquí
       if (!existente && unidades > 0 && costo < 1) errores.costo = esSuelto ? 'Escribe lo que te costó' : 'Escribe el costo por unidad para registrar tus unidades';
       mostrarErroresSeguro(form, errores);
       if (Object.keys(errores).length) return;
@@ -467,7 +471,7 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
           ${campoTexto({ nombre: 'unidades', etiqueta: 'Unidades', tipo: 'number', valor: editado?.unidades || '', requerido: true, attrs: { min: '1', step: '1', inputmode: 'numeric' } })}
           ${campoDinero({ nombre: 'valor', etiqueta: 'Total de la compra', valor: editado?.valor || null, requerido: true })}
         </div>
-        ${segmentado({ nombre: 'pago', etiqueta: '¿Cómo la pagaste?', valor: modoIni, opciones: [{ valor: 'cuenta', texto: '💵 De una cuenta' }, { valor: 'deuda', texto: '📒 Lo quedo debiendo' }, ...(tarjetas.length ? [{ valor: 'tarjeta', texto: '💳 Con tarjeta' }] : [])] })}
+        ${segmentado({ nombre: 'pago', etiqueta: '¿Cómo la pagaste?', valor: modoIni, opciones: [{ valor: 'cuenta', texto: '💵 De una cuenta' }, { valor: 'deuda', texto: '📒 Quedé debiendo' }, ...(tarjetas.length ? [{ valor: 'tarjeta', texto: '💳 Con tarjeta' }] : [])] })}
         <div data-solo="cuenta"${modoIni === 'cuenta' ? '' : ' hidden'}>${selector({ nombre: 'cuentaId', etiqueta: 'Lo pagué con', valor: cuentaIni, opciones: [...cuentas, { valor: '', texto: 'No descontar de ninguna cuenta' }] })}</div>
         ${tarjetas.length ? html`<div class="pila" data-solo="tarjeta"${modoIni === 'tarjeta' ? '' : ' hidden'}>
           ${selector({ nombre: 'tarjetaId', etiqueta: 'Tarjeta', valor: compraT?.tarjetaId || tarjetas[0].id, opciones: tarjetas.map((t) => ({ valor: t.id, texto: t.ultimos4 ? `${t.nombre} ••${t.ultimos4}` : t.nombre })) })}
@@ -480,7 +484,7 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
           ${cuotasEnDeudas ? html`<p class="texto-2">Las cuotas y las fechas de esta deuda se cambian en «Ver deuda».</p>` : ''}
           <p class="texto-3">Sube el inventario y queda una deuda sin intereses con tu proveedor. Te avisa en Inicio cuando toque pagar.</p>
         </div>
-        ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: fechaIni, requerido: true })}
+        ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: fechaIni, requerido: true, max: hoy() })}
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '' })}
         <div class="tarjeta tarjeta--plana ng-vivo" data-resumen aria-live="polite"></div>
         ${deudaEd ? boton(`Ver deuda con ${deudaEd.acreedor}`, { variante: 'secundario', bloque: true, attrs: { 'data-ver-deuda': '1' } }) : ''}
@@ -504,7 +508,7 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
         ${filaVivo('Costo por unidad de esta compra', formatoPesos(Math.round(valor / u)))}
         <div class="ng-vivo__fila"><span class="texto-2">Costo promedio queda en ${ayuda('costo-promedio')}</span><b>${formatoPesos(Math.round(e.costoPromedio))}</b></div>
         ${filaVivo('Tendrás', unidadesTexto(e.unidades))}
-        ${modoPago() === 'deuda' && !cuotasEnDeudas && prov && esFechaValida(F('fechaPago').value) ? html`<div class="ng-vivo__fila"><b>Lo quedo debiendo a ${prov} · paga el ${formatoCorto(F('fechaPago').value)}</b></div>` : ''}`);
+        ${modoPago() === 'deuda' && !cuotasEnDeudas && prov && esFechaValida(F('fechaPago').value) ? html`<div class="ng-vivo__fila"><b>Le quedas debiendo a ${prov} · pagas el ${formatoCorto(F('fechaPago').value)}</b></div>` : ''}`);
     };
     const sincronizar = (origen) => {
       const m = modoPago();
@@ -689,8 +693,9 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
   const aj = store.ajustes();
   const cuentas = opcionesCuentas(d);
   const tienda = esTienda({ negocios: d.negocios, ajustes: d.ajustes });
-  const prodIni = productos.find((p) => p.id === productoId) || productos.find((p) => estadoProducto(p, d.movInventario).unidades > 0) || productos[0];
-  const textoProd = (p) => { const u = Math.max(0, estadoProducto(p, d.movInventario).unidades); return p.propio ? `${p.nombre} (lo haces tú)` : `${p.nombre} (${u})`; };
+  const de = porProducto(d.movInventario), hay = (p) => estadoProducto(p, de.get(p.id)).unidades;
+  const prodIni = productos.find((p) => p.id === productoId) || productos.find((p) => hay(p) > 0) || productos[0];
+  const textoProd = (p) => { const u = Math.max(0, hay(p)); return p.propio ? `${p.nombre} (lo haces tú)` : `${p.nombre} (${u})`; };
   const hoyF = hoy();
   let ultimo = 'porcentaje';
   const ini = elegidos.map((e) => ({ p: productos.find((p) => p.id === e.productoId), unidades: e.unidades })).filter((e) => e.p);
@@ -724,14 +729,14 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
         ${boton('+ Agregar otro producto', { variante: 'secundario', bloque: true, attrs: { 'data-agregar': '1' } })}
         ${corto ? '' : totalHueco}
         ${segmentado({ nombre: 'cobro', etiqueta: '¿Cómo te pagan?', valor: ['contado', 'fiado', 'cuotas'].includes(cobro) ? cobro : 'contado', opciones: [{ valor: 'contado', texto: '💵 De contado' }, { valor: 'fiado', texto: tienda ? '📒 Le fié' : '🧾 Me paga después' }, { valor: 'cuotas', texto: '🗓️ Me paga en cuotas' }] })}
-        <div data-solo="contado">${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: cuentaPorDefecto(d) || '', opciones: cuentas })}</div>
+        <div data-solo="contado">${selector({ nombre: 'cuentaId', etiqueta: 'Entró a', valor: cuentaPorDefecto(d) || '', opciones: cuentas })}</div>
         ${corto ? '' : html`${selCliente()}${cuando()}`}
         <p class="texto-3" data-solo="fiado" hidden>${tienda ? 'Queda en su cuenta de fiados: abona cuando pueda, sin cuotas ni recargo.' : 'Abona cuando pueda, sin cuotas ni recargo.'}</p>
         <div class="ng-plan" data-solo="cuotas" hidden>
           <div class="ng-plan__titulo">Plan de cuotas ${ayuda('venta-credito')}</div>
           <div class="rejilla-2">
             ${campoDinero({ nombre: 'totalDevolver', etiqueta: 'Total que pagará', valor: null })}
-            ${campoTexto({ nombre: 'porcentaje', etiqueta: '% de recargo', placeholder: 'Ej: 20', attrs: { inputmode: 'decimal' } })}
+            ${campoTexto({ nombre: 'porcentaje', etiqueta: '% de recargo', placeholder: 'Ej. 20', attrs: { inputmode: 'decimal' } })}
           </div>
           <div class="rejilla-2">
             ${campoTexto({ nombre: 'numCuotas', etiqueta: 'Número de cuotas', tipo: 'number', valor: 3, attrs: { min: '1', step: '1', inputmode: 'numeric' } })}
@@ -740,7 +745,7 @@ export async function abrirVenta({ productoId = null, elegidos = [], id = null, 
           ${segmentado({ nombre: 'frecuencia', etiqueta: 'Frecuencia', valor: 'mensual', opciones: [{ valor: 'diaria', texto: 'Diaria' }, { valor: 'semanal', texto: 'Semanal' }, { valor: 'quincenal', texto: 'Quincenal' }, { valor: 'mensual', texto: 'Mensual' }] })}
           <p class="texto-3">La venta queda a cuotas: te aparece en Inicio cada vez que toque cobrar.</p>
         </div>
-        ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: fecha || hoyF, requerido: true })}
+        ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: fecha || hoyF, requerido: true, max: hoyF })}
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: nota })}
         <div class="tarjeta tarjeta--plana ng-vivo" data-resumen aria-live="polite"></div>
         <div class="hoja__pie">${boton('Guardar venta', { tipo: 'submit', bloque: true })}</div>
@@ -963,8 +968,9 @@ async function abrirEditarVenta({ productoId = null, id = null } = {}) {
   if (!productos.length) { toast('Primero crea un producto.', { tipo: 'info' }); return abrirFormProducto(); }
   const aj = store.ajustes();
   const cuentas = opcionesCuentas(d, { incluir: editado?.cuentaId });
-  const prodIni = productos.find((p) => p.id === pid) || productos.find((p) => estadoProducto(p, d.movInventario).unidades > 0) || productos[0];
-  const textoProd = (p) => { const u = Math.max(0, estadoProducto(p, d.movInventario).unidades); return p.propio ? `${p.nombre} (lo haces tú)` : `${p.nombre} (${u})`; };
+  const de = porProducto(d.movInventario), hay = (p) => estadoProducto(p, de.get(p.id)).unidades;
+  const prodIni = productos.find((p) => p.id === pid) || productos.find((p) => hay(p) > 0) || productos[0];
+  const textoProd = (p) => { const u = Math.max(0, hay(p)); return p.propio ? `${p.nombre} (lo haces tú)` : `${p.nombre} (${u})`; };
   const hoyF = hoy();
   let ultimo = 'porcentaje';
 
@@ -979,13 +985,13 @@ async function abrirEditarVenta({ productoId = null, id = null } = {}) {
           ${campoDinero({ nombre: 'valor', etiqueta: 'Valor de la venta', valor: editado?.valor || (prodIni.precio || null), requerido: true })}
         </div>
         ${editado ? '' : segmentado({ nombre: 'cobro', etiqueta: '¿Cómo te pagan?', valor: 'contado', opciones: [{ valor: 'contado', texto: '💵 De contado' }, { valor: 'credito', texto: '🗓️ Me paga en cuotas' }] })}
-        <div data-solo="contado">${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: editado?.cuentaId || cuentaPorDefecto(d) || '', opciones: cuentas })}</div>
+        <div data-solo="contado">${selector({ nombre: 'cuentaId', etiqueta: 'Entró a', valor: editado?.cuentaId || cuentaPorDefecto(d) || '', opciones: cuentas })}</div>
         ${selector({ nombre: 'clienteId', etiqueta: 'Cliente (opcional)', valor: editado?.clienteId || '', opciones: opcionesClientes(d, 'Sin cliente') })}
         <div class="ng-plan" data-solo="credito" hidden>
           <div class="ng-plan__titulo">Plan de cuotas ${ayuda('venta-credito')}</div>
           <div class="rejilla-2">
             ${campoDinero({ nombre: 'totalDevolver', etiqueta: 'Total que pagará', valor: null })}
-            ${campoTexto({ nombre: 'porcentaje', etiqueta: '% de recargo', placeholder: 'Ej: 20', attrs: { inputmode: 'decimal' } })}
+            ${campoTexto({ nombre: 'porcentaje', etiqueta: '% de recargo', placeholder: 'Ej. 20', attrs: { inputmode: 'decimal' } })}
           </div>
           <div class="rejilla-2">
             ${campoTexto({ nombre: 'numCuotas', etiqueta: 'Número de cuotas', tipo: 'number', valor: 3, attrs: { min: '1', step: '1', inputmode: 'numeric' } })}
@@ -994,7 +1000,7 @@ async function abrirEditarVenta({ productoId = null, id = null } = {}) {
           ${segmentado({ nombre: 'frecuencia', etiqueta: 'Frecuencia', valor: 'mensual', opciones: [{ valor: 'diaria', texto: 'Diaria' }, { valor: 'semanal', texto: 'Semanal' }, { valor: 'quincenal', texto: 'Quincenal' }, { valor: 'mensual', texto: 'Mensual' }] })}
           <p class="texto-3">La venta queda como venta a crédito: te aparece en Inicio cada vez que toque cobrar.</p>
         </div>
-        ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true })}
+        ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true, max: hoyF })}
         ${campoTexto({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '' })}
         <div class="tarjeta tarjeta--plana ng-vivo" data-resumen aria-live="polite"></div>
         ${boton(editado ? 'Guardar cambios' : 'Guardar venta', { tipo: 'submit', bloque: true })}
@@ -1183,7 +1189,7 @@ function verVentaCredito(m) {
           ${filaVivo('Fecha', formatoFecha(m.fecha))}
           ${prestamo?.fiado && prestamo.fechaCobro ? filaVivo('Quedó de pagar', formatoFecha(prestamo.fechaCobro)) : ''}
         </div>
-        ${cuotasVenta.length ? html`<div class="pila pila--chica">${cuotasVenta.map((q) => html`<div class="fila__linea"><span>Cuota ${q.n} · ${formatoCorto(q.fecha)} · ${formatoPesos(q.monto)}</span> ${q.estado === 'pagada' ? etiqueta('Pagada', 'ok') : q.estado === 'vencida' ? etiqueta('Atrasada', 'peligro') : etiqueta('Falta pagar', 'neutro')}</div>`)}</div>` : ''}
+        ${cuotasVenta.length ? html`<div class="pila pila--chica">${cuotasVenta.map((q) => html`<div class="fila__linea"><span>Cuota ${q.n} · ${formatoFecha(q.fecha)} · ${formatoPesos(q.monto)}</span> ${q.estado === 'pagada' ? etiqueta('Pagada', 'ok') : q.estado === 'vencida' ? etiqueta('Atrasada', 'peligro') : etiqueta('Falta pagar', 'neutro')}</div>`)}</div>` : ''}
         ${porDevolver(store.datos(), m.prestamoId, hoy()) > 0 ? html`<div class="banner banner--alerta pila pila--chica"><div>Te falta devolverle ${formatoPesos(porDevolver(store.datos(), m.prestamoId, hoy()))}</div>${boton('Ya se los devolví', { bloque: true, attrs: { 'data-ya-devolvi': '1' } })}</div>` : ''}
         <p class="texto-2">Los pagos y la mora se manejan en la venta.</p>
         ${prestamo ? boton(abonos.length ? 'Ver abonos ▸' : 'Ver la venta', { bloque: true, attrs: { 'data-ver': '1' } }) : ''}
@@ -1284,7 +1290,7 @@ async function abrirDevolucion(movId) {
     alEnviar(form, async () => {
       const id = elegido();
       const plan = calcular();
-      if (!plan) { mostrarErroresSeguro(form, { unidades: 'Revisa cuántas unidades' }); return; }
+      if (!plan) { mostrarErroresSeguro(form, { unidades: 'Revisa cuántas unidades (sin decimales)' }); return; }
       const mov = store.obtener('movInventario', id);
       const prestamoId = mov.prestamoId;
       const { cambiar, deshacer } = cambiosConVuelta();
@@ -1316,14 +1322,14 @@ export async function abrirAjuste(productoId) {
     contenido: html`<form class="pila" novalidate>
       <p class="texto-2">Hoy Luka$ dice que tienes <b>${unidadesTexto(Math.max(0, est.unidades))}</b>. Cuenta lo que hay y escribe el número real; la diferencia se anota como ajuste (por ejemplo, algo que se dañó o se perdió).</p>
       ${campoTexto({ nombre: 'real', etiqueta: 'Unidades reales', tipo: 'number', valor: Math.max(0, est.unidades), requerido: true, attrs: { min: '0', step: '1', inputmode: 'numeric' } })}
-      ${campoTexto({ nombre: 'nota', etiqueta: 'Motivo (opcional)', placeholder: 'Ej: se dañaron 2' })}
+      ${campoTexto({ nombre: 'nota', etiqueta: 'Motivo (opcional)', placeholder: 'Ej. se dañaron 2' })}
       ${boton('Guardar', { tipo: 'submit', bloque: true })}
     </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
     alEnviar(form, async (v) => {
       const real = entero(v.real);
-      if (real === null || real < 0) { mostrarErroresSeguro(form, { real: 'Escribe cuántas unidades hay (0 o más)' }); return; }
+      if (real === null || real < 0) { mostrarErroresSeguro(form, { real: 'Escribe cuántas unidades hay (0 o más, sin decimales)' }); return; }
       const dif = real - est.unidades;
       if (dif === 0) { toast('No hay diferencia', { tipo: 'info' }); cerrar(null); return; }
       const m = await store.crear('movInventario', { productoId, tipo: 'ajuste', unidades: dif, valor: 0, fecha: hoy(), cuentaId: null, clienteId: null, prestamoId: null, negocioId: p.negocioId, nota: v.nota || '' });

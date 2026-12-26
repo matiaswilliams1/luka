@@ -1,14 +1,9 @@
-// Elegir cuenta que alcance (C25). confirmarSaldo se conserva por compatibilidad.
+// Elegir cuenta que alcance (C25).
 import * as store from '../data/store.js';
 import { saldoCuenta, saldosCuentas } from '../core/capital.js';
 import { opcionesPago } from '../core/anotar.js';
 import { formatoPesos } from '../core/dinero.js';
 import { abrirHoja, html, boton, $ } from './ui.js';
-
-// true = el mismo id sirve (alcanza o se dejó en negativo); false = cancelar o se eligió otra cuenta.
-export async function confirmarSaldo({ cuentaId, valor, anterior = 0, otroValor }) {
-  return (await elegirCuenta({ cuentaId, valor, anterior, otroValor })) === cuentaId;
-}
 
 // Devuelve la cuenta a usar (la misma si alcanza, otra que alcance, o la misma en negativo) o null si cancela.
 export async function elegirCuenta({ cuentaId, valor, anterior = 0, excluir = [], transferencia = false, otroValor }) {

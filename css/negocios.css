@@ -15,9 +15,9 @@
 .ng-foto { position: relative; width: 100%; aspect-ratio: 16 / 10; border-radius: var(--r-l); overflow: hidden; background: var(--superficie); display: grid; place-items: center; font-size: 64px; }
 /* V38: la foto no pasa de ~320 x 200 px; sin foto es un recuadro bajo con el botón «Agregar foto». */
 .ng-foto { max-width: 320px; max-height: 200px; margin-inline: auto; }
-.ng-foto--vacia { aspect-ratio: auto; height: 96px; font-size: 40px; }
+.ng-foto--vacia { aspect-ratio: auto; min-height: 96px; padding-block: var(--e-3); gap: var(--e-2); font-size: 40px; }
 .ng-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.ng-foto__boton { position: absolute; right: var(--e-3); bottom: var(--e-3); }
+.ng-foto:not(.ng-foto--vacia) > .ng-foto__boton { position: absolute; right: var(--e-3); bottom: var(--e-3); } /* le gana a .ng-subir */
 .ng-subir { position: relative; overflow: hidden; }
 .ng-subir input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
 
@@ -48,7 +48,6 @@
 
 /* Plan de cuotas de la venta a crédito */
 .ng-plan { background: var(--luka-50); border-radius: var(--r-m); padding: var(--e-4); display: flex; flex-direction: column; gap: var(--e-3); }
-.ng-plan[hidden], [data-solo][hidden] { display: none; }
 .ng-plan__titulo { font-weight: 700; color: var(--luka-700); }
 
 /* Carrito de la venta: una caja por producto */
@@ -56,10 +55,11 @@
 .ng-linea [data-quitar] { align-self: flex-end; min-height: 44px; min-width: 44px; padding-inline: var(--e-4); color: var(--peligro); font-weight: 600; }
 .ng-total { padding: var(--e-3) var(--e-4); border-radius: var(--r-m); background: var(--luka-50); }
 .ng-total__fila { display: flex; justify-content: space-between; align-items: baseline; gap: var(--e-3); font-weight: 600; }
+.hoja__pie .ng-total { background: linear-gradient(var(--luka-50), var(--luka-50)), var(--piso); } /* pegado abajo: que no se lea lo de atrás */
 .ng-total__fila b { font-size: var(--t-l, 1.25rem); font-variant-numeric: tabular-nums; }
 /* Tres opciones de cobro en 360 px: caben en una fila o bajan, sin partirse */
 .ng-carrito .chips { flex-wrap: wrap; gap: var(--e-2); }
-.ng-carrito .chip { flex: 1 1 30%; min-height: 44px; justify-content: center; text-align: center; }
+.ng-carrito .chip { flex: 1 1 auto; min-height: 44px; justify-content: center; text-align: center; }
 
 /* Borrar: texto rojo, al final y separado del resto */
 .btn--texto[data-borra] { color: var(--peligro); margin-top: var(--e-4); }

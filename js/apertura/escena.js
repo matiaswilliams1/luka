@@ -12,7 +12,7 @@ const MONTA = `in vec2 u; uniform sampler2D A, B1, B2; uniform vec2 R, GOL; unif
 void main(){ vec2 px=u*R, d=px-GOL; float l=length(d)+1e-3, a=R.x+R.y, k=(l-RADIO*a)/(a*.030); vec2 s=u-d/l*exp(-k*k)*RIZO*a*.011/R;
   vec2 ab=d/l*exp(-k*k*.6)*RIZO*a*.0020/R; vec3 c=vec3(texture(A,s+ab).r,texture(A,s).g,texture(A,s-ab).b), b1=texture(B1,s).rgb, b2=texture(B2,s).rgb; vec3 bl=b1*.60+b2*.85; c=c*(1.-min(dot(bl,vec3(.34,.42,.10)),.80))+bl;
   vec2 e=abs(d)/a; float g1=DEST*exp(-l/a*11.)*.80, g2=DEST*exp(-e.y*230.)*exp(-e.x*4.6)*.85; c=mix(c,vec3(1.,.72,.42),min(g1,.9)); c=mix(c,vec3(1.,.90,.76),min(g2,.95));
-  vec2 w=u-.5; c*=1.-dot(w,w)*mix(.62,.30,LUZ); c=c/(1.+max(c-.82,0.)*.55);
+  vec2 w=u-.5; c*=1.-dot(w,w)*mix(.62,.30,LUZ); c=tierra(c/(1.+max(c-.82,0.)*.55));
   c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/170.; o=vec4(clamp(c,0.,1.)*FONDO,FONDO); }`;
 // Chispas del golpe (MODO 0) y luces que suben de la ciudad (MODO 1).
 const CHISPA_V = `in vec2 v; uniform vec2 R, C; uniform float P, TG, MODO; uniform vec3 ORI, OJO; uniform mat4 VP; out vec2 q; out vec4 k;
@@ -29,7 +29,7 @@ const LUZ_V = `in vec2 v; uniform vec2 R; uniform vec4 G[6], K[6]; out vec2 q; f
 const LUZ_F = `in vec2 q; flat in vec4 k; flat in float f; out vec4 o; void main(){ float r=length(q), a; vec2 p=abs(q);
   if(k.w<.5){ a=max(0.,1.-sqrt(p.x)-sqrt(p.y)); a=a*a*1.5+exp(-r*r*150.)*1.5+exp(-r*r*34.)*.38+exp(-r*5.)*.20*(1.-smoothstep(.7,1.,r)); }
   else if(k.w<1.5) a=exp(-r*r*4.)*(1.-smoothstep(.6,1.,r)); else a=(exp(-q.x*q.x*140.)*.9+exp(-q.x*q.x*9.)*.20)*smoothstep(1.,.55,q.y)*smoothstep(-1.,-.97,q.y);
-  o=vec4(k.rgb*a*f,0.); }`;
+  o=vec4(tierra(k.rgb)*a*f,0.); }`;
 
 export function crearEscena(lienzo, { conservar = false } = {}) {
   const gl = lienzo.getContext('webgl2', { alpha: true, antialias: false, depth: false, preserveDrawingBuffer: conservar });

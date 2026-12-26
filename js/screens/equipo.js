@@ -3,7 +3,7 @@ import * as store from '../data/store.js';
 import { registrarPantalla } from '../ui/router.js';
 import { html, $, $$, toast, confirmar, activarCamposDinero, boton, cifra, campoTexto, campoDinero, campoFecha, selector, listaVacia } from '../ui/ui.js';
 import { formatoPesos, formatoMiles, revisarPesos } from '../core/dinero.js';
-import { hoy, formatoCorto, esFechaValida } from '../core/fechas.js';
+import { hoy, formatoFecha, esFechaValida } from '../core/fechas.js';
 import { resumenEquipo, debesAlEquipo, trabajosDelMes, validarPagoEquipo, valorParte, cuentaDelUltimoPago, PAGO_EQUIPO } from '../core/equipo.js';
 import { partesExactas } from '../core/repartir.js';
 import { cuentaDePago } from '../core/tarjetas.js';
@@ -32,8 +32,8 @@ function tarjetaPersona(p, pagos) {
     </div>
     <details class="detalles"><summary>Trabajos y pagos</summary>
       ${movimientos.length ? movimientos.map((m) => (m.pago
-        ? html`<button type="button" class="eq-linea eq-linea--boton" data-accion="ver-pago" data-id="${m.pago}"><span>${formatoCorto(m.fecha)} · ${m.texto}</span><span>${formatoPesos(m.valor)}</span></button>`
-        : html`<div class="eq-linea"><span>${formatoCorto(m.fecha)} · ${m.texto}</span></div>`)) : html`<p class="texto-3">Todavía no tiene trabajos.</p>`}
+        ? html`<button type="button" class="eq-linea eq-linea--boton" data-accion="ver-pago" data-id="${m.pago}"><span>${formatoFecha(m.fecha)} · ${m.texto}</span><span>${formatoPesos(m.valor)}</span></button>`
+        : html`<div class="eq-linea"><span>${formatoFecha(m.fecha)} · ${m.texto}</span></div>`)) : html`<p class="texto-3">Todavía no tiene trabajos.</p>`}
     </details>
     ${store.obtener('equipo', p.id) ? boton('Editar', { variante: 'texto', chico: true, attrs: { 'data-accion': 'editar', 'data-id': p.id } }) : ''}
   </div>`;
@@ -69,8 +69,8 @@ export async function abrirFormPersona({ id = null } = {}) {
   return hojaForm({
     titulo: p ? 'Editar persona' : 'Agregar persona',
     contenido: html`<form class="pila" novalidate>
-      ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: p?.nombre || '', requerido: true, placeholder: 'Ej: Yuli', attrs: { maxlength: '40', autocomplete: 'off' } })}
-      ${campoTexto({ nombre: 'porcentaje', etiqueta: 'Parte de costumbre en % (opcional)', valor: p?.porcentaje != null ? String(p.porcentaje).replace('.', ',') : '', placeholder: 'Ej: 50', attrs: { inputmode: 'decimal' } })}
+      ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: p?.nombre || '', requerido: true, placeholder: 'Ej. Yuli', attrs: { maxlength: '40', autocomplete: 'off' } })}
+      ${campoTexto({ nombre: 'porcentaje', etiqueta: 'Parte de costumbre en % (opcional)', valor: p?.porcentaje != null ? String(p.porcentaje).replace('.', ',') : '', placeholder: 'Ej. 50', attrs: { inputmode: 'decimal' } })}
       ${selector({ nombre: 'pago', etiqueta: '¿Cuándo le pagas?', valor: p?.pago || 'semanal', opciones: PAGO_EQUIPO })}
       ${campoTexto({ nombre: 'telefono', etiqueta: 'Teléfono (opcional)', valor: p?.telefono || '', tipo: 'tel' })}
       ${boton('Guardar', { tipo: 'submit', bloque: true })}
@@ -156,7 +156,7 @@ export async function abrirPagoEquipo(id) {
   return hojaForm({
     titulo: `Pago a ${nombre}`,
     contenido: html`<div class="pila">
-      <p>${formatoPesos(g.valor)} · ${formatoCorto(g.fecha)}${cuenta ? ` · de ${cuenta}` : ''}</p>
+      <p>${formatoPesos(g.valor)} · ${formatoFecha(g.fecha)}${cuenta ? ` · de ${cuenta}` : ''}</p>
       ${boton('Borrar pago', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-eliminar': '1' } })}
     </div>`,
   }, (el, cerrar) => {

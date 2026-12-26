@@ -1,12 +1,12 @@
 // Luka$ — periodos y agregaciones para Reportes (pieza E). Módulo puro.
 import { sumarDias, sumarMeses } from './fechas.js';
-import { flujosCaja, interesesCobrados, capitalSinVolver, sinRecuperar } from './capital.js';
+import { flujosCaja, capitalSinVolver, sinRecuperar } from './capital.js';
 import { NEGOCIOS_GUIA } from '../data/esquema.js';
 
 // El negocio de fábrica puede no existir (quien saltó la guía): igual tiene nombre propio.
-const otroNegocio = (id) => (Object.values(NEGOCIOS_GUIA).find(([x]) => x === id) || [])[1] || 'Otro negocio';
+export const otroNegocio = (id) => (Object.values(NEGOCIOS_GUIA).find(([x]) => x === id) || [])[1] || 'Otro negocio';
 export { capitalSinVolver };
-import { estadoProducto } from './inventario.js';
+import { estadoProducto, porProducto } from './inventario.js';
 import { movimientoDeCompra } from './tarjetas.js';
 import { esTienda } from './perfil.js';
 import { estadoPrestamo } from './prestamos.js';
@@ -18,6 +18,7 @@ export const PERIODOS = [
   { clave: 'mes-pasado', texto: 'Mes pasado' },
   { clave: '3-meses', texto: '3 meses' },
   { clave: 'anio', texto: 'Este año' },
+  { clave: 'anio-pasado', texto: 'Año pasado' },
 ];
 
 export function periodo(clave, hoy) {
@@ -26,6 +27,7 @@ export function periodo(clave, hoy) {
     case 'mes-pasado': return { desde: sumarMeses(primero, -1), hasta: sumarDias(primero, -1), etiqueta: 'Mes pasado' };
     case '3-meses': return { desde: sumarMeses(primero, -2), hasta: hoy, etiqueta: 'Últimos 3 meses' };
     case 'anio': return { desde: `${hoy.slice(0, 4)}-01-01`, hasta: hoy, etiqueta: 'Este año' };
+    case 'anio-pasado': { const a = Number(hoy.slice(0, 4)) - 1; return { desde: `${a}-01-01`, hasta: `${a}-12-31`, etiqueta: 'Año pasado' }; }
     default: return { desde: primero, hasta: hoy, etiqueta: 'Este mes' };
   }
 }
@@ -36,40 +38,10 @@ export function filtrar(trans, { desde, hasta, negocioId = null } = {}) {
     && (!negocioId || t.negocioId === negocioId));
 }
 
-export function totales(trans) {
-  let ingresos = 0; let gastos = 0;
-  for (const t of trans || []) { if (t.tipo === 'ingreso') ingresos += t.valor; else if (t.tipo === 'gasto') gastos += t.valor; }
-  return { ingresos, gastos, neto: ingresos - gastos };
-}
-
 export function porCategoria(trans, tipo = 'gasto') {
   const m = new Map();
   for (const t of trans || []) if (t.tipo === tipo) m.set(t.categoriaId ?? null, (m.get(t.categoriaId ?? null) || 0) + t.valor);
   return [...m].map(([categoriaId, valor]) => ({ categoriaId, valor })).sort((a, b) => b.valor - a.valor);
-}
-
-export function porNegocio(trans) {
-  const m = new Map();
-  for (const t of trans || []) {
-    const f = m.get(t.negocioId) || { negocioId: t.negocioId, ingresos: 0, gastos: 0, neto: 0 };
-    if (t.tipo === 'ingreso') f.ingresos += t.valor; else if (t.tipo === 'gasto') f.gastos += t.valor;
-    f.neto = f.ingresos - f.gastos;
-    m.set(t.negocioId, f);
-  }
-  return [...m.values()].sort((a, b) => b.neto - a.neto);
-}
-
-export function porMes(trans, desde, hasta) {
-  const filas = new Map();
-  for (let d = `${desde.slice(0, 7)}-01`; d.slice(0, 7) <= hasta.slice(0, 7); d = sumarMeses(d, 1)) {
-    filas.set(d.slice(0, 7), { mes: d.slice(0, 7), ingresos: 0, gastos: 0 });
-  }
-  for (const t of trans || []) {
-    const f = filas.get(String(t.fecha).slice(0, 7));
-    if (!f) continue;
-    if (t.tipo === 'ingreso') f.ingresos += t.valor; else if (t.tipo === 'gasto') f.gastos += t.valor;
-  }
-  return [...filas.values()];
 }
 
 // REGLA ÚNICA (Reportes y Resumen semanal dan las mismas cifras):
@@ -155,10 +127,10 @@ const enRango = (f, desde, hasta) => f >= desde && f <= hasta;
 // Ventas y pérdidas de inventario del rango, con su negocio: la fuente única de «vendido» y «costo».
 function ventasInventario(datos, desde, hasta) {
   const movs = datos.movInventario || [];
-  const out = [];
+  const out = [], de = porProducto(movs), porId = new Map(vivos(movs).map((m) => [m.id, m]));
   for (const p of vivos(datos.productos)) {
-    const est = estadoProducto(p, movs);
-    const neg = (movId) => (vivos(movs).find((m) => m.id === movId) || {}).negocioId || p.negocioId || 'neg-personal';
+    const est = estadoProducto(p, de.get(p.id));
+    const neg = (movId) => (porId.get(movId) || {}).negocioId || p.negocioId || 'neg-personal';
     for (const v of est.ventas) if (enRango(v.fecha, desde, hasta)) out.push({ negocioId: neg(v.movId), vendido: v.valor, costo: v.costo });
     for (const l of est.perdidas) if (enRango(l.fecha, desde, hasta)) out.push({ negocioId: neg(l.movId), vendido: 0, costo: l.costo, perdida: true });
   }
@@ -180,7 +152,7 @@ export function prestadoPorCobrar({ datos, desde, hasta, hoy, negocioId = null }
     if (!(p.entregado > 0) || p.importado || p.origen === 'venta' || !p.cuentaId || !enRango(p.fechaInicio, desde, hasta)) continue;
     if (negocioId && (p.negocioId || 'neg-prestamos') !== negocioId) continue;
     let fin = p;
-    for (let n; (n = lista.find((x) => x.renovadoDe === fin.id));) fin = n;
+    for (let n, k = lista.length; k-- > 0 && (n = lista.find((x) => x.renovadoDe === fin.id));) fin = n; // con tope: en una copia alterada la cadena puede dar la vuelta
     porFinal.set(fin, (porFinal.get(fin) || 0) + p.entregado);
   }
   return [...porFinal].reduce((s, [p, dado]) => s + ((p.estado || 'activo') === 'activo' ? Math.min(dado, capitalSinVolver(p, datos, hoy)) : 0), 0);
@@ -203,10 +175,15 @@ export function gananciaNegocios({ datos, transacciones = [], desde, hasta, hoy,
   // Donde hay mercancía, una venta suelta no trae costo: se vende, pero no se cuenta como ganancia (igual que en Inicio).
   const conMercancia = new Set(vivos(datos.productos).map((p) => p.negocioId || 'neg-personal'));
   const vendeMercancia = (id) => id === 'neg-compraventa' || conMercancia.has(id) || esTienda({ negocios: vivos(datos.negocios).filter((n) => n.id === id) });
+  const conPartes = new Map(vivos(datos.movimientos).filter((m) => m.partes?.length).map((m) => [m.id, m]));
   for (const t of transacciones) {
     if (!t || t.origen === 'movInventario' || !enRango(t.fecha, desde, hasta)) continue;
     const id = t.negocioId || 'neg-personal';
-    if (t.origen === 'equipo') { fila(id).equipo += t.valor; continue; }
+    if (t.origen === 'equipo') { // de un ingreso que no entra en la ganancia (de la casa, o una venta sin costo anotado) tampoco se resta la parte del otro
+      const m = t.ref?.col === 'movimientos' && conPartes.get(t.ref.id);
+      if (!m || m.categoriaId === 'cat-intereses' || !(vendeMercancia(id) || (id === 'neg-personal' && m.categoriaId !== 'cat-ventas'))) fila(id).equipo += t.valor;
+      continue;
+    }
     if (esCompraTarjeta(t)) { if (id !== 'neg-personal') fila(id).conTarjeta += t.valor; continue; }
     if (t.sinCosto) { fila(id).fiadoSinCosto += t.valor; continue; } // fiado rápido: sin producto ni costo, no entra en la ganancia
     // shortcut: sueldos e ingresos sueltos de la casa no son «ventas»; solo los de un negocio (o de servicios/intereses) cuentan.

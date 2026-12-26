@@ -46,6 +46,15 @@ function unirCuentas(a, b) {
   return { ...g, saldoInicial: p.saldoInicial, saldoPorPoner: false, ...(t && { updatedAt: new Date(t + 1).toISOString() }) };
 }
 
+// ¿`uno` trae algo que `otro` no tiene (registro nuevo o más reciente)?
+export function traeAlgo(uno, otro) {
+  for (const c of COLECCIONES) {
+    const suyos = new Map((otro.colecciones?.[c] || []).map((r) => [r.id, r.updatedAt || '']));
+    for (const r of uno.colecciones?.[c] || []) if (!suyos.has(r.id) || (r.updatedAt || '') > suyos.get(r.id)) return true;
+  }
+  return (uno.ajustes?.updatedAt || '') > (otro.ajustes?.updatedAt || '');
+}
+
 export function unirDocumentos(local, remoto) {
   const colecciones = {};
   // También las colecciones desconocidas (de una versión futura): nunca se pierden al unir.

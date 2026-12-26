@@ -5,13 +5,13 @@ import { registrarPantalla } from '../ui/router.js';
 import { modulo } from '../modulos/registro.js';
 import { pintarFechas } from './agenda.js';
 import { formatoPesos } from '../core/dinero.js';
-import { hoy, formatoCorto } from '../core/fechas.js';
+import { hoy } from '../core/fechas.js';
 import { accionAbono } from '../core/prestamos.js';
 import { abrirPagar } from './prestamo-acciones.js';
 import { textoPromesa } from '../core/promesa.js';
 import { abrirAbonoFiado } from './fiado.js';
 import { lineaVence } from '../core/servicios.js';
-import { quienMeDebe, textoCobroPersona, enlaceWhatsAppLibre, formatoTelefono, lineaAlDia, SOLO_ABREN } from '../core/clientes.js';
+import { quienMeDebe, textoCobroPersona, enlaceWhatsAppLibre, formatoTelefono, SOLO_ABREN } from '../core/clientes.js';
 
 registrarPantalla('quien-debe', { titulo: 'Me deben', pestaña: 'quien-debe', render: renderQuienDebe });
 

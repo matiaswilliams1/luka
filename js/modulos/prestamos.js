@@ -53,11 +53,8 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
   if (!futura && cuota.fecha <= hoy) Object.assign(item.extra, contactoCobro(cli?.telefono, textoCobroPrestamo(p, est, { nombre, trato: cli?.trato, hoy }), p.clienteId));
   // C1 y V2: si el abono no deja al día, la fila sigue en Hoy con sus botones (vencida solo si de verdad hay atraso).
   const mHoy = marcaHoy && marcaHoy.tipo === 'pago' && !futura ? marcaPagoHoy(p, datos.pagos, hoy) : null;
-  const atrasado = est.cuotasVencidas > 0 || est.vencido > 0;
-  if (mHoy && (atrasado || mHoy.pagado < mHoy.debia)) {
-    const m = mHoy;
-    const n = cuotasQueDebe(est);
-    const debe = est.aCobrarHoy > 0 ? est.aCobrarHoy : est.vencido > 0 ? est.vencido : Math.max(0, m.debia - m.pagado);
+  if (mHoy && est.aCobrarHoy > 0) { // si no debe nada más hoy (lo que faltó pasó a la próxima cuota), va abajo como pagado
+    const m = mHoy, n = cuotasQueDebe(est), debe = est.aCobrarHoy, atrasado = est.vencido > 0;
     item.vencido = atrasado; item.marca = null; item.monto = debe;
     item.detalle = atrasado ? `Abonó ${$(pagadoHoy)} hoy · aún debe ${n} cuota${plural(n, '', 's')} · ${$(debe)}` : `Abonó ${$(pagadoHoy)} hoy · faltan ${$(debe)}`;
     item.extra.pagoId = marcaHoy.pagoId; item.extra.debia = m.debia; item.extra.pagadoHoy = pagadoHoy;
@@ -75,12 +72,11 @@ function itemDeCuota(datos, p, est, cuota, { hoy, sugerido, marcaHoy, futura = f
     if (marcaHoy.tipo === 'pago') {
       const m = marcaPagoHoy(p, datos.pagos, hoy);
       item.marca = { texto: m.texto, tono: m.tono, deshacer: 'deshacer' };
-      item.extra.debia = m.debia;
+      item.extra.debia = Math.min(m.debia, m.pagado); // lo que falte ya no es de hoy: pasó a la próxima cuota
       item.monto = m.pagado; // lo que de verdad pagó, no la cuota sugerida que se recalcula después del pago
-      if (m.debia === 0) { // pago adelantado: no se come la cuota futura de la Agenda
-        item.clave = `prestamo:${p.id}:abono:${hoy}`; item.enCalendario = false;
-        item.titulo = `Abono de ${nombre}`;
-      }
+      // Pagó lo atrasado o adelantó: su fila no se come la cuota futura de la Agenda.
+      if (m.debia === 0 || !est.cuotaHoy) { item.clave = `prestamo:${p.id}:abono:${hoy}`; item.enCalendario = false; }
+      if (m.debia === 0) item.titulo = `Abono de ${nombre}`;
     } else { item.marca = { texto: 'No pagó hoy', tono: 'neutro', deshacer: 'deshacer' }; item.extra.debia = est.aCobrarHoy; item.extra.noPago = true; }
     return item;
   }

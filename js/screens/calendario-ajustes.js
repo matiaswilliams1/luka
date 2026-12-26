@@ -20,11 +20,11 @@ function haceCuanto(iso) {
 }
 
 function estadoTexto(e) {
-  if (e.tipo === 'sincronizando') return html`<span class="cal-estado">Sincronizando…</span>`;
+  if (e.tipo === 'sincronizando') return html`<span class="cal-estado">Pasando tus fechas…</span>`;
   if (e.tipo === 'sin-permiso') return html`<button type="button" class="btn btn--texto btn--chico cal-reconectar" data-cal="reconectar">Toca para reconectar el calendario</button>`;
   if (e.tipo === 'sin-conexion') return html`<span class="cal-estado">Sin señal: se pondrá al día cuando vuelva la conexión.</span>`;
-  if (e.tipo === 'error') return html`<span class="cal-estado cal-estado--error">No se pudo sincronizar. Intenta de nuevo.</span>`;
-  return html`<span class="cal-estado">${e.ultima ? `Última vez: ${haceCuanto(e.ultima)}` : 'Aún no se ha sincronizado.'}</span>`;
+  if (e.tipo === 'error') return html`<span class="cal-estado cal-estado--error">No se pudieron pasar tus fechas. Intenta de nuevo.</span>`;
+  return html`<span class="cal-estado">${e.ultima ? `Última vez: ${haceCuanto(e.ultima)}` : 'Todavía no se han pasado.'}</span>`;
 }
 
 export function seccionCalendario() {
@@ -44,7 +44,7 @@ export function seccionCalendario() {
       </div>
       ${aviso ? html`<p class="banner banner--alerta cal-aviso" role="status">${aviso}</p>` : ''}
       ${activo ? html`<div class="cal-estado-fila">${estadoTexto(e)}
-        <button type="button" class="btn btn--secundario btn--chico" data-cal="ahora"${ocupado || e.tipo === 'sincronizando' ? ' disabled' : ''}>Sincronizar ahora</button></div>` : ''}`;
+        <button type="button" class="btn btn--secundario btn--chico" data-cal="ahora"${ocupado || e.tipo === 'sincronizando' ? ' disabled' : ''}>Pasar ahora</button></div>` : ''}`;
   return {
     html: html`<section class="cal-seccion"><h2 class="seccion-titulo">Google Calendar</h2><div class="tarjeta pila">${cuerpo}</div></section>`,
     alMontar(raiz, repintar) {

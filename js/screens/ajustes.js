@@ -14,9 +14,10 @@ import { modulosEfectivos } from '../data/esquema.js';
 import { activos as modulosActivos, enlaces, nombreDeudas, pestanas, tieneTarjeta, usaClientes } from '../modulos/registro.js';
 import { palabraClientes } from '../core/perfil.js';
 import { cajita } from './registrar.js';
+import { entrarConGoogle } from './entrada.js';
 import { sonidosPrendidos, ponerSonidos } from '../ui/sonidos.js';
 
-const VERSION_APP = '39'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '40'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
 // «última copia en Drive: hoy 8:14 a. m.» (hora de Bogotá).
@@ -199,14 +200,15 @@ registrarPantalla('ajustes', {
               ${modo === 'google'
                 ? html`<div><div class="negrita">Cuenta de Google</div><div class="texto-2">${sesion?.email || ''}</div><div class="campo__ayuda">Tus datos se guardan en tu Google Drive.</div><div class="texto-2 rc-ultima">Funciona sin internet · ${ultimaCopia()}</div></div>
                        ${boton('Cerrar sesión', { variante: 'secundario', attrs: { 'data-accion': 'cerrar-sesion' } })}`
-                : html`<div><div class="negrita">Modo de prueba</div><div class="texto-2">Tus datos se guardan solo en este celular o computador. Para no perderlos, conecta tu Google Drive.</div><div class="campo__ayuda">Nada se sube a internet. Instala la app en tu pantalla de inicio y descarga una copia de vez en cuando, así no se pierde nada. Para pasar tus datos a una cuenta, descarga una copia y cárgala allá (la copia no incluye las fotos).</div></div>
-                       ${boton('Salir del modo de prueba', { variante: 'secundario', attrs: { 'data-accion': 'salir-prueba' } })}`}
+                : html`<div><div class="negrita">Sin cuenta</div><div class="texto-2">Tus datos están solo en este celular o computador: si se daña o borras la app, se pierden.</div><div class="campo__ayuda">${auth.disponible() ? 'Con Google se guardan en tu propio Drive y los ves en todos tus aparatos. Lo que ya anotaste se va contigo.' : 'Descarga una copia de seguridad de vez en cuando.'}</div></div>
+                       ${auth.disponible() ? boton('Entrar con Google', { attrs: { 'data-accion': 'entrar-google' } }) : ''}
+                       ${boton('Salir', { variante: 'secundario', attrs: { 'data-accion': 'salir-prueba' } })}`}
             </div>
           </div></details>
 
           <section class="pila pila--chica" aria-label="Letra y sonidos">
             <div class="tarjeta">
-              <label class="rc-letra"><span><span class="negrita">Letra grande</span><span class="campo__ayuda" style="display:block">Agranda los textos de toda la app.</span></span><input type="checkbox" role="switch" data-ajuste="letraGrande" aria-label="Letra grande"${aj.letraGrande ? ' checked' : ''}></label>
+              <label class="rc-letra"><span><span class="negrita">Letra grande</span><span class="campo__ayuda" style="display:block">Agranda los textos de toda la app.</span></span><input type="checkbox" role="switch" data-ajuste="letraGrande" aria-label="Letra grande"${document.documentElement.classList.contains('letra-grande') ? ' checked' : ''}></label>
             </div>
             <div class="tarjeta">
               <label class="rc-letra"><span><span class="negrita">Sonidos</span><span class="campo__ayuda" style="display:block">Solo al anotar algo nuevo, al cobrar, al cumplir una meta o si algo falla.</span></span><input type="checkbox" role="switch" data-ajuste="sonidos" aria-label="Sonidos"${sonidosPrendidos() ? ' checked' : ''}></label>
@@ -270,7 +272,7 @@ registrarPantalla('ajustes', {
               ${boton('Descargar copia de seguridad', { variante: 'secundario', attrs: { 'data-accion': 'exportar' } })}
               ${boton('Cargar copia', { variante: 'secundario', attrs: { 'data-accion': 'cargar' } })}
               <input type="file" accept=".json,application/json" class="oculto" data-ajuste="archivo" aria-label="Archivo de copia de seguridad">
-              <p class="campo__ayuda">Al cargar una copia, sus datos se unen con los que ya tienes. Si la copia trae algo que aquí borraste o cambiaste, te preguntamos qué hacer. La copia no incluye las fotos.</p>
+              <p class="campo__ayuda">Al cargar una copia, sus datos se unen con los que ya tienes. Si trae algo que aquí borraste o cambiaste, te preguntamos qué hacer. No incluye las fotos.</p>
               ${boton('Borrar datos de este celular o computador', { variante: 'peligro', attrs: { 'data-accion': 'borrar-datos' } })}
             </div>
           </div></details>
@@ -328,8 +330,10 @@ registrarPantalla('ajustes', {
           await auth.cerrarSesion();
           history.replaceState(null, '', `${location.pathname}${location.search}#/entrada`);
           location.reload();
+        } else if (a === 'entrar-google') {
+          if (await confirmar({ titulo: '¿Entrar con Google?', mensaje: 'Lo que está anotado aquí pasa a la cuenta con la que entres y se guarda en su Google Drive.', aceptar: 'Entrar con Google' })) await entrarConGoogle(el, { pasar: true });
         } else if (a === 'salir-prueba') {
-          const ok = await confirmar({ titulo: '¿Salir del modo de prueba?', mensaje: 'Tus datos de prueba se quedan en este celular o computador. Puedes volver al modo de prueba cuando quieras.', aceptar: 'Salir' });
+          const ok = await confirmar({ titulo: '¿Salir?', mensaje: 'Lo que anotaste se queda en este celular o computador: para verlo otra vez, toca «Usar sin cuenta».', aceptar: 'Salir' });
           if (!ok) return;
           localStorage.removeItem('luka.modo');
           history.replaceState(null, '', `${location.pathname}${location.search}#/entrada`);
@@ -338,10 +342,11 @@ registrarPantalla('ajustes', {
           const n = store.pendientes();
           const modo = localStorage.getItem('luka.modo');
           const aviso = modo === 'google'
-            ? (n > 0 ? `Atención: ${n} ${n === 1 ? 'cambio aún no se ha subido' : 'cambios aún no se han subido'} a Drive y se perdería. ` : '') + 'Lo que ya está en tu Drive no se toca.'
-            : 'En modo de prueba estos son tus únicos datos: se perderán para siempre. Descarga una copia antes (la copia no incluye las fotos).';
+            ? (n > 0 ? `Atención: ${n} ${n === 1 ? 'cambio aún no se ha subido' : 'cambios aún no se han subido'} a Drive y se perdería. ` : '') + 'Lo que ya está en tu Drive no se toca. También se cierra tu sesión: para verlo aquí otra vez, entra con Google.'
+            : 'Estos son tus únicos datos: se perderán para siempre. Descarga una copia antes (no incluye las fotos).';
           const ok = await confirmar({ titulo: '¿Borrar los datos de este celular o computador?', mensaje: aviso, aceptar: 'Borrar datos', peligro: true });
           if (!ok) return;
+          if (modo === 'google') await auth.cerrarSesion(); // con la sesión abierta, todo volvería a bajar de Drive enseguida
           await store.borrarDatosDeEsteAparato();
           location.reload();
         }

@@ -56,7 +56,7 @@ export async function abrirRapido({ modo = 'venta' } = {}) {
   }, (el, cerrar) => {
     const form = $('form', el);
     const campo = form.elements.valor;
-    const valor = () => revisarPesos(campo.value).valor || 0;
+    const valor = () => Math.max(0, revisarPesos(campo.value).valor || 0);
     const poner = (n) => { campo.value = n ? formatoMiles(n) : ''; };
     form.addEventListener('submit', (ev) => ev.preventDefault());
 

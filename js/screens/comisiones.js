@@ -106,19 +106,19 @@ export async function abrirFormComision({ id = null } = {}) {
     ancho: 'ancho',
     contenido: html`
       <form class="pila" novalidate>
-        ${campoTexto({ nombre: 'descripcion', etiqueta: 'De qué fue', valor: c?.descripcion || '', requerido: true, placeholder: 'Ej: Referí un comprador para una casa' })}
+        ${campoTexto({ nombre: 'descripcion', etiqueta: 'De qué fue', valor: c?.descripcion || '', requerido: true, placeholder: 'Ej. Referí un comprador para una casa' })}
         ${campoTexto({ nombre: 'deQuien', etiqueta: 'Quién te la paga', valor: c?.deQuien || '', placeholder: 'Persona o empresa' })}
         ${selector({ nombre: 'clienteId', etiqueta: 'A quién referiste (opcional)', valor: c?.clienteId || '', opciones: opcionesClientes(d, 'Nadie en particular') })}
         ${segmentado({ nombre: 'modo', etiqueta: '¿Cómo se calcula?', valor: porPct ? 'porcentaje' : 'fijo', opciones: [{ valor: 'fijo', texto: '💵 Valor fijo' }, { valor: 'porcentaje', texto: '% sobre un valor' }] })}
         <div class="ng-plan" data-solo="porcentaje" hidden>
           <div class="rejilla-2">
             ${campoDinero({ nombre: 'base', etiqueta: 'Valor del negocio', valor: c?.base ?? null })}
-            ${campoTexto({ nombre: 'porcentaje', etiqueta: '% de comisión', valor: c?.porcentaje != null ? String(c.porcentaje).replace('.', ',') : '', placeholder: 'Ej: 3', attrs: { inputmode: 'decimal' } })}
+            ${campoTexto({ nombre: 'porcentaje', etiqueta: '% de comisión', valor: c?.porcentaje != null ? String(c.porcentaje).replace('.', ',') : '', placeholder: 'Ej. 3', attrs: { inputmode: 'decimal' } })}
           </div>
         </div>
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor de la comisión', valor: c?.valor || null, requerido: true })}
         <div class="rejilla-2">
-          ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha en que la ganaste', valor: c?.fecha || hoyF, requerido: true })}
+          ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha en que la ganaste', valor: c?.fecha || hoyF, requerido: true, max: hoyF })}
           ${mostrarNegocio(d, c) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: c?.negocioId || negocioIni(d), opciones: d.negocios.map((n) => ({ valor: n.id, texto: n.nombre })) }) : ''}
         </div>
         ${segmentado({ nombre: 'estado', etiqueta: '¿Ya te pagaron?', valor: c?.estado || 'por-cobrar', opciones: [{ valor: 'por-cobrar', texto: '⏳ Por cobrar' }, { valor: 'cobrada', texto: '✅ Ya me pagaron' }] })}
@@ -126,8 +126,8 @@ export async function abrirFormComision({ id = null } = {}) {
           ${campoFecha({ nombre: 'fechaVence', etiqueta: 'Cuándo esperas cobrar (opcional)', valor: c ? (c.fechaVence || '') : sumarDias(hoyF, 15) })}
         </div>
         <div class="ng-plan" data-solo-estado="cobrada" hidden>
-          ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: c?.cuentaId || cuentaPorDefecto(d) || '', opciones: opcionesCuentas(d, { incluir: c?.cuentaId }) })}
-          ${campoFecha({ nombre: 'fechaCobro', etiqueta: 'Fecha en que te pagaron', valor: c?.fechaCobro || hoyF })}
+          ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a', valor: c?.cuentaId || cuentaPorDefecto(d) || '', opciones: opcionesCuentas(d, { incluir: c?.cuentaId }) })}
+          ${campoFecha({ nombre: 'fechaCobro', etiqueta: 'Fecha en que te pagaron', valor: c?.fechaCobro || hoyF, max: hoyF })}
         </div>
         <details class="detalles" ${c?.partes?.length || d.equipo.some((p) => !p.archivado) ? 'open' : ''}>
           <summary>¿Alguien más tiene parte?</summary>

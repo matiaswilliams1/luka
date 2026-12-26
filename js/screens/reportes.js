@@ -1,12 +1,12 @@
 // Luka$ — pantalla Reportes (pieza E): en qué se va la plata, ingresos vs gastos, qué negocio deja más y patrimonio.
 import * as store from '../data/store.js';
-import { html, montar, delegar, cifra, toast } from '../ui/ui.js';
+import { html, montar, delegar, toast } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { hoy, MESES_CORTOS, sumarMeses } from '../core/fechas.js';
-import { PERIODOS, periodo, filtrar, balance, balancePorMes, gananciaNegocios, prestadoPorCobrar, recortarMesesVacios, filasExportar, csvMovimientos } from '../core/reportes.js';
+import { PERIODOS, periodo, filtrar, balance, balancePorMes, gananciaNegocios, prestadoPorCobrar, recortarMesesVacios, filasExportar, csvMovimientos, otroNegocio } from '../core/reportes.js';
 import { usaNegocios } from '../core/perfil.js';
 import { descargarArchivo } from '../ui/recordatorios.js';
-import { flujosCaja, patrimonioNeto } from '../core/capital.js';
+import { entradas, flujosCaja, patrimonioNeto } from '../core/capital.js';
 import { formatoPesos } from '../core/dinero.js';
 import { consejosBase } from '../core/consejos.js';
 import { barrasHorizontales, barrasMeses, linea } from '../ui/graficas.js';
@@ -115,15 +115,18 @@ function pintarReportes(cont) {
   const hoyF = hoy();
   const per = periodo(filtro.periodo, hoyF);
   const activos = registro.activos(d);
-  const negocios = d.negocios.filter((n) => !n.deleted);
-  let conNegocios = true;
-  try { conNegocios = !!usaNegocios(d); } catch (e) { console.error('usaNegocios', e?.message); }
-  if (!conNegocios || (filtro.negocioId && !negocios.some((n) => n.id === filtro.negocioId))) filtro.negocioId = '';
 
   // Para la gráfica por mes de un solo mes se muestran los últimos 6 meses.
   const largo = filtro.periodo === 'este-mes' || filtro.periodo === 'mes-pasado';
   const desdeMes = largo ? sumarMeses(`${per.hasta.slice(0, 7)}-01`, -5) : per.desde;
   const todas = registro.transacciones(d, desdeMes < per.desde ? desdeMes : per.desde, per.hasta);
+
+  const negocios = d.negocios.filter((n) => !n.deleted);
+  // Una sección prendida sin su negocio, o un negocio borrado: su plata también se puede ver aparte. Así los negocios suman el total.
+  for (const { negocioId: id } of [...entradas(d), ...todas]) if (id && !negocios.some((n) => n.id === id)) negocios.push({ id, nombre: otroNegocio(id) });
+  let conNegocios = true;
+  try { conNegocios = !!usaNegocios(d); } catch (e) { console.error('usaNegocios', e?.message); }
+  if (!conNegocios || (filtro.negocioId && !negocios.some((n) => n.id === filtro.negocioId))) filtro.negocioId = '';
   const delNegocio = filtrar(todas, { desde: '0000-01-01', hasta: per.hasta, negocioId: filtro.negocioId || null });
   const enPeriodo = filtrar(delNegocio, { desde: per.desde, hasta: per.hasta });
   const flujosTodos = flujosCaja(d, desdeMes < per.desde ? desdeMes : per.desde, per.hasta)
@@ -202,22 +205,22 @@ function pintarReportes(cont) {
     const mesHoy = hoyF.slice(0, 7);
     let vivo = null;
     try { vivo = patrimonioNeto(d, hoyF, registro.aportesPatrimonio(d, hoyF)).neto; } catch (e) { console.error('Patrimonio vivo:', e?.message); }
-    const hist = (d.historial || []).filter((h) => !h.deleted && h.id !== mesHoy).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(vivo === null ? -12 : -11)
-      .map((h) => ({ etiqueta: etiquetaMes(h.id), valor: h.patrimonio }));
+    const pasados = (d.historial || []).filter((h) => !h.deleted && h.id !== mesHoy).sort((a, b) => (a.id < b.id ? -1 : 1)).slice(vivo === null ? -12 : -11);
+    const hist = pasados.map((h) => ({ etiqueta: etiquetaMes(h.id), valor: h.patrimonio }));
     if (vivo !== null) hist.push({ etiqueta: etiquetaMes(mesHoy), valor: vivo });
     if (hist.length < 2) return '';
     return html`<section class="tarjeta">
       <h3 class="tarjeta__titulo">Cuánto tengo mes a mes ${ayuda('patrimonio')}</h3>
       ${linea(hist)}
-      <p class="texto-3 di-nota">El mes en curso es tu patrimonio de hoy; los meses pasados, la foto que se guardó ese mes.</p>
-      ${(d.deudas || []).some((x) => !x.deleted && x.estado !== 'cerrada' && x.tasaMensual !== 0) ? html`<p class="texto-3 di-nota">Desde diciembre de 2026 las deudas se cuentan sin los intereses que aún no se causan; por eso este mes puede verse un salto.</p>` : ''}
+      <p class="texto-3 di-nota">El mes en curso es lo que tienes hoy menos lo que debes; los meses pasados, lo que se guardó ese mes.</p>
+      ${pasados[0]?.id < '2026-12' && (d.deudas || []).some((x) => !x.deleted && x.estado !== 'cerrada' && x.tasaMensual !== 0) ? html`<p class="texto-3 di-nota">En diciembre de 2026 puede verse un salto: desde ese mes las deudas se cuentan sin los intereses que todavía no debes.</p>` : ''}
     </section>`;
   };
 
   montar(cont, html`
     <div class="pila di-reportes">
       <div class="chips" role="group" aria-label="Periodo">
-        ${PERIODOS.map((p) => html`<button type="button" class="chip ${p.clave === filtro.periodo ? 'chip--activo' : ''}" data-periodo="${p.clave}" aria-pressed="${p.clave === filtro.periodo ? 'true' : 'false'}">${p.texto}</button>`)}
+        ${PERIODOS.filter((p) => p.clave !== 'anio-pasado' || entradas(d).some((e) => e.fecha < `${hoyF.slice(0, 4)}-01-01`)).map((p) => html`<button type="button" class="chip ${p.clave === filtro.periodo ? 'chip--activo' : ''}" data-periodo="${p.clave}" aria-pressed="${p.clave === filtro.periodo ? 'true' : 'false'}">${p.texto}</button>`)}
       </div>
       ${conNegocios ? html`<label class="campo di-negocio">
         <span class="campo__etiqueta">Negocio ${ayuda('negocio')}</span>
@@ -234,7 +237,7 @@ function pintarReportes(cont) {
       ${seguro('meses', secMeses)}
       ${seguro('mi-patrimonio', secMiPatrimonio)}
       ${seguro('patrimonio', secPatrimonio)}
-      <button type="button" class="btn btn--secundario btn--bloque" data-exportar>Exportar a Excel</button>
+      <button type="button" class="btn btn--secundario btn--bloque" data-exportar>Pasar a Excel</button>
     </div>`);
 }
 

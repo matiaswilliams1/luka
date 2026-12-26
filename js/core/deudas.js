@@ -1,7 +1,7 @@
 // Mis deudas (lo que YO debo). Módulo puro: reutiliza el motor de préstamos (una deuda es un préstamo al revés).
 import { sumarDias, sumarMeses, esFechaValida, formatoRelativo, diasEntre, hoy as fechaBogota } from './fechas.js';
-import { formatoPesos, formatoPorcentaje } from './dinero.js';
-import { cronograma, FRECUENCIAS, MESES_PERIODO } from './prestamos.js';
+import { formatoPesos } from './dinero.js';
+import { cronograma, recordado, FRECUENCIAS, MESES_PERIODO, MAX_CUOTAS } from './prestamos.js';
 import { tasaReal, tir } from './tasa.js';
 import { fechasTarjetas, estadoTarjeta, pagosPedidos, pagaTodo, cuentaDePago } from './tarjetas.js';
 
@@ -60,8 +60,9 @@ export function validarDeuda(d) {
   else if (esEntero(d.recibido) && d.totalPagar < d.recibido) e.totalPagar = 'El total a pagar no puede ser menor que lo recibido';
   const n = d.numCuotas;
   if (!esEntero(n) || n < 1) e.numCuotas = 'Escribe el número de cuotas (mínimo 1)';
+  else if (n > 720) e.numCuotas = 'Son demasiadas cuotas (máximo 720)'; // 30 años de quincenas: el plan simula mes a mes, y con miles la pantalla de Deudas se congela
   if (!esEntero(d.valorCuota) || d.valorCuota < 1) e.valorCuota = 'Escribe el valor de la cuota';
-  else if (!d.cambios?.length && esEntero(n) && n >= 1 && esEntero(d.totalPagar) && d.totalPagar - d.valorCuota * (n - 1) < 1) e.valorCuota = 'Con esa cuota sobran cuotas';
+  else if (!d.cambios?.length && esEntero(n) && n >= 1 && esEntero(d.totalPagar) && d.totalPagar - d.valorCuota * (n - 1) < 1) e.valorCuota = 'Con ese valor se termina de pagar antes: pon menos cuotas o una cuota más baja';
   if (!FRECUENCIAS_DEUDA.includes(d.frecuencia)) e.frecuencia = 'Elige la frecuencia';
   if (!esFechaValida(d.fechaInicio)) e.fechaInicio = 'Fecha de inicio no válida';
   if (!esFechaValida(d.fechaPrimeraCuota)) e.fechaPrimeraCuota = 'Fecha de primera cuota no válida';
@@ -219,7 +220,7 @@ const fechasDesde = (d, { fecha, frecuencia }, cuantas) => cronograma({ ...comoP
 
 // Una edición de las cuotas: vale para las que faltan. Las ya pagadas (las `pagadas` primeras) y lo abonado a las demás se quedan como estaban.
 function cambiar(x, c, d) {
-  const debia = x.saldo, hechas = x.cuotas.slice(0, c.pagadas), viejas = x.cuotas.slice(c.pagadas), mas = c.masCuotas || 0;
+  const debia = x.saldo, hechas = x.cuotas.slice(0, c.pagadas), viejas = x.cuotas.slice(c.pagadas), mas = Math.min(c.masCuotas || 0, MAX_CUOTAS);
   const cuota = c.valorCuota ?? x.cuota, nueva = (monto) => ({ monto, faltante: monto, abonado: 0 });
   const tipo = c.soloIntereses !== undefined && c.soloIntereses !== x.solo;
   let nuevas, suelto = 0;
@@ -306,7 +307,9 @@ function libro(d, pagosDeuda, hoy) {
   return x;
 }
 
-export function estadoDeuda(d, pagosDeuda, hoy) {
+export const estadoDeuda = (d, pagosDeuda, hoy) => recordado([pagosDeuda], d, hoy, () => calcularDeuda(d, pagosDeuda, hoy));
+
+function calcularDeuda(d, pagosDeuda, hoy) {
   const x = libro(d, pagosDeuda, hoy);
   const cuotas = x.cuotas.map((c) => ({ ...c, estado: c.faltante <= 0 ? 'pagada' : c.fecha < hoy ? 'vencida' : c.fecha === hoy ? 'hoy' : 'pendiente' }));
   const vencidas = cuotas.filter((c) => c.estado === 'vencida');
@@ -541,30 +544,6 @@ export function interesSinCubrir(d) {
   return d.valorCuota <= Math.round(capital * tasaPeriodo(d.tasaMensual / 100, d.frecuencia)) ? Math.round((capital * d.tasaMensual) / 100) : null;
 }
 
-// ---------- estrategias: avalancha y bola de nieve ----------
-export const RAZONES = {
-  avalancha: 'Tiene la tasa más alta: cada mes te cobra más',
-  'bola-de-nieve': 'Es la más pequeña: la terminas rápido y te motivas',
-};
-
-export function ordenPago(lista, estrategia) {
-  const tasa = (x) => (x.tasaMensual == null ? -1 : x.tasaMensual === 0 ? -2 : x.tasaMensual);
-  const porTasa = (a, b) => tasa(b) - tasa(a) || a.saldo - b.saldo;
-  const porSaldo = (a, b) => a.saldo - b.saldo || tasa(b) - tasa(a);
-  const nieve = estrategia === 'bola-de-nieve';
-  const razon = (x, puesto) => {
-    if (nieve) return puesto === 1 ? `Es la más pequeña (${formatoPesos(x.saldo)}): la terminas rápido y te motivas` : `Sigue con esta: debes ${formatoPesos(x.saldo)}`;
-    const t = x.tasaMensual;
-    if (t == null) return 'No registraste su tasa: escríbela para ordenarla bien';
-    if (t === 0) return 'No te cobra intereses: déjala para el final';
-    return puesto === 1 ? `Tiene la tasa más alta (${formatoPorcentaje(t, 2)} al mes): cada mes te cobra más` : `Tasa de ${formatoPorcentaje(t, 2)} al mes: sigue cuando termines la anterior`;
-  };
-  return (lista || [])
-    .filter((x) => x.saldo > 0)
-    .sort(nieve ? porSaldo : porTasa)
-    .map((x, i) => ({ ...x, puesto: i + 1, razon: razon(x, i + 1) }));
-}
-
 // ---------- plan para salir de deudas ----------
 const DIAS_PERIODO = { diaria: 1, semanal: 7, quincenal: 15, mensual: 30 };
 const primerDiaMes = (f) => `${f.slice(0, 7)}-01`;
@@ -784,8 +763,9 @@ export function pagadoTotal(datos, hoy) {
     pagado += pagadoD; total += d.totalPagar || 0; debes += x.saldo;
     bajado += Math.max(0, Math.min(pagadoD - x.registros.reduce((s, y) => s + y.interes, 0), Math.round(x.base) - x.saldo)); // X27: lo pagado menos los intereses
   }
-  for (const t of vivos(datos.tarjetas).filter((x) => !x.archivada)) {
+  for (const t of vivos(datos.tarjetas)) {
     const e = estadoTarjeta(t, datos.comprasTarjeta, datos.pagosTarjeta, datos.ajustesExtracto, hoy);
+    if (t.archivada && !e.saldo) continue;
     debes += e.saldo;
     // Lo que bajó la tarjeta: lo pagado menos los intereses, el manejo y los cargos que se le sumaron.
     const pagadoT = vivos(datos.pagosTarjeta).filter((x) => x.tarjetaId === t.id && x.fecha <= hoy).reduce((s, x) => s + x.valor, 0);
@@ -914,7 +894,7 @@ export function transaccionesDeudas(datos, desde, hasta) {
 const debesEn = (datos, fecha) => {
   const pagos = datos.pagosDeuda || [];
   const deudas = activas(datos).filter((d) => !d.fechaInicio || d.fechaInicio <= fecha || saldoEscrito(d)).reduce((s, d) => s + capitalPendienteDeuda(d, pagos, fecha), 0);
-  return deudas + vivos(datos.tarjetas).filter((t) => !t.archivada).reduce((s, t) => s + estadoTarjeta(t, datos.comprasTarjeta, datos.pagosTarjeta, datos.ajustesExtracto, fecha).saldo, 0);
+  return deudas + vivos(datos.tarjetas).reduce((s, t) => s + estadoTarjeta(t, datos.comprasTarjeta, datos.pagosTarjeta, datos.ajustesExtracto, fecha).saldo, 0);
 };
 
 // Sin monto escrito: los mínimos de hoy o los del inicio del mes (los mayores), así pagar de más no lo baja ni aleja la fecha.

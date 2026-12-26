@@ -33,15 +33,15 @@ vec2 mapa(vec3 p){ float a=VER>.01?ele(p):9., b=moneda(p); return a<b?vec2(a,1.)
 vec4 normal(vec3 p, float d, out float ao){ vec3 n=vec3(0.); float l=1., h; for(int i=min(int(P),0);i<5;i++){ vec3 e=2.*vec3(((i+3)>>1)&1,(i>>1)&1,i&1)-1.; if(i>3){ l=length(n); n/=l; } h=mapa(p+(i<4?e*d:n*.16)).x; if(i<4) n+=e*h; } ao=h; return vec4(n,l/(4.*d)); } // en ciclo: se prepara más rápido; el cuarto valor baja de 1 donde hay un filo más fino que d
 vec3 pinta(vec3 p, vec3 n, vec3 rd, float m, vec3 refl, float so, float ao){
   float f=pow(max(0.,1.-max(dot(n,-rd),0.)),4.), l=max(dot(n,LUZ),0.), w=dot(n,LUZ)*.5+.5;
-  if(m<1.5){ vec3 iris=.5+.5*cos(6.2831*(vec3(.02,.36,.62)+dot(n,-rd)*.85+p.y*.12)), b=mix(vec3(.95,.91,1.),iris,.20+.30*f);
+  if(m<1.5){ vec3 iris=mix(vec3(.93,.70,.46),vec3(1.,.97,.93),.5+.5*cos(6.2831*(.15+dot(n,-rd)*.85+p.y*.12))), b=mix(vec3(.95,.91,1.),iris,.20+.30*f);
     vec3 c=b*(mix(vec3(.50,.36,.95),vec3(1.),w)*.80*mix(.55,1.,ao)+l*so*.40)+refl*(.07+.60*f);
-    c+=vec3(1.,.50,.36)*LUZC*.34*max(-n.y,0.)*(.6+.4*ao); if(FIN>0.){ vec2 u=p.xy/ANI; float g=clamp((u.x-u.y)*.25+.5,0.,1.); c=mix(c,g<.5?mix(vec3(1.),vec3(.804,.722,1.),g*2.):mix(vec3(.804,.722,1.),vec3(.561,.384,.969),g*2.-1.),FIN); } return mix(c,mix(vec3(1.32,1.20,1.42),vec3(.74,.40,1.25),pow(max(1.-max(dot(n,-rd),0.),0.),2.2)),NEON*.94); }
+    c+=vec3(1.,.50,.36)*LUZC*.34*max(-n.y,0.)*(.6+.4*ao); if(FIN>0.){ vec2 u=p.xy/ANI; float g=clamp((u.x-u.y)*.25+.5,0.,1.); c=mix(c,g<.5?mix(vec3(1.),vec3(.914,.832,.679),g*2.):mix(vec3(.914,.832,.679),vec3(.714,.500,.249),g*2.-1.),FIN); } return mix(c,mix(vec3(1.32,1.20,1.42),vec3(.74,.40,1.25),pow(max(1.-max(dot(n,-rd),0.),0.),2.2)),NEON*.94); }
   vec3 q=MC*(p-TC)/SC, s=vec3(0.); vec2 u=(p-TC).xy/SC+.5; u.y=1.-u.y; float k=1.; // u: el mismo sitio en el disco del reloj
   if(ESM>.5&&q.z<0.){ k=clamp((length(q.xy)-ARO+.004)*P*SC+.5,0.,1.); // reverso de esmalte: idéntico al disco del reloj, con el borde suave
     float g=length(u-vec2(.34,.22))/1.0218;
-    vec3 a=vec3(.490,.263,.984), b=vec3(.290,.063,.796), c=vec3(.200,.031,.620); s=(g<.52?mix(a,b,g/.52):mix(b,c,(g-.52)/.48))+refl*(.10+.55*f)*(1.-FIN); if(k<.01) return s; }
+    vec3 a=vec3(.632,.360,.193), b=vec3(.409,.207,.103), c=vec3(.222,.110,.056); s=(g<.52?mix(a,b,g/.52):mix(b,c,(g-.52)/.48))+refl*(.10+.55*f)*(1.-FIN); if(k<.01) return s; }
   vec3 t=mix(vec3(1.,.55,.25),vec3(1.,.81,.48),w); if(length(q.xy)<.392) t*=mix(vec3(1.),vec3(.66,.42,.28),smoothstep(.010,-.010,q.z>0.?peso(q.xy):mil(vec2(q.x,-q.y)))*(q.z>0.?GRAB:.85)); t=t*refl*(.92+.4*f)*mix(.6,1.,ao)+t*((.19+.24*w)*ao+l*so*.36)+vec3(1.,.8,.7)*f*.3;
-  if(FIN>0.){ float g=(u.x+u.y)*.5; vec3 a=vec3(1.,.816,.549), b=vec3(.898,.604,.361); t=mix(t,g<.3?mix(vec3(1.,.933,.761),a,g/.3):g<.62?mix(a,b,(g-.3)/.32):mix(b,vec3(.663,.408,.235),(g-.62)/.38),FIN); } // y termina con el mismo degradado del aro
+  if(FIN>0.){ float g=(u.x+u.y)*.5; vec3 a=vec3(.972,.831,.535), b=vec3(.841,.585,.266); t=mix(t,g<.3?mix(vec3(1.,.975,.852),a,g/.3):g<.62?mix(a,b,(g-.3)/.32):mix(b,vec3(.585,.366,.159),(g-.62)/.38),FIN); } // y termina con el mismo degradado del aro
   return mix(s,t,k); }
 vec3 luzDe(vec3 p, vec3 rd, float m, out float liso){ float ha; vec4 nn=normal(p,.6/P/(m>1.5?max(.35,abs((MC*rd).z)):1.),ha); vec3 n=nn.xyz; liso=nn.w;
   if(m>1.5){ vec3 q=MC*(p-TC)/SC; float l=length(q.xy), k=smoothstep(.484,.496,l)*smoothstep(.075,.055,abs(q.z)); if(k>0.) n=normalize(n+transpose(MC)*vec3(-q.y,q.x,0.)/l*sin(atan(q.y,q.x)*72.)*.38*k*smoothstep(50.,150.,P*SC)); } // canto estriado, como una moneda de verdad
@@ -73,7 +73,7 @@ void main(){
   // resplandor del hilo de neón y de la moneda
   vec3 g=vec3(0.); if(NEON>.003&&VER>.01){ vec3 q=ML*(ro+rd*((D-TL.z)/-rd.z)-TL)/SL; float d=max(eje(vec3(q.xy,0.))-GR*.6,0.); g+=vec3(.62,.36,1.)*NEON*VER*(.85*exp(-d*13.)+.42*exp(-d*3.4))+vec3(1.,.70,.62)*NEON*VER*.55*exp(-d*30.); }
   if(BRI>.003){ float d=max(moneda(ro+rd*((D-TC.z)/-rd.z)),0.); g+=vec3(1.,.62,.36)*BRI*(.62*exp(-d*9.)+.30*exp(-d*3.2)); }
-  col=pow(clamp(col,0.,1.),vec3(mix(.96,1.,FIN))); o=vec4(col*a+g*(1.-.75*a),a); }`;
+  col=pow(clamp(col,0.,1.),vec3(mix(.96,1.,FIN))); o=vec4(tierra(col*a+g*(1.-.75*a)),a); }`;
 
 /* ---------- los tres arcos ---------- */
 const LOG_R = .40, LOG_LARGO = [.86 - LOG_R + .34, LOG_R * Math.PI / 2, 1.08 - LOG_R + .34], LOG_TOTAL = LOG_LARGO[0] + LOG_LARGO[1] + LOG_LARGO[2], logMez = (a, b, k) => a + (b - a) * k;

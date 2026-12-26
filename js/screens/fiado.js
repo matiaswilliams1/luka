@@ -27,11 +27,11 @@ export async function abrirFiadoRapido({ clienteId = null, valor = null } = {}) 
       <form class="pila" novalidate>
         ${selector({ nombre: 'clienteId', etiqueta: '¿A quién?', valor: clienteId || '', opciones: opcionesClientes(d, 'Elige a quién le fías'), requerido: true })}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor, requerido: true })}
-        ${campoTexto({ nombre: 'nota', etiqueta: '¿Qué se llevó? (opcional)', placeholder: 'Ej: Mercado de la semana' })}
+        ${campoTexto({ nombre: 'nota', etiqueta: '¿Qué se llevó? (opcional)', placeholder: 'Ej. Mercado de la semana' })}
         ${mostrarNegocio(d) && propios.length !== 1 ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: negocioIni, opciones: d.negocios.map((n) => ({ valor: n.id, texto: n.nombre })) }) : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoyF, requerido: true, max: hoyF })}
         ${campoFecha({ nombre: 'fechaCobro', etiqueta: '¿Cuándo te paga? (opcional)', valor: '' })}
-        ${conInventario ? boton('Escoger productos del inventario', { variante: 'secundario', bloque: true, attrs: { 'data-inventario': '1' } }) : ''}
+        ${conInventario ? boton('Elegir productos del inventario', { variante: 'secundario', bloque: true, attrs: { 'data-inventario': '1' } }) : ''}
         <p class="texto-3">Se suma a su cuenta abierta. Sin cuotas ni recargo: te abona cuando pueda.</p>
         ${boton('Anotar fiado', { tipo: 'submit', bloque: true })}
       </form>`,

@@ -7,14 +7,6 @@ const W = 360;
 
 const corto = (t, n = 26) => { const s = String(t ?? ''); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
-// $1,2 M · $450 mil · $900
-export function compacto(v) {
-  const a = Math.abs(v); const s = v < 0 ? '-' : '';
-  if (a >= 1e6) return `${s}$${(a / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace('.', ',')} M`;
-  if (a >= 1e3) return `${s}$${Math.round(a / 1e3)} mil`;
-  return `${s}$${a}`;
-}
-
 const sinDatos = (vals) => !vals.length || vals.every((v) => !v);
 
 export function barrasHorizontales(filas, { formato = formatoPesos } = {}) {
@@ -67,34 +59,6 @@ export function linea(puntos, { formato = formatoPesos } = {}) {
       ? html`<text class="gr-texto gr-texto--eje" x="${px(i).toFixed(1)}" y="${H - 10}" text-anchor="middle">${corto(x.etiqueta, 7)}</text>` : ''))}
     <text class="gr-texto gr-texto--valor" x="${Math.min(Math.max(ux, 50), W - 50).toFixed(1)}" y="${Math.max(uy - 10, 18).toFixed(1)}" text-anchor="middle">${formato(ult.valor)}</text>
   </svg>`;
-}
-
-export function barrasPareadas(filas, { nombres = ['Ingresos', 'Gastos'] } = {}) {
-  const f = (filas || []).filter(Boolean);
-  if (sinDatos(f.flatMap((x) => [x.a, x.b]))) return VACIO;
-  const H = 230; const sup = 22; const inf = 30; const ix = 8;
-  const max = Math.max(1, ...f.flatMap((x) => [x.a || 0, x.b || 0]));
-  const gw = (W - 2 * ix) / f.length; const bw = Math.min(26, (gw - 8) / 2);
-  const h = (v) => ((Math.max(v || 0, 0) / max) * (H - sup - inf));
-  const base = H - inf;
-  const resumen = f.map((x) => `${x.etiqueta}: ${nombres[0]} ${formatoPesos(x.a || 0)}, ${nombres[1]} ${formatoPesos(x.b || 0)}`).join('; ');
-  const etiquetasValor = f.length <= 4;
-  return html`<svg class="gr gr--pareadas" viewBox="0 0 ${W} ${H}" role="img" aria-label="${resumen}">
-    <title>${resumen}</title>
-    <line class="gr-eje" x1="${ix}" x2="${W - ix}" y1="${base}" y2="${base}"/>
-    ${f.map((x, i) => {
-      const cx = ix + gw * i + gw / 2; const ha = h(x.a); const hb = h(x.b);
-      return html`<g>
-        <rect class="gr-barra" x="${(cx - bw - 1).toFixed(1)}" y="${(base - ha).toFixed(1)}" width="${bw.toFixed(1)}" height="${ha.toFixed(1)}" rx="4"/>
-        <rect class="gr-barra gr-barra--neg" x="${(cx + 1).toFixed(1)}" y="${(base - hb).toFixed(1)}" width="${bw.toFixed(1)}" height="${hb.toFixed(1)}" rx="4"/>
-        ${etiquetasValor ? html`
-          <text class="gr-texto gr-texto--eje" x="${(cx - bw / 2 - 1).toFixed(1)}" y="${(base - ha - 4).toFixed(1)}" text-anchor="middle">${compacto(x.a || 0)}</text>
-          <text class="gr-texto gr-texto--eje" x="${(cx + bw / 2 + 1).toFixed(1)}" y="${(base - hb - 4).toFixed(1)}" text-anchor="middle">${compacto(x.b || 0)}</text>` : ''}
-        <text class="gr-texto gr-texto--eje" x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle">${corto(x.etiqueta, 7)}</text>
-      </g>`;
-    })}
-  </svg>
-  <div class="gr-leyenda" aria-hidden="true"><span><i class="gr-chip"></i>${nombres[0]}</span><span><i class="gr-chip gr-chip--neg"></i>${nombres[1]}</span></div>`;
 }
 
 // Máximo "redondo" por encima del valor: 1, 1,5, 2, 2,5, 3, 4, 5, 6, 8 o 10 × potencia de 10.

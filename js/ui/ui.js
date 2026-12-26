@@ -283,7 +283,7 @@ export function celebrar(mensaje = '¡Registrado!') {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const c = document.createElement('div');
   c.className = 'confeti'; c.setAttribute('aria-hidden', 'true');
-  const colores = ['#F1EBFF', '#B79CF2', '#FFB27A', '#FFD08C'];
+  const colores = ['#FBF1E0', '#C9774F', '#EDB665', '#A9B463'];
   for (let i = 0; i < 16; i++) {
     const p = document.createElement('span');
     p.className = 'confeti__pieza';
@@ -378,6 +378,11 @@ document.addEventListener('focusin', (ev) => {
   const t = ev.target;
   if (t instanceof HTMLInputElement && t.type === 'number' && t.value !== '') setTimeout(() => { if (document.activeElement === t) t.select(); }, 0);
 });
+// En una cantidad (unidades, cuotas) «1.000» es mil, como se escribe aquí; el navegador entiende 1.
+document.addEventListener('input', (ev) => {
+  const t = ev.target;
+  if (t instanceof HTMLInputElement && t.type === 'number' && t.inputMode === 'numeric' && /^\d+(\.\d{3})+$/.test(t.value)) t.value = t.value.replace(/\./g, '');
+}, true);
 document.addEventListener('wheel', (ev) => {
   const t = ev.target;
   if (t instanceof HTMLInputElement && t.type === 'number' && t === document.activeElement) t.blur();
@@ -385,7 +390,7 @@ document.addEventListener('wheel', (ev) => {
 
 export function activarCamposDinero(raiz) {
   $$('input[data-dinero]', raiz).forEach((inp) => {
-    inp.setAttribute('inputmode', 'numeric');
+    if (!inp.hasAttribute('inputmode')) inp.setAttribute('inputmode', 'numeric'); // «Anotar» trae el suyo: tiene teclado propio
     inp.setAttribute('autocomplete', 'off');
     // Lo que no se entiende NO se borra: se avisa. Al escribir se ponen los puntos si el texto son puros dígitos (formatearEnVivo); lo demás («50k») se lee al salir del campo.
     const formatear = (final) => {
@@ -549,12 +554,13 @@ export function campoTexto({ nombre, etiqueta: et, valor = '', requerido = false
 export function campoDinero({ nombre, etiqueta: et, valor, requerido = false, ayuda = '', attrs } = {}) {
   const v = valor === null || valor === undefined || valor === '' ? '' : formatoMiles(valor);
   return campoBase({ nombre, etiqueta: et, requerido, ayuda, control: (id) =>
-    html`<div class="campo--dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" id="${id}" name="${nombre}" type="text" inputmode="numeric" autocomplete="off" data-dinero value="${v}" placeholder="0"${requerido ? A({ required: true, 'aria-required': 'true' }) : ''}${A(attrs)}></div>` });
+    html`<div class="campo--dinero"><span class="campo__prefijo" aria-hidden="true">$</span><input class="campo__control" id="${id}" name="${nombre}" type="text" autocomplete="off" data-dinero value="${v}" placeholder="0"${requerido ? A({ required: true, 'aria-required': 'true' }) : ''}${A({ inputmode: 'numeric', ...attrs })}></div>` });
 }
 
+// `max`: si lo guardado ya era posterior, el tope es esa fecha, para poder corregir lo demás.
 export function campoFecha({ nombre, etiqueta: et, valor, requerido = false, min, max } = {}) {
   return campoBase({ nombre, etiqueta: et, requerido, control: (id) =>
-    html`<input class="campo__control" id="${id}" name="${nombre}" type="date" value="${valor ?? ''}"${A({ min, max, required: requerido || null })}>` });
+    html`<input class="campo__control" id="${id}" name="${nombre}" type="date" value="${valor ?? ''}"${A({ min, max: max && valor > max ? valor : max, required: requerido || null })}>` });
 }
 
 export function campoArea({ nombre, etiqueta: et, valor = '', filas = 3, placeholder = '' } = {}) {

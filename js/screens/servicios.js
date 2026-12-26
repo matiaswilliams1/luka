@@ -122,7 +122,7 @@ function renderServicios(cont) {
         <div class="seccion-titulo">Este mes</div>
         ${delMes.length ? html`<div class="lista">${delMes.map((s) => fila({
           titulo: s.abonoDe ? `Abono · ${s.descripcion || 'Servicio'}` : (s.descripcion || 'Servicio'),
-          subtitulo: [clientes.get(s.clienteId), formatoCorto(s.fecha), quien(s)].filter(Boolean).join(' · '),
+          subtitulo: [clientes.get(s.clienteId), formatoFecha(s.fecha), quien(s)].filter(Boolean).join(' · '),
           derecha: html`<div class="derecha">${cifra(s.valor, { tam: 's' })}<div>${s.estado === 'cobrado' ? etiqueta('Cobrado', 'ok') : etiqueta('Por cobrar', 'alerta')}</div></div>`,
           avatar: s.estado === 'cobrado' ? '✅' : '⏳', attrs: { 'data-accion': 'editar', 'data-id': s.id },
         }))}</div>` : html`<p class="ng-historial-vacio">Todavía no has anotado trabajos este mes.</p>`}
@@ -162,7 +162,7 @@ export async function abrirCobroServicio(id) {
       <form class="pila" novalidate>
         <p class="texto-2">${[store.obtener('clientes', s.clienteId)?.nombre, s.descripcion].filter(Boolean).join(' · ')}</p>
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: s.valor, requerido: true, ayuda: `Falta ${formatoPesos(s.valor)}. Si te pagaron una parte, escribe solo esa parte.` })}
-        ${selector({ nombre: 'cuentaId', etiqueta: 'Cuenta donde entró la plata', valor: cuentaPorDefecto(d) || '', opciones: opcionesCuentas(d) })}
+        ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a', valor: cuentaPorDefecto(d) || '', opciones: opcionesCuentas(d) })}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: hoyF, max: hoyF, requerido: true })}
         ${boton('Guardar pago', { tipo: 'submit', bloque: true })}
       </form>`,
@@ -184,7 +184,7 @@ export async function abrirCobroServicio(id) {
       if (abono) idCobrado = (await store.crear('serviciosPrestados', abono)).id;
       await store.actualizar('serviciosPrestados', id, cambios);
       avisarCobro({
-        mensaje: abono ? `Abono guardado. Faltan ${formatoPesos(cambios.valor)}` : `¡Cobrado! ${formatoPesos(valor)}`,
+        mensaje: abono ? `Abono guardado. Faltan ${formatoPesos(cambios.valor)}` : `¡Te pagaron! ${formatoPesos(valor)}`,
         origen: { col: 'serviciosPrestados', id: idCobrado },
         enlace: cli && { texto: 'Abrir WhatsApp', url: enlaceWhatsAppLibre(cli.telefono, textoAbono({ nombre: cli.nombre, trato: cli.trato, valor, resta: abono ? cambios.valor : 0, total: debeEnTotal(store.datos(), s.clienteId, hoyF) })) },
         deshacer: async () => {
@@ -234,7 +234,7 @@ export async function accionIguala(accion, recId, fecha) {
   await store.actualizar('recurrentes', recId, cambiosRecurrente);
   const nombreCuenta = cobrado ? store.obtener('cuentas', cuentaId)?.nombre : '';
   avisarCobro({
-    mensaje: cobrado ? `Cobrado ${formatoPesos(rec.valor)}${nombreCuenta ? ` · se anotó en ${nombreCuenta}` : ''}` : 'Quedó por cobrar',
+    mensaje: cobrado ? `Te pagó ${formatoPesos(rec.valor)}${nombreCuenta ? ` · se anotó en ${nombreCuenta}` : ''}` : 'Quedó por cobrar',
     origen: cobrado ? { col: 'serviciosPrestados', id: s.id } : null,
     deshacer: async () => { await store.borrar('serviciosPrestados', s.id); await volver(); },
   });
@@ -267,14 +267,14 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
         <p class="texto-2">Es un abono del trabajo «${original.descripcion || 'Servicio'}» de ${formatoPesos(original.valorOriginal ?? (original.valor + existente.valor))}.
           <button type="button" class="btn btn--texto btn--chico" data-ver-servicio>Ver el trabajo ▸</button></p>
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: existente.valor, requerido: true })}
-        ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: existente.cuentaId || cuentaPorDefecto(d) || '', opciones: cuentas })}
-        ${campoFecha({ nombre: 'fechaCobro', etiqueta: 'Fecha en que te pagaron', valor: existente.fechaCobro || hoyF })}
+        ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a', valor: existente.cuentaId || cuentaPorDefecto(d) || '', opciones: cuentas })}
+        ${campoFecha({ nombre: 'fechaCobro', etiqueta: 'Fecha en que te pagaron', valor: existente.fechaCobro || hoyF, max: hoyF })}
         ${boton('Guardar cambios', { tipo: 'submit', bloque: true })}
         ${boton('Borrar', { variante: 'texto', bloque: true, attrs: { 'data-borra': '1', 'data-eliminar': '1' } })}
       </form>` : html`
       <form class="pila" novalidate>
         ${catalogo.length ? selector({ nombre: 'servicioId', etiqueta: 'De mi lista de precios', valor: cat0?.id || '', opciones: [{ valor: '', texto: 'Otro (lo escribo abajo)' }, ...catalogo.map((s) => ({ valor: s.id, texto: `${s.nombre} · ${formatoPesos(s.precio)}` }))] }) : ''}
-        ${campoTexto({ nombre: 'descripcion', etiqueta: 'Qué hiciste', valor: existente?.descripcion || cat0?.nombre || '', placeholder: 'Ej: Asesoría de contrato de arriendo', requerido: !catalogo.length })}
+        ${campoTexto({ nombre: 'descripcion', etiqueta: 'Qué hiciste', valor: existente?.descripcion || cat0?.nombre || '', placeholder: 'Ej. Asesoría de contrato de arriendo', requerido: !catalogo.length })}
         ${selector({ nombre: 'clienteId', etiqueta: 'Cliente', valor: existente?.clienteId || clienteId || '', opciones: opcionesClientes(d, 'Sin cliente') })}
         <div class="rejilla-2">
           ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: existente?.valor || cat0?.precio || null, requerido: true, ayuda: existente?.valorOriginal > existente?.valor ? `Ya te abonaron ${formatoPesos(existente.valorOriginal - existente.valor)} de ${formatoPesos(existente.valorOriginal)}.` : '' })}
@@ -282,8 +282,8 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
         </div>
         ${segmentado({ nombre: 'estado', etiqueta: '¿Ya te pagaron?', valor: existente?.estado || 'cobrado', opciones: [{ valor: 'cobrado', texto: '✅ Ya me pagaron' }, { valor: 'por-cobrar', texto: '⏳ Por cobrar' }] })}
         <div class="ng-plan" data-solo="cobrado">
-          ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a la cuenta', valor: existente?.cuentaId || cuentaPorDefecto(d) || '', opciones: cuentas })}
-          ${campoFecha({ nombre: 'fechaCobro', etiqueta: 'Fecha en que te pagaron', valor: existente?.fechaCobro || hoyF })}
+          ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a', valor: existente?.cuentaId || cuentaPorDefecto(d) || '', opciones: cuentas })}
+          ${campoFecha({ nombre: 'fechaCobro', etiqueta: 'Fecha en que te pagaron', valor: existente?.fechaCobro || hoyF, max: hoyF })}
         </div>
         <div class="ng-plan" data-solo="por-cobrar" hidden>
           ${campoFecha({ nombre: 'fechaVence', etiqueta: 'Cuándo esperas cobrar (opcional)', valor: existente ? (existente.fechaVence || '') : sumarDias(hoyF, 15) })}
@@ -439,7 +439,7 @@ export async function abrirFormCatalogo({ id = null } = {}) {
     titulo: s ? 'Editar de mi lista' : 'Agregar a mi lista',
     contenido: html`
       <form class="pila" novalidate>
-        ${campoTexto({ nombre: 'nombre', etiqueta: '¿Qué ofreces?', valor: s?.nombre || '', requerido: true, placeholder: 'Ej: Consulta jurídica' })}
+        ${campoTexto({ nombre: 'nombre', etiqueta: '¿Qué ofreces?', valor: s?.nombre || '', requerido: true, placeholder: 'Ej. Consulta jurídica' })}
         ${campoDinero({ nombre: 'precio', etiqueta: 'Precio', valor: s?.precio || null })}
         ${mostrarNegocio(d, s) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: s?.negocioId || negocioIni(d), opciones: opcionesNegocios(d) }) : ''}
         ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: s?.categoriaId || 'cat-honorarios', opciones: opcionesCategorias(d) })}
@@ -483,7 +483,7 @@ export async function abrirFormIguala({ id = null } = {}) {
     contenido: html`
       <form class="pila" novalidate>
         ${selector({ nombre: 'clienteId', etiqueta: 'Cliente', valor: r?.clienteId || '', opciones: opcionesClientes(d, 'Elige un cliente'), requerido: true })}
-        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre del cobro', valor: r?.nombre || '', requerido: true, placeholder: 'Ej: Asesoría mensual' })}
+        ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre del cobro', valor: r?.nombre || '', requerido: true, placeholder: 'Ej. Asesoría mensual' })}
         ${catalogo.length ? selector({ nombre: 'servicioId', etiqueta: 'De mi lista de precios (opcional)', valor: r?.servicioId || '', opciones: [{ valor: '', texto: 'Ninguno' }, ...catalogo.map((s) => ({ valor: s.id, texto: s.nombre }))] }) : ''}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor de cada cobro', valor: r?.valor || null, requerido: true })}
         ${selector({ nombre: 'frecuencia', etiqueta: 'Cada cuánto', valor: r?.frecuencia || 'mensual', opciones: Object.entries(NOMBRE_FREC).map(([valor, texto]) => ({ valor, texto })) })}
@@ -518,11 +518,11 @@ export async function abrirFormIguala({ id = null } = {}) {
     alEnviar(form, async (v) => {
       const errores = {};
       const valor = Number.isInteger(v.valor) ? v.valor : 0;
-      const cadaDias = parseInt(v.cadaDias, 10);
+      const cadaDias = v.cadaDias;
       if (!v.clienteId || v.clienteId === '__nuevo') errores.clienteId = 'Elige un cliente';
       if (!String(v.nombre || '').trim()) errores.nombre = 'Escribe un nombre para el cobro';
       if (valor < 1) errores.valor = 'Escribe un valor mayor que cero';
-      if (v.frecuencia === 'cada-n' && !(cadaDias >= 1)) errores.cadaDias = 'Escribe cada cuántos días (mínimo 1)';
+      if (v.frecuencia === 'cada-n' && !(Number.isInteger(cadaDias) && cadaDias >= 1)) errores.cadaDias = 'Escribe cada cuántos días (1 o más)';
       if (!esFechaValida(v.proximaFecha)) errores.proximaFecha = 'Elige una fecha válida';
       mostrarErroresSeguro(form, errores);
       if (Object.keys(errores).length) return;

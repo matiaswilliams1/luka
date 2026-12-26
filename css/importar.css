@@ -15,7 +15,6 @@
 
 /* Para todos: ganancia y cuenta; ayuda bajo «Le entregaste» */
 .im-todos { align-items: end; }
-.im-pct[hidden] { display: none; }
 .im-falta-ent:empty { display: none; }
 
 .cb-abono { min-height: 44px; }

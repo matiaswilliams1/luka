@@ -4,8 +4,8 @@ import {
   html, $, montar, toast, confirmar, boton, cifra, etiqueta, fila, listaVacia,
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
-import { formatoPesos, formatoPorcentaje } from '../core/dinero.js';
-import { formatoCorto, formatoFecha, hoy, sumarDias } from '../core/fechas.js';
+import { formatoPesos } from '../core/dinero.js';
+import { formatoFecha, hoy, sumarDias } from '../core/fechas.js';
 import { estadoPrestamo, calcularPorcentaje, puedeMarcarNoPago, tituloCreditoTexto, lineaCuentaAbierta } from '../core/prestamos.js';
 import { tasaReal, tasaVisible } from '../core/tasa.js';
 import { palabrasCredito } from '../core/perfil.js';
@@ -125,7 +125,7 @@ function renderLista(cont) {
   $('[data-busca]', raiz)?.addEventListener('input', (ev) => { busqueda = ev.target.value; montar($('[data-lista]', raiz), filas()); });
 }
 
-const textoRenovado = (p) => `Renovado${p.fechaEstado ? ` el ${formatoCorto(p.fechaEstado)}` : ''} · sigue en el préstamo nuevo`;
+const textoRenovado = (p) => `Renovado${p.fechaEstado ? ` el ${formatoFecha(p.fechaEstado)}` : ''} · sigue en el préstamo nuevo`;
 
 function subtituloFila(p, est, hoyF) {
   if (est.estado === 'renovado') return textoRenovado(p);
@@ -137,7 +137,7 @@ function subtituloFila(p, est, hoyF) {
   if (est.cerrado) partes.push(est.estado === 'pagado' ? (p.origen === 'venta' || p.fiado ? 'Cuenta saldada' : 'Pagado') : 'Cerrado');
   else if (est.diasAtraso > 0) partes.push(`hace ${est.diasAtraso} día${est.diasAtraso === 1 ? '' : 's'}`);
   else if (est.vencido > 0) { /* la etiqueta ya dice «No pagó hoy» */ }
-  else if (est.proximaCuota) partes.push(`Próxima: ${formatoCorto(est.proximaCuota.fecha)} · ${formatoPesos(est.proximaCuota.faltante)}`);
+  else if (est.proximaCuota) partes.push(`Próxima: ${formatoFecha(est.proximaCuota.fecha)} · ${formatoPesos(est.proximaCuota.faltante)}`);
   return partes.filter(Boolean).join(' · ');
 }
 
@@ -230,7 +230,7 @@ function renderDetalle(cont, { id } = {}) {
           : dato(esVenta ? 'Recargo por vender a crédito' : 'Ganancia', gananciaTexto)}
         ${abierta ? '' : dato('Valor de la cuota', formatoPesos(p.valorCuota))}
         ${dato('Inicio', formatoFecha(p.fechaInicio))}
-        ${abierta ? '' : dato('Cierre estimado', est.fechaCierre ? formatoFecha(est.fechaCierre) : '—')}
+        ${abierta ? '' : dato('Última cuota', est.fechaCierre ? formatoFecha(est.fechaCierre) : '—')}
         ${!tv.corto && est.ganancia > 0 ? dato('Tasa real mensual', tv.mensualTexto || 'No disponible') : ''}
         ${p.arrastre > 0 ? dato('Saldo traído', formatoPesos(p.arrastre)) : ''}
         ${est.vencido > 0 && p.estado !== 'renovado' ? dato('Vencido', formatoPesos(est.vencido)) : ''}
@@ -258,7 +258,7 @@ function renderDetalle(cont, { id } = {}) {
           ${est.cuotas.map((q) => html`
             <div class="p-cuota">
               <span class="texto-3">#${q.n}</span>
-              <span>${formatoCorto(q.fecha)}</span>
+              <span>${formatoFecha(q.fecha)}</span>
               <span class="derecha">${formatoPesos(q.monto)}</span>
               <span class="derecha">${q.estado === 'pagada' ? etiqueta('Pagada', 'ok') : p.estado === 'renovado' ? etiqueta('Pasó al nuevo', 'neutro') : etiqueta(ESTADO_CUOTA[q.estado][0] + (q.faltante < q.monto && q.faltante > 0 ? ' · falta ' + formatoPesos(q.faltante) : ''), ESTADO_CUOTA[q.estado][1])}</span>
             </div>`)}

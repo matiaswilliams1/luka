@@ -21,7 +21,7 @@ export const TIPOS_NEGOCIO = [
   { id: 'conductor', emoji: '🚗', texto: 'Manejo carro o moto', perfil: 'conductor', nombre: 'Mi carro o moto' },
   { id: 'domicilios', emoji: '🛵', texto: 'Hago domicilios', perfil: 'domicilios', nombre: 'Domicilios' },
   { id: 'finca', emoji: '🌱', texto: 'Finca o cosecha', mod: 'compraventa', nombre: 'Mi finca' },
-  { id: 'dias', emoji: '🧹', texto: 'Trabajo por días', sub: 'me pagan cada día; lo anotas en «Ingreso»', perfil: 'gastos' },
+  { id: 'dias', emoji: '🧹', texto: 'Trabajo por días', sub: 'cada pago lo anotas en «Me entró»', perfil: 'gastos' },
   { id: 'ninguno', emoji: '🙋', texto: 'No tengo negocio' },
 ];
 
