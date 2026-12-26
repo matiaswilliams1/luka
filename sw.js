@@ -1,5 +1,5 @@
 // Luka$ — service worker. Cambiar VERSION en cada publicación (luka-v28, luka-v27…; también en ajustes.js).
-const VERSION = 'luka-v40';
+const VERSION = 'luka-v41';
 
 const ARCHIVOS = [
   './', './index.html', './manifest.webmanifest', './config.js',
@@ -29,6 +29,8 @@ self.addEventListener('install', (ev) => {
     // Todo o nada: si falla un archivo, la versión nueva no se instala y la vieja sigue sirviendo (se reintenta en la próxima visita).
     await cache.addAll(ARCHIVOS.map((a) => new Request(a, { cache: 'reload' })));
     // Sin skipWaiting: la versión nueva espera a que se cierre la app o a que toquen «Actualizar». Si entrara antes, la página abierta mezclaría archivos de las dos.
+    // La 39 y anteriores no traen ese botón y esperan que la nueva entre sola; sin esto, en el iPhone se quedan pegadas en la vieja.
+    if ((await caches.keys()).some((n) => n.startsWith('luka-v') && Number(n.slice(6)) < 40)) await self.skipWaiting();
   })());
 });
 
