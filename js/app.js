@@ -2,6 +2,7 @@
 import * as store from './data/store.js';
 import * as sync from './data/sync.js';
 import * as auth from './data/auth.js';
+import * as candado from './screens/candado.js'; // fijo también: si no carga, la app no abre saltándose el PIN
 import * as registro from './modulos/registro.js';
 import { iniciarRouter, alCambiarRuta, repintar, atras } from './ui/router.js';
 import { html, montar, icono, crudo, $, $$, toast, delegar } from './ui/ui.js';
@@ -167,6 +168,7 @@ async function arrancar() {
   registrarSW();
   const letraDelCelular = !!globalThis.LukaAndroid?.letraGrande(); // en el APK, quien ya usa letra grande en su celular la encuentra puesta
   document.documentElement.classList.toggle('letra-grande', letraDelCelular);
+  await candado.alAbrir($('#vista')); // con PIN, nada de la app se carga ni se pinta hasta acertarlo
   // Se cerró o cambió la cuenta en otra pestaña: esta se recarga, para no mezclar los datos de dos personas.
   window.addEventListener('storage', (e) => { if (e.key === 'luka.sesion' || e.key === 'luka.modo') location.reload(); });
   const modo = localStorage.getItem('luka.modo');

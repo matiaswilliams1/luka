@@ -546,7 +546,7 @@ function campoBase({ nombre, etiqueta: et, requerido, ayuda, control }) {
 }
 
 export function campoTexto({ nombre, etiqueta: et, valor = '', requerido = false, tipo = 'text', placeholder = '', ayuda = '', attrs } = {}) {
-  const t = ['text', 'tel', 'email', 'number', 'time', 'search', 'url'].includes(tipo) ? tipo : 'text';
+  const t = ['text', 'tel', 'email', 'number', 'time', 'search', 'url', 'password'].includes(tipo) ? tipo : 'text';
   return campoBase({ nombre, etiqueta: et, requerido, ayuda, control: (id) =>
     html`<input class="campo__control" id="${id}" name="${nombre}" type="${t}" value="${valor ?? ''}" placeholder="${placeholder}"${requerido ? A({ required: true, 'aria-required': 'true' }) : ''}${A(attrs)}>` });
 }

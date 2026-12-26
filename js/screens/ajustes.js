@@ -16,8 +16,9 @@ import { palabraClientes } from '../core/perfil.js';
 import { cajita } from './registrar.js';
 import { entrarConGoogle } from './entrada.js';
 import { sonidosPrendidos, ponerSonidos } from '../ui/sonidos.js';
+import { cambiarPin, sacarPin, pintarSeguridad } from './candado.js';
 
-const VERSION_APP = '41'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '42'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
 // «última copia en Drive: hoy 8:14 a. m.» (hora de Bogotá).
@@ -206,6 +207,10 @@ registrarPantalla('ajustes', {
             </div>
           </div></details>
 
+          <details class="detalles aj-pliegue" data-p="Seguridad" ${abiertos.has('Seguridad') ? 'open' : ''}><summary>Seguridad</summary><div class="pila pila--chica">
+            <div class="tarjeta pila" data-seguridad></div>
+          </div></details>
+
           <section class="pila pila--chica" aria-label="Letra y sonidos">
             <div class="tarjeta">
               <label class="rc-letra"><span><span class="negrita">Letra grande</span><span class="campo__ayuda" style="display:block">Agranda los textos de toda la app.</span></span><input type="checkbox" role="switch" data-ajuste="letraGrande" aria-label="Letra grande"${document.documentElement.classList.contains('letra-grande') ? ' checked' : ''}></label>
@@ -288,6 +293,7 @@ registrarPantalla('ajustes', {
       quitarCal?.(); quitarCal = null;
       cont.querySelectorAll('details[data-p]').forEach((x) => abiertos[x.open ? 'add' : 'delete'](x.dataset.p));
       montar(cont, vista());
+      pintarSeguridad($('[data-seguridad]', cont));
       try { quitarCal = cal?.alMontar(cont, pintar) || null; } catch (e) { console.error('Calendario en ajustes:', e?.message); }
       window.scrollTo(0, y);
     };
@@ -297,6 +303,8 @@ registrarPantalla('ajustes', {
       const a = el.dataset.accion;
       try {
         if (a === 'importar') ir('importar');
+        else if (a === 'pin') { await cambiarPin(); pintar(); }
+        else if (a === 'sin-pin') { await sacarPin(); pintar(); }
         else if (a === 'cuadrar') (await import('./cierre.js')).abrirCierre();
         else if (a === 'ics-pagos') await descargarRecordatorios();
         else if (a === 'ics') pasarAvisos();

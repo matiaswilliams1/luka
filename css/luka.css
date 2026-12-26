@@ -339,6 +339,11 @@ body:not(.hoja-abierta) .toast:has(.toast__enlace) > :not(.toast__accion) { flex
 .entrada__frase { font-size: var(--t-l); color: var(--texto-2); }
 .entrada .tarjeta { text-align: left; }
 
+/* ---------- El PIN ---------- */
+.candado { position: fixed; inset: 0; z-index: 150; overflow-y: auto; background: var(--cielo); } /* opaca y encima de todo: ventanas y avisos incluidos */
+.candado__campo { text-align: center; font-size: 28px; letter-spacing: .5em; }
+.candado__codigo { font-family: var(--num); font-size: 34px; letter-spacing: .12em; text-align: center; }
+
 /* ---------- Inicio ---------- */
 .cobro { display: flex; flex-direction: column; gap: var(--e-3); padding: var(--e-3) 0; }
 .cobro + .cobro { border-top: 1px solid var(--borde); }
