@@ -8,7 +8,7 @@ import {
 import { registrarPantalla, ir } from '../ui/router.js';
 import { ayuda } from '../ui/ayuda.js';
 import { formatoPesos, formatoMiles, formatoPorcentaje, revisarPesos } from '../core/dinero.js';
-import { hoy, formatoFecha, formatoCorto, diasEntre, esFechaValida, sumarDias } from '../core/fechas.js';
+import { hoy, formatoFecha, formatoCorto, diasEntre, esFechaValida, sumarDias, conEl, conDel } from '../core/fechas.js';
 import {
   estadoTarjeta, interesCompraCuotas, proximoPagoMinimo, proximoPagoTarjetas, textoPagoMinimo, validarTarjeta, validarCompraTarjeta, validarPagoTarjeta,
   HORIZONTE_DIAS, AVISO_MINIMO_36, atrasoTarjeta, cuotaCompra, cuentaDePago, pagaTodo, fechasDePago, fechaDeudaInicial, pagosPedidos, movimientoDeCompra, cambiarCorte,
@@ -82,7 +82,7 @@ function textoDias(dias) {
 const botonCorregir = (c) => boton('Corregir lo que ya debías', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'editar-compra', 'data-id': c.id } });
 
 // El próximo pago con su fecha: el mismo valor de la Agenda, Inicio y Deudas.
-const lineaProximo = (p) => (p ? html`<p class="texto-2">Próximo pago: <strong>${formatoPesos(p.valor)}</strong>${p.estimado ? ' (estimado)' : ''} · antes del ${formatoFecha(p.fechaLimite)}.</p>` : '');
+const lineaProximo = (p) => (p ? html`<p class="texto-2">Próximo pago: <strong>${formatoPesos(p.valor)}</strong>${p.estimado ? ' (estimado)' : ''} · antes ${conDel(p.fechaLimite)}.</p>` : '');
 
 function bloqueExtracto(t, e, h, m, { avisoMinimo = false, inicial = null, proximo = null } = {}) {
   const u = e.ultimo;
@@ -90,15 +90,15 @@ function bloqueExtracto(t, e, h, m, { avisoMinimo = false, inicial = null, proxi
     return html`<div class="tarjeta pila pila--chica">
       <h2 class="seccion-titulo">Tu extracto</h2>
       <p class="dt-ok"><strong>Pagada por completo</strong> ✓</p>
-      <p class="texto-2">No debes nada en esta tarjeta. Tu próximo corte es el ${formatoFecha(e.proximoCorte)}.</p>
+      <p class="texto-2">No debes nada en esta tarjeta. Tu próximo corte es ${conEl(e.proximoCorte)}.</p>
       ${u ? html`<div>${boton(u.estimado ? 'Corregir con mi extracto' : 'Cambiar lo que corregí', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'ajustar' } })}</div>` : ''}
     </div>`;
   }
   if (!u) {
     return html`<div class="tarjeta pila pila--chica">
       <h2 class="seccion-titulo">Tu extracto</h2>
-      <p class="texto-2">Todavía no hay extracto. Tu próximo corte es el ${formatoFecha(e.proximoCorte)}.</p>
-      ${m.cubierto ? html`<p class="dt-ok"><strong>Ya pagaste el mínimo del ${formatoCorto(m.fechaLimite)}</strong> ✓</p>` : ''}
+      <p class="texto-2">Todavía no hay extracto. Tu próximo corte es ${conEl(e.proximoCorte)}.</p>
+      ${m.cubierto ? html`<p class="dt-ok"><strong>Ya pagaste el mínimo ${conDel(m.fechaLimite)}</strong> ✓</p>` : ''}
       ${lineaProximo(proximo)}
       ${inicial ? html`<div>${botonCorregir(inicial)}</div>` : ''}
     </div>`;
@@ -115,7 +115,7 @@ function bloqueExtracto(t, e, h, m, { avisoMinimo = false, inicial = null, proxi
       <div><div class="texto-2">Pago total ${ayuda('pago-total')}</div>${cifra(Math.max(0, u.pagoTotal - u.pagado), { tam: 'l' })}</div>
     </div>
     <div class="hilera hilera--entre"><span class="texto-2">Fecha límite ${ayuda('fecha-limite')} · ${formatoFecha(u.fechaLimite)}</span>${etiqueta(texto, tono)}</div>
-    ${m.cubierto && proximo?.fechaCorte !== u.fechaCorte ? html`<div class="dt-ok"><strong>Ya pagaste también el mínimo del ${formatoCorto(m.fechaLimite)}</strong> ✓</div>` : ''}
+    ${m.cubierto && proximo?.fechaCorte !== u.fechaCorte ? html`<div class="dt-ok"><strong>Ya pagaste también el mínimo ${conDel(m.fechaLimite)}</strong> ✓</div>` : ''}
     ${proximo && proximo.fechaCorte !== u.fechaCorte ? lineaProximo(proximo) : ''}
     ${u.ajuste ? (u.intereses + u.manejo + u.ajuste > 0 ? html`<div class="texto-2 dt-pequeno">Incluye ${formatoPesos(u.intereses + u.manejo + u.ajuste)} de intereses y manejo, según tu extracto.</div>` : '')
       : u.intereses + u.manejo > 0 ? html`<div class="texto-2 dt-pequeno">Incluye ${formatoPesos(u.intereses)} de intereses ${ayuda('interes-tarjeta')} y ${formatoPesos(u.manejo)} de manejo ${ayuda('cuota-manejo')}.</div>` : ''}
@@ -627,7 +627,7 @@ export async function abrirAjustarExtracto(tarjetaId) {
     titulo: 'Corregir con mi extracto',
     contenido: html`
       <form class="pila" novalidate>
-        <p class="texto-2">Escribe lo que dice tu extracto real del corte del ${formatoFecha(u.fechaCorte)}. Luka$ lo usará en lugar del cálculo estimado.</p>
+        <p class="texto-2">Escribe lo que dice tu extracto real del corte ${conDel(u.fechaCorte)}. Luka$ lo usará en lugar del cálculo estimado.</p>
         ${campoDinero({ nombre: 'pagoMinimo', etiqueta: 'Pago mínimo del extracto', valor: u.pagoMinimo, requerido: true })}
         ${campoDinero({ nombre: 'pagoTotal', etiqueta: 'Pago total del extracto', valor: u.pagoTotal, requerido: true })}
         ${boton('Guardar', { tipo: 'submit', bloque: true })}

@@ -8,7 +8,7 @@ import { registrarPantalla, ir } from '../ui/router.js';
 import { saldosCuentas, saldoCuenta, movimientosDeCuenta } from '../core/capital.js';
 import { saldoInicialPara } from '../core/anotar.js';
 import { formatoPesos, revisarPesos } from '../core/dinero.js';
-import { formatoCorto, formatoFecha, hoy } from '../core/fechas.js';
+import { formatoCorto, formatoFecha, hoy, conEl } from '../core/fechas.js';
 import { partesCapital, textoCapital } from '../core/inicio.js';
 import { abrirMovimiento } from './registrar.js';
 import { abrirPagar } from './prestamo-acciones.js';
@@ -155,7 +155,7 @@ function filaCuenta({ cuenta, saldo }) {
 // Lo que debo: tarjetas y deudas con su saldo y su próximo pago. El total es el mismo de «Deudas y tarjetas».
 function tarjetaDebo(d, h) {
   const cupo = { libre: 0, total: 0 };
-  const elDia = (valor, fecha) => `${formatoPesos(valor)} el ${formatoCorto(fecha)}`;
+  const elDia = (valor, fecha) => `${formatoPesos(valor)} ${conEl(fecha)}`;
   const pagos = new Map(proximoPagoTarjetas(d, h).map((p) => [p.tarjetaId, p]));
   const filas = [
     ...(d.tarjetas || []).map((t) => [t, estadoTarjetaDe(d, t, h)]).filter(([t, e]) => !t.archivada || e.saldo > 0).map(([t, e]) => { // oculta no es pagada

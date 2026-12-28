@@ -4,7 +4,7 @@ import { html, crudo, icono, montar, delegar, boton, cifra, anchoCifra, signo, e
 import * as store from '../data/store.js';
 import * as sync from '../data/sync.js';
 import { estadoGuia, MODULOS_ACTIVABLES, modulosEfectivos } from '../data/esquema.js';
-import { hoy, horaBogota, formatoCorto, sumarDias, diasEntre } from '../core/fechas.js';
+import { hoy, horaBogota, formatoCorto, sumarDias, diasEntre, conEl, conDel, conAl, mayus } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
 import { horasDeAviso } from '../core/ics.js';
 import { patrimonioNeto, saldosCuentas } from '../core/capital.js';
@@ -72,7 +72,7 @@ function barraCuota(c, h) {
   const abonado = c.abonado || 0;
   const total = abonado > 0 && c.montoCuota > 0 ? c.montoCuota : c.cuota;
   const pct = Math.min(100, Math.round(100 * ((abonado > 0 ? abonado : 0) + c.llevas) / total));
-  const del = !c.fecha ? '' : c.fecha.slice(0, 7) === h.slice(0, 7) ? ` del ${Number(c.fecha.slice(8))}` : ` del ${formatoCorto(c.fecha)}`;
+  const del = !c.fecha ? '' : ` ${conDel(c.fecha, h)}`;
   const resto = aparta > 0 ? `hoy aparta ${formatoPesos(aparta)} para la cuota` : '¡ya la tienes!';
   const texto = abonado > 0
     ? `Cuota${del}: pagaste ${formatoPesos(abonado)} · faltan ${formatoPesos(c.faltante)} · llevas ${formatoPesos(c.llevas)} · ${resto}`
@@ -147,7 +147,7 @@ function puedes({ d, h, hoyItems, vienen, estado }) {
     <p class="texto-2">Cuenta lo que vence hasta el ${hastaLargo}${hz.ingreso ? `, cuando te llega ${hz.ingreso.nombre}` : ''}. No cuenta lo que te van a pagar.</p>
     ${fila('Plata en tus cuentas', L.enCuentas)}
     ${L.inversiones ? fila('− Ahorro en inversión', L.inversiones) : ''}
-    ${L.restados.map((r) => fila(`− ${nombrePago(r)} · ${formatoCorto(r.fecha)}${r.fechaFin ? ` al ${formatoCorto(r.fechaFin)}` : ''}`, r.monto))}
+    ${L.restados.map((r) => fila(`− ${nombrePago(r)} · ${formatoCorto(r.fecha)}${r.fechaFin ? ` ${conAl(r.fechaFin)}` : ''}`, r.monto))}
     ${L.tarjetas.map((t) => fila(`− Tarjeta ${t.nombre} · ${formatoCorto(t.fecha)}`, t.monto))}
     ${ap.lista.map((m) => fila((d.metas || []).find((x) => x.id === m.id)?.estado === 'cumplida' ? `− Apartado en la meta cumplida ${m.nombre} (si ya lo usaste, ve a Metas y toca «Ya usé esta plata»)` : `− Apartado para ${m.nombre}`, m.valor))}
     <div class="desglose desglose--total"><strong>${f.falta > 0 ? `Te faltan${ap.total > 0 ? ' (sin contar las metas)' : ''}` : 'Puedes gastar'}</strong><strong>${formatoPesos(f.falta || L.libre)}</strong></div>
@@ -235,8 +235,8 @@ function cuandoBola(b, h) {
   const f = b.cosas.flatMap((x) => [x.fecha, x.item?.extra?.fechaFin || x.fecha]).sort(), venc = b.cosas.filter((x) => x.vencido), entra = b.tipo === 'cobro';
   if (venc.length === b.cosas.length) return venc.length === 1 ? `Vencido hace ${dias(diasEntre(f[0], h))}` : 'Ya vencidos';
   if (f[f.length - 1] <= h) return venc.length ? 'Vencidos o de hoy' : entra ? 'Te llega hoy' : 'Lo pagas hoy';
-  if (f[0] !== f[f.length - 1]) return f[0] <= h ? `Hasta el ${formatoCorto(f[f.length - 1])}` : `Del ${formatoCorto(f[0])} al ${formatoCorto(f[f.length - 1])}`;
-  return `${entra ? 'Te llega' : 'Lo pagas'} el ${formatoCorto(f[0])}`;
+  if (f[0] !== f[f.length - 1]) return f[0] <= h ? `Hasta ${conEl(f[f.length - 1])}` : `${mayus(conDel(f[0]))} ${conAl(f[f.length - 1])}`;
+  return `${entra ? 'Te llega' : 'Lo pagas'} ${conEl(f[0])}`;
 }
 function reloj({ d, h, hoyItems, vienen, estado, todo, tarjetas }) {
   const x = puedes({ d, h, hoyItems, vienen, estado });
@@ -315,7 +315,7 @@ function atajosSimples(d, h) {
 const MAX_FILAS = 4;
 const cuando = (it, h) => {
   const n = it.vencido ? it.diasAtraso || diasEntre(it.fecha, h) : 0;
-  return n > 0 ? html`<span class="in-corta__rojo">Vencido hace ${dias(n)}</span>` : it.fecha <= h ? 'Hoy' : `${formatoCorto(it.fecha)}${it.extra?.fechaFin ? ` al ${formatoCorto(it.extra.fechaFin)}` : ''}`;
+  return n > 0 ? html`<span class="in-corta__rojo">Vencido hace ${dias(n)}</span>` : it.fecha <= h ? 'Hoy' : `${formatoCorto(it.fecha)}${it.extra?.fechaFin ? ` ${conAl(it.extra.fechaFin)}` : ''}`;
 };
 const filaBase = (nombre, sub, der) => html`<div class="in-corta">${nombre(html`<span class="in-corta__sub">${sub}</span>`)}${der}</div>`;
 const iconoWa = (enlace, nombre) => html`<a class="in-icono" href="${enlace}" target="_blank" rel="noopener" aria-label="Abrir WhatsApp de ${nombre}">${icono('whatsapp', { tam: 22 })}</a>`;

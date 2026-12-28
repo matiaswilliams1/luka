@@ -1,5 +1,5 @@
 // «Me pagaron, repartir»: qué falta por repartir, la propuesta y las cuentas de las partes. Módulo puro.
-import { sumarDias, sumarMeses, formatoCorto } from './fechas.js';
+import { sumarDias, sumarMeses, formatoCorto, conDel } from './fechas.js';
 import { valorParte, validarPartes, resumenEquipo } from './equipo.js';
 import { fechasRecurrentes } from './recurrentes.js';
 import { fechasDeudas } from './deudas.js';
@@ -117,7 +117,7 @@ export function proponerMetas(metas, libre) {
 export function textoDespues(L, sinPoner = []) {
   if (sinPoner.length) return { texto: `Falta saber cuánto tienes en ${nombresCuentas(sinPoner)}. Ponlo en Inicio para saber cuánto puedes gastar.`, falta: false };
   const f = textoFalta(L);
-  if (f.falta > 0) return { texto: `No alcanza: te faltan ${formatoPesos(f.falta)} para lo que vence antes del ${formatoCorto(L.hz.hasta)}`, falta: true };
+  if (f.falta > 0) return { texto: `No alcanza: te faltan ${formatoPesos(f.falta)} para lo que vence antes ${conDel(L.hz.hasta)}`, falta: true };
   return { texto: `Después de esto puedes gastar ${formatoPesos(Math.max(0, L.libre))}${L.libre < 0 ? `. ${f.texto}` : ''}`, falta: false };
 }
 

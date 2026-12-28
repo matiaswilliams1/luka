@@ -6,7 +6,7 @@ import {
 import { formatoPesos, formatoMiles, leerPesos, revisarPesos } from '../core/dinero.js';
 import { enlaceWhatsApp, enlaceWhatsAppLibre, textoCobroPrestamo, textoAbono, textoQueda, textoNoAbono, debeEnTotal } from '../core/clientes.js';
 import { fiadosAbiertos } from '../core/fiado.js';
-import { esFechaValida, formatoCorto, hoy, sumarDias } from '../core/fechas.js';
+import { esFechaValida, formatoCorto, hoy, sumarDias, conEl } from '../core/fechas.js';
 import {
   estadoPrestamo, pagoSugerido, cuotasQueDebe, validarPago, vistaPreviaPago, textoVistaPago, marcarPerdida, cuentaParaCobro as cuentaCobroDe,
   crearPago, crearNoPago, crearDescuento, chipsPago, puedeMarcarNoPago,
@@ -114,7 +114,7 @@ export async function noPago(prestamoId) {
   const { p, pagos, hoyF } = ctx;
   if (p.estado === 'renovado') { toast(AVISO_RENOVADO, { tipo: 'info' }); return; }
   if (!puedeMarcarNoPago(p, hoyF)) {
-    if (p.fechaPrimeraCuota && hoyF < p.fechaPrimeraCuota) toast(`Todavía no le toca: la primera cuota es el ${formatoCorto(p.fechaPrimeraCuota)}`, { tipo: 'info' });
+    if (p.fechaPrimeraCuota && hoyF < p.fechaPrimeraCuota) toast(`Todavía no le toca: la primera cuota es ${conEl(p.fechaPrimeraCuota)}`, { tipo: 'info' });
     else toast('Esta cuenta no tiene cuotas: no se marca «No pagó»', { tipo: 'info' });
     return;
   }

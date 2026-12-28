@@ -8,7 +8,7 @@ import {
 import { registrarPantalla } from '../ui/router.js';
 import { ayuda } from '../ui/ayuda.js';
 import { formatoPesos, formatoMiles, leerPesos } from '../core/dinero.js';
-import { formatoFecha, diasEntre, hoy, sumarDias, formatoRelativo } from '../core/fechas.js';
+import { formatoFecha, diasEntre, hoy, sumarDias, formatoRelativo, conEl } from '../core/fechas.js';
 import { calcularComision, validarComision, cobrarComision, porCobrar } from '../core/comisiones.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta } from './cuentas.js';
 import { cuentaPorDefecto, opcionesClientes, conectarNuevoCliente } from './inventario.js';
@@ -69,7 +69,7 @@ function renderComisiones(cont) {
       ${cobradas.length ? html`<div class="pila pila--chica">
         <div class="seccion-titulo">Cobradas</div>
         <div class="lista">${cobradas.map((c) => fila({
-          titulo: c.descripcion, subtitulo: [c.deQuien, `cobrada el ${formatoFecha(c.fechaCobro)}`, tuParte(c)].filter(Boolean).join(' · '),
+          titulo: c.descripcion, subtitulo: [c.deQuien, `cobrada ${conEl(c.fechaCobro)}`, tuParte(c)].filter(Boolean).join(' · '),
           derecha: html`<div class="derecha">${cifra(c.valor, { tam: 's' })}<div>${etiqueta('Cobrada', 'ok')}</div></div>`,
           avatar: '✅', attrs: { 'data-accion': 'editar', 'data-id': c.id },
         }))}</div>

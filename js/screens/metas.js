@@ -2,7 +2,7 @@
 import { registrarPantalla, ir } from '../ui/router.js';
 import { html, montar, delegar, boton, cifra, etiqueta, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado, abrirHoja, leerFormulario, mostrarErrores, confirmar, toast, celebrar } from '../ui/ui.js';
 import * as store from '../data/store.js';
-import { hoy, formatoFecha } from '../core/fechas.js';
+import { hoy, formatoFecha, conEl } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
 import { saldoCuenta, capitalTotal } from '../core/capital.js';
 import { progresoMeta, validarMeta, validarAporte, cambioEstadoMeta, excesoAporte, sumaAportes, apartadoMetas, excesoApartado } from '../core/metas.js';
@@ -81,7 +81,7 @@ function tarjetaMeta(m, d, h) {
       </div>
       ${barraMeta(p)}
       <div class="mo-meta__cifras"><span>${formatoPesos(p.ahorrado)}</span><span class="texto-2">de ${formatoPesos(m.objetivo)}</span></div>
-      <div class="texto-2 mo-pequeno">${m.estado === 'activa' ? textoRitmo(p) : (m.fechaCumplida ? `Cumplida el ${formatoFecha(m.fechaCumplida)}` : '')}</div>
+      <div class="texto-2 mo-pequeno">${m.estado === 'activa' ? textoRitmo(p) : (m.fechaCumplida ? `Cumplida ${conEl(m.fechaCumplida)}` : '')}</div>
     </a>`;
 }
 

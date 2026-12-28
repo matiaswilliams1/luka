@@ -5,7 +5,7 @@ import {
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos } from '../core/dinero.js';
-import { formatoFecha, hoy, sumarDias } from '../core/fechas.js';
+import { formatoFecha, hoy, sumarDias, conEl } from '../core/fechas.js';
 import { estadoPrestamo, calcularPorcentaje, puedeMarcarNoPago, tituloCreditoTexto, lineaCuentaAbierta } from '../core/prestamos.js';
 import { tasaReal, tasaVisible } from '../core/tasa.js';
 import { palabrasCredito } from '../core/perfil.js';
@@ -125,7 +125,7 @@ function renderLista(cont) {
   $('[data-busca]', raiz)?.addEventListener('input', (ev) => { busqueda = ev.target.value; montar($('[data-lista]', raiz), filas()); });
 }
 
-const textoRenovado = (p) => `Renovado${p.fechaEstado ? ` el ${formatoFecha(p.fechaEstado)}` : ''} · sigue en el préstamo nuevo`;
+const textoRenovado = (p) => `Renovado${p.fechaEstado ? ` ${conEl(p.fechaEstado)}` : ''} · sigue en el préstamo nuevo`;
 
 function subtituloFila(p, est, hoyF) {
   if (est.estado === 'renovado') return textoRenovado(p);
@@ -176,7 +176,7 @@ function renderDetalle(cont, { id } = {}) {
   const nuevo = p.renovadoEn ? store.obtener('prestamos', p.renovadoEn) : null;
   const CADA = { unica: 'una sola vez', semanal: 'semanal', mensual: 'mensual' };
   const moraPactada = !abierta && !cerrado && p.mora?.porcentaje > 0 && est.fechaCierre
-    ? `${String(p.mora.porcentaje).replace('.', ',')} % ${CADA[p.mora.periodicidad] || 'mensual'}, desde el ${formatoFecha(sumarDias(est.fechaCierre, 1))}` : '';
+    ? `${String(p.mora.porcentaje).replace('.', ',')} % ${CADA[p.mora.periodicidad] || 'mensual'}, desde ${conEl(sumarDias(est.fechaCierre, 1))}` : '';
   const dato = (rotulo, valor) => html`<div class="p-dato"><div class="texto-3">${rotulo}</div><div class="negrita">${valor}</div></div>`;
   const esVenta = p.origen === 'venta' || !!p.fiado;
   const gananciaTexto = est.ganancia == null
@@ -238,8 +238,8 @@ function renderDetalle(cont, { id } = {}) {
 
       ${!tv.corto && est.ganancia > 0 ? html`<details class="n-detalles"><summary>Más detalles</summary><div class="p-resumen">${dato('Tasa efectiva anual', tv.anualTexto || 'No disponible')}</div></details>` : ''}
 
-      ${p.estado === 'perdida' ? html`<div class="banner banner--info">Anotado como «ya no me va a pagar» el ${formatoFecha(p.fechaEstado)}${p.motivoPerdida ? html`. Motivo: ${p.motivoPerdida}` : ''}.</div>` : ''}
-      ${nuevo ? html`<div class="banner banner--info">Renovado el ${formatoFecha(p.fechaEstado)}. <a href="#/prestamo?id=${nuevo.id}">Ver el préstamo nuevo</a></div>` : ''}
+      ${p.estado === 'perdida' ? html`<div class="banner banner--info">Anotado como «ya no me va a pagar» ${conEl(p.fechaEstado)}${p.motivoPerdida ? html`. Motivo: ${p.motivoPerdida}` : ''}.</div>` : ''}
+      ${nuevo ? html`<div class="banner banner--info">Renovado ${conEl(p.fechaEstado)}. <a href="#/prestamo?id=${nuevo.id}">Ver el préstamo nuevo</a></div>` : ''}
       ${viejo ? html`<div class="banner banner--info">Viene de una renovación. <a href="#/prestamo?id=${viejo.id}">Ver el préstamo anterior</a></div>` : ''}
 
       <div class="pila pila--chica">

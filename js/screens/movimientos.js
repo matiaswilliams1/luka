@@ -29,7 +29,7 @@ function diaTexto(f, hoyF) {
   if (f === hoyF) return 'Hoy';
   if (f === sumarDias(hoyF, -1)) return 'Ayer';
   if (!f) return 'Sin fecha';
-  return `${NOMBRES_DIAS[diaSemana(f)]} ${formatoCorto(f)}${f.slice(0, 4) !== hoyF.slice(0, 4) ? ` ${f.slice(0, 4)}` : ''}`;
+  return `${NOMBRES_DIAS[diaSemana(f)]} ${formatoCorto(f, hoyF)}`;
 }
 
 function aviso(hoyF) {

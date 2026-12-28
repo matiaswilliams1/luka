@@ -1,6 +1,6 @@
 // «Quedó de pagar el viernes»: solo una nota con fecha. No cambia cuotas, saldo, atraso ni recargo. Módulo puro.
 import { estadoPrestamo } from './prestamos.js';
-import { sumarDias, diasEntre, diaSemana, formatoCorto } from './fechas.js';
+import { sumarDias, diasEntre, diaSemana, formatoCorto, conEl } from './fechas.js';
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 
@@ -16,7 +16,7 @@ export function promesaVigente(prestamo, pagos, hoy) {
 
 export function cuandoPromesa(fecha, hoy) {
   const n = diasEntre(hoy, fecha);
-  return n === 0 ? 'hoy' : n === 1 ? 'mañana' : n === -1 ? 'ayer' : Math.abs(n) <= 6 ? `el ${DIAS[diaSemana(fecha)]}` : `el ${formatoCorto(fecha)}`;
+  return n === 0 ? 'hoy' : n === 1 ? 'mañana' : n === -1 ? 'ayer' : conEl(fecha, hoy);
 }
 
 export function textoPromesa(promesa, hoy) {

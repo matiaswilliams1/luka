@@ -3,7 +3,7 @@ import * as store from '../data/store.js';
 import { mostrarNegocio, negocioAlGuardar, perfilesDe, PERFILES_GUIA } from '../core/perfil.js';
 import { html, $, toast, confirmar, mostrarErrores, boton, cifra, fila, listaVacia, campoTexto, campoDinero, campoFecha, campoArea, selector, segmentado, etiqueta, signo } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
-import { hoy, formatoCorto, sumarDias } from '../core/fechas.js';
+import { hoy, formatoCorto, sumarDias, conEl, conDel } from '../core/fechas.js';
 import { formatoPesos, revisarPesos } from '../core/dinero.js';
 import { normalizarRecurrente, validarRecurrente, totalMensual, siguienteFecha, categoriaPorNombre, fijoDuplicado, marcarHecho, loQueFalta, cuentaDelFijo } from '../core/recurrentes.js';
 import { elegirCuenta } from '../ui/saldo.js';
@@ -32,7 +32,7 @@ export async function abrirAbono(recId) {
   return hojaForm({
     titulo: `Pagué una parte de ${rec.nombre}`,
     contenido: html`<form class="pila" novalidate>
-      <p class="texto-2">Te faltan ${formatoPesos(p.falta)}${p.abonado > 0 ? ` de ${formatoPesos(rec.valor)}` : ''} del pago del ${formatoCorto(p.fecha)}.</p>
+      <p class="texto-2">Te faltan ${formatoPesos(p.falta)}${p.abonado > 0 ? ` de ${formatoPesos(rec.valor)}` : ''} del pago ${conDel(p.fecha)}.</p>
       ${campoDinero({ nombre: 'valor', etiqueta: '¿Cuánto pagaste?', requerido: true, attrs: { autofocus: true } })}
       <p class="texto-2" data-queda aria-live="polite"></p>
       ${selector({ nombre: 'cuentaId', etiqueta: 'Lo pagué con', valor: cuentaDelFijo(d, rec), opciones: opcionesCuentas(d), requerido: true })}
@@ -194,12 +194,12 @@ async function abrir(editado, tipoIni) {
         // Correr la fecha no pierde lo abonado. Bajar el valor puede dejarlo pagado: se dice y no se guarda la fecha, por si fue un error al teclear.
         if (antes !== r.proximaFecha) for (const m of store.datos().movimientos.filter((x) => x.parcial && x.recurrenteId === r.id && x.recurrenteFecha === fechaIni)) await store.actualizar('movimientos', m.id, { recurrenteFecha: r.proximaFecha });
         const p = loQueFalta(r, store.datos().movimientos);
-        if (p.fecha !== r.proximaFecha) aviso = `Guardado. Con lo que abonaste queda pagado: sigue el ${formatoCorto(p.fecha)}`;
+        if (p.fecha !== r.proximaFecha) aviso = `Guardado. Con lo que abonaste queda pagado: sigue ${conEl(p.fecha)}`;
         else if (p.abonado > 0) aviso = `Cambios guardados. Te faltan ${formatoPesos(p.falta)}`;
       }
       // Con «El 15 y a fin de mes», otra fecha se corre al siguiente día de pago: se dice.
-      if (campos.proximaFecha !== fecha && !yaPagado) toast(`Guardado: la próxima es el ${formatoCorto(r.proximaFecha)} (15 o fin de mes)`, { tipo: 'ok', duracion: 6000 });
-      else toast(editado ? aviso : (yaPagado ? `Listo: aparecerá en Inicio el ${formatoCorto(r.proximaFecha)}` : (r.proximaFecha <= hoy() ? 'Listo: ya está en Inicio' : 'Listo: aparecerá en Inicio cuando se acerque su fecha')), { tipo: 'ok' });
+      if (campos.proximaFecha !== fecha && !yaPagado) toast(`Guardado: la próxima es ${conEl(r.proximaFecha)} (15 o fin de mes)`, { tipo: 'ok', duracion: 6000 });
+      else toast(editado ? aviso : (yaPagado ? `Listo: aparecerá en Inicio ${conEl(r.proximaFecha)}` : (r.proximaFecha <= hoy() ? 'Listo: ya está en Inicio' : 'Listo: aparecerá en Inicio cuando se acerque su fecha')), { tipo: 'ok' });
       cerrar(r.id);
     });
   });

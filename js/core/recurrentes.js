@@ -1,5 +1,5 @@
 // Gastos e ingresos que se repiten (arriendo, Netflix, honorarios fijos…). Módulo puro.
-import { sumarDias, sumarMeses, diasEntre, esFechaValida, formatoCorto } from './fechas.js';
+import { sumarDias, sumarMeses, diasEntre, esFechaValida, formatoCorto, conEl } from './fechas.js';
 import { formatoPesos } from './dinero.js';
 import { cuentaQueAlcance } from './capital.js';
 import { fechaPagoEquipo } from './equipo.js';
@@ -238,7 +238,7 @@ export function fechasRecurrentes(datos, { desde, hasta, hoy }) {
       out.push({
         clave: `rec-salto:${r.id}:${hoy}`, modulo: 'personal', tipo: gasto ? 'pago' : 'cobro', fecha: hoy,
         titulo: r.nombre, detalle: '', monto: r.valor, vencido: false, ruta: 'recurrentes', enCalendario: false, acciones: [],
-        marca: { texto: `Saltado ${r.frecuencia === 'dos-al-mes' ? 'esta vez' : 'este mes'} · vuelve el ${formatoCorto(r.proximaFecha)}`, tono: 'neutro', deshacer: 'deshacer' },
+        marca: { texto: `Saltado ${r.frecuencia === 'dos-al-mes' ? 'esta vez' : 'este mes'} · vuelve ${conEl(r.proximaFecha, hoy)}`, tono: 'neutro', deshacer: 'deshacer' },
         extra: { recId: r.id },
       });
     }

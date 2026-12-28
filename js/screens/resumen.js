@@ -5,7 +5,7 @@ import * as store from '../data/store.js';
 import * as registro from '../modulos/registro.js';
 import { flujosCaja } from '../core/capital.js';
 import { semanaDe, resumenSemanal } from '../core/resumen.js';
-import { hoy, sumarDias, diasEntre, formatoCorto, esFechaValida } from '../core/fechas.js';
+import { hoy, sumarDias, diasEntre, formatoCorto, esFechaValida, conDel, conAl } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
 import { ayuda } from '../ui/ayuda.js';
 import { gananciaNegocios, prestadoPorCobrar } from '../core/reportes.js';
@@ -40,7 +40,7 @@ export function tarjetaResumen(r, semana, categorias = []) {
   const ganancia = (r.ganancia || []).length ? html`<h3 class="tarjeta__titulo mo-resumen__plata">Ganancia por negocio</h3>${bloqueGanancia(r.ganancia)}` : '';
   return html`
     <section class="tarjeta mo-resumen" aria-label="Resumen de la semana">
-      <div class="mo-resumen__tit">Semana del ${formatoCorto(semana.desde)} al ${formatoCorto(semana.hasta)} ${ayuda('resumen-semanal')}</div>
+      <div class="mo-resumen__tit">Semana ${conDel(semana.desde)} ${conAl(semana.hasta)} ${ayuda('resumen-semanal')}</div>
       ${primeroGanancia ? ganancia : ''}
       <h3 class="tarjeta__titulo mo-resumen__plata">Tu plata esta semana</h3>
       ${bloquePlata(r)}
@@ -74,7 +74,7 @@ registrarPantalla('resumen', {
       <div class="pila pila--grande">
         <div class="mo-semana-nav">
           <a class="btn btn--secundario btn--chico" href="#/resumen?semana=${antes}" aria-label="Semana anterior">‹ Anterior</a>
-          <span class="negrita">${esActual ? 'Esta semana (en curso)' : 'Semana del ' + formatoCorto(semana.desde)}</span>
+          <span class="negrita">${esActual ? 'Esta semana (en curso)' : 'Semana ' + conDel(semana.desde)}</span>
           ${hayDespues ? html`<a class="btn btn--secundario btn--chico" href="#/resumen?semana=${despues}" aria-label="Semana siguiente">Siguiente ›</a>` : ''}
         </div>
         ${r

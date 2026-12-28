@@ -1,6 +1,6 @@
 // Luka$ — cifras del Inicio por perfil (puro, sin DOM).
 import { estadoDeuda, faltaDelPlanMes } from './deudas.js';
-import { sumarDias, sumarMeses, diasEntre, formatoCorto } from './fechas.js';
+import { sumarDias, sumarMeses, diasEntre, formatoCorto, conEl, conDel, mayus } from './fechas.js';
 import { capitalTotal, flujosCaja } from './capital.js';
 import { estadoProducto, porProducto } from './inventario.js';
 import { siguienteFecha, loQueFalta } from './recurrentes.js';
@@ -99,7 +99,7 @@ export function agruparDiarias(items, datos, hoy, dias = 7) {
     const [a] = g, fin = g[g.length - 1].fecha;
     const iguales = g.every((x) => x.monto === a.monto);
     return { ...a, clave: `${a.clave}:diarias`, titulo: `${g.length} cuotas${iguales ? ` de ${formatoPesos(a.monto)}` : ''} a ${diarias.get(a.extra.deudaId).acreedor}`,
-      detalle: `una cada día, hasta el ${formatoCorto(fin)}`, monto: g.reduce((s, x) => s + x.monto, 0), acciones: [], extra: { ...a.extra, fechaFin: fin } };
+      detalle: `una cada día, hasta ${conEl(fin, hoy)}`, monto: g.reduce((s, x) => s + x.monto, 0), acciones: [], extra: { ...a.extra, fechaFin: fin } };
   });
 }
 
@@ -141,12 +141,12 @@ export const ultimoPagoDeHoy = (pagos, prestamoId, hoy) => vivos(pagos)
 
 // X32: cuando no alcanza, la frase dice la causa de verdad: metas, cuentas en negativo o pagos.
 // Devuelve la cifra que se muestra grande (`falta`, 0 si no hace falta plata para pagos) y su frase.
-export function textoFalta({ libre, apartado = 0, descontado = 0, hz }) {
+export function textoFalta({ libre, apartado = 0, descontado = 0, hz }, hoy) {
   if (!(libre < 0)) return { falta: 0, texto: '' };
   const falta = -(libre + apartado); // sin contar las metas
   if (falta <= 0) return { falta: 0, texto: `Apartaste en metas ${formatoPesos(-libre)} más de lo que tienes libre` };
   if (!(descontado > 0)) return { falta: 0, texto: `Tus cuentas están ${formatoPesos(falta)} por debajo de cero` };
-  return { falta, texto: `para cubrir lo que vence antes ${hz?.ingreso ? 'de tu próximo ingreso' : `del ${formatoCorto(hz.hasta)}`}${apartado > 0 ? ', sin contar lo apartado en metas' : ''}` };
+  return { falta, texto: `para cubrir lo que vence antes ${hz?.ingreso ? 'de tu próximo ingreso' : `${conDel(hz.hasta, hoy)}`}${apartado > 0 ? ', sin contar lo apartado en metas' : ''}` };
 }
 
 // Un sueldo, pensión o mesada «te llega»: nadie te lo está debiendo.
@@ -169,7 +169,7 @@ export function fraseCobros(hoyItems, vienen, hoy, recurrentes) {
       alDia.length ? fraseCobro('Hoy', alDia, recurrentes) : ''].filter(Boolean).join(' ');
   }
   const c = proximoCobro(vienen, hoy);
-  return c ? fraseCobro(`El ${formatoCorto(c.fecha)}`, c.items, recurrentes) : '';
+  return c ? fraseCobro(`${mayus(conEl(c.fecha, hoy))}`, c.items, recurrentes) : '';
 }
 
 // Lo primero que te van a pagar: todo lo que se cobra ese mismo día.

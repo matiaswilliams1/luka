@@ -8,7 +8,7 @@ import {
 import { registrarPantalla, ir } from '../ui/router.js';
 import { ayuda } from '../ui/ayuda.js';
 import { formatoPesos, formatoPorcentaje, formatoMiles, leerPesos } from '../core/dinero.js';
-import { esFechaValida, formatoFecha, formatoCorto, sumarDias, hoy } from '../core/fechas.js';
+import { esFechaValida, formatoFecha, formatoCorto, sumarDias, hoy, conEl } from '../core/fechas.js';
 import { nuevoId } from '../data/esquema.js';
 import { normalizarNombre } from '../core/nota.js';
 import { calcularPorcentaje, calcularTotal, calcularCuota, validarPrestamo, cronograma, fechaCierre, estadoPrestamo } from '../core/prestamos.js';
@@ -508,7 +508,7 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
         ${filaVivo('Costo por unidad de esta compra', formatoPesos(Math.round(valor / u)))}
         <div class="ng-vivo__fila"><span class="texto-2">Costo promedio queda en ${ayuda('costo-promedio')}</span><b>${formatoPesos(Math.round(e.costoPromedio))}</b></div>
         ${filaVivo('Tendrás', unidadesTexto(e.unidades))}
-        ${modoPago() === 'deuda' && !cuotasEnDeudas && prov && esFechaValida(F('fechaPago').value) ? html`<div class="ng-vivo__fila"><b>Le quedas debiendo a ${prov} · pagas el ${formatoCorto(F('fechaPago').value)}</b></div>` : ''}`);
+        ${modoPago() === 'deuda' && !cuotasEnDeudas && prov && esFechaValida(F('fechaPago').value) ? html`<div class="ng-vivo__fila"><b>Le quedas debiendo a ${prov} · pagas ${conEl(F('fechaPago').value)}</b></div>` : ''}`);
     };
     const sincronizar = (origen) => {
       const m = modoPago();
@@ -626,7 +626,7 @@ export async function abrirCompra({ productoId = null, id = null } = {}) {
         } else {
           const [[, mid]] = await guardarCompraNueva({ producto: p, unidades, valor, fecha: v.fecha, nota: base.nota, deuda });
           celebrar('¡Compra registrada!');
-          toast(`Quedas debiendo ${formatoPesos(valor)} a ${proveedor}. Paga el ${formatoCorto(fechaPago)}`, { tipo: 'ok', duracion: 5000 });
+          toast(`Quedas debiendo ${formatoPesos(valor)} a ${proveedor}. Paga ${conEl(fechaPago)}`, { tipo: 'ok', duracion: 5000 });
           cerrar(mid);
         }
         return;

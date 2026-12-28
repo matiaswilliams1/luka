@@ -7,7 +7,7 @@ import {
 } from '../ui/ui.js';
 import * as store from '../data/store.js';
 import * as auth from '../data/auth.js';
-import { hoy, sumarDias, formatoHora } from '../core/fechas.js';
+import { hoy, sumarDias, formatoHora, formatoCorto } from '../core/fechas.js';
 import { horasDeAviso, cambiarAviso, horaLibre } from '../core/ics.js';
 import { descargarRecordatorios, descargarArchivo, pasarAvisos } from '../ui/recordatorios.js';
 import { modulosEfectivos } from '../data/esquema.js';
@@ -18,7 +18,7 @@ import { entrarConGoogle } from './entrada.js';
 import { sonidosPrendidos, ponerSonidos } from '../ui/sonidos.js';
 import { cambiarPin, sacarPin, pintarSeguridad } from './candado.js';
 
-const VERSION_APP = '43'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '44'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
 // «última copia en Drive: hoy 8:14 a. m.» (hora de Bogotá).
@@ -33,8 +33,7 @@ function ultimaCopia() {
   const h = hoy();
   if (dia(t) === h) return `última copia en Drive: hoy ${hora}`;
   if (dia(t) === sumarDias(h, -1)) return `última copia en Drive: ayer ${hora}`;
-  const fecha = t.toLocaleDateString('es-CO', { ...tz, day: 'numeric', month: 'short' }).replace(' de ', ' ').replace('.', '');
-  return `última copia en Drive: ${fecha}, ${hora}`;
+  return `última copia en Drive: ${formatoCorto(dia(t), h)}, ${hora}`;
 }
 
 const porFecha = (a, b) => String(a.createdAt).localeCompare(String(b.createdAt));

@@ -7,7 +7,7 @@ import {
 import { registrarPantalla, ir } from '../ui/router.js';
 import { ayuda } from '../ui/ayuda.js';
 import { formatoPesos, formatoPorcentaje, formatoMiles, revisarPesos } from '../core/dinero.js';
-import { hoy, diasEntre, formatoFecha, formatoCorto, formatoRelativo, sumarDias, sumarMeses, MESES_CORTOS } from '../core/fechas.js';
+import { hoy, diasEntre, formatoFecha, formatoCorto, formatoRelativo, sumarDias, sumarMeses, MESES_CORTOS, conEl, conDel } from '../core/fechas.js';
 import { tasaVisible } from '../core/tasa.js';
 import { estadoProducto } from '../core/inventario.js';
 import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
@@ -80,12 +80,12 @@ function resultadoPlan(items, presupuesto, h, automatico = false, atrasado = 0) 
     if (por.get(id)?.tipo === 'tarjeta') {
       const p = tarjetas.get(id);
       if (!p) return { texto: '' };
-      if (p.cubierto) return { texto: `ya pagaste el mínimo del ${formatoCorto(p.fecha)}` };
-      if (p.atrasado) return { fecha: p.fecha, texto: `atrasado ${formatoPesos(p.atrasado)}${p.despues ? ` y ${formatoPesos(p.despues.valor)} el ${formatoCorto(p.despues.fecha)}` : ''}` };
-      return { fecha: p.fecha, texto: `paga ${formatoPesos(p.pagaTotal ? p.total : p.minimo)} el ${formatoCorto(p.fecha)}` };
+      if (p.cubierto) return { texto: `ya pagaste el mínimo ${conDel(p.fecha)}` };
+      if (p.atrasado) return { fecha: p.fecha, texto: `atrasado ${formatoPesos(p.atrasado)}${p.despues ? ` y ${formatoPesos(p.despues.valor)} ${conEl(p.despues.fecha)}` : ''}` };
+      return { fecha: p.fecha, texto: `paga ${formatoPesos(p.pagaTotal ? p.total : p.minimo)} ${conEl(p.fecha)}` };
     }
     const e = estadoDeuda(d.deudas.find((x) => x.id === id), d.pagosDeuda, h), c = e.proximaCuota;
-    const sigue = c ? `${formatoPesos(c.faltante)} el ${formatoCorto(c.fecha)}` : '';
+    const sigue = c ? `${formatoPesos(c.faltante)} ${conEl(c.fecha)}` : '';
     return { fecha: c?.fecha, texto: e.vencido > 0 ? `atrasado ${formatoPesos(e.vencido)}${sigue ? ` y ${sigue}` : ''}` : sigue ? `paga ${sigue}` : '' };
   };
   const enFila = (a) => real(a.id).fecha?.slice(0, 7) === a.mes;
@@ -147,9 +147,9 @@ async function renderDeudas(cont) {
   tarjetas.sort((a, b) => ordenDe(a.t).localeCompare(ordenDe(b.t)));
   const textoPagoTarjeta = (p) => {
     if (!p) return 'Sin pago pendiente';
-    if (p.cubierto) return `Ya pagaste el mínimo del ${formatoCorto(p.fecha)}`;
-    if (p.atrasado) return html`${etiqueta('Atrasada', 'peligro')} · ${formatoPesos(p.atrasado)}${p.despues ? ` y ${formatoPesos(p.despues.valor)} el ${formatoCorto(p.despues.fecha)}` : ''}`;
-    return `Paga ${formatoPesos(p.pagaTotal ? p.total : p.minimo)} el ${formatoCorto(p.fecha)}${p.estimado ? ' (aprox.)' : ''}`;
+    if (p.cubierto) return `Ya pagaste el mínimo ${conDel(p.fecha)}`;
+    if (p.atrasado) return html`${etiqueta('Atrasada', 'peligro')} · ${formatoPesos(p.atrasado)}${p.despues ? ` y ${formatoPesos(p.despues.valor)} ${conEl(p.despues.fecha)}` : ''}`;
+    return `Paga ${formatoPesos(p.pagaTotal ? p.total : p.minimo)} ${conEl(p.fecha)}${p.estimado ? ' (aprox.)' : ''}`;
   };
 
   const esteMes = mes.total > 0 || pag.debes > 0 || pag.bajado > 0 ? html`<div class="tarjeta pila pila--chica">
@@ -167,7 +167,7 @@ async function renderDeudas(cont) {
           derecha: html`<span class="dt-der">${formatoPesos(cap)}${etiqueta(textoEstado[e.estado], tonoEstado[e.estado])}</span>`,
           avatar: x.tipoAcreedor === 'persona' ? '🧑' : iconoBanco(x.acreedor) || (x.tipoAcreedor === 'banco' ? '🏦' : '🧾'), ruta: `deuda?id=${x.id}`,
         }))}</div>` : listaVacia({ icono: '🧾', titulo: 'No tienes deudas anotadas', texto: 'Anota un préstamo del banco o de una persona para ver cuánto falta y cuándo pagar.' })}
-        ${cerradas.length ? html`<details class="detalles"><summary>Ya no las debo (${cerradas.length})</summary><div class="lista">${cerradas.map((x) => fila({ titulo: x.acreedor, subtitulo: x.fechaEstado ? `Ya no la debo desde el ${formatoFecha(x.fechaEstado)}` : 'Ya no la debo', avatar: '🗂️', ruta: `deuda?id=${x.id}` }))}</div></details>` : ''}
+        ${cerradas.length ? html`<details class="detalles"><summary>Ya no las debo (${cerradas.length})</summary><div class="lista">${cerradas.map((x) => fila({ titulo: x.acreedor, subtitulo: x.fechaEstado ? `Ya no la debo desde ${conEl(x.fechaEstado)}` : 'Ya no la debo', avatar: '🗂️', ruta: `deuda?id=${x.id}` }))}</div></details>` : ''}
       </section>`;
   const lasTarjetas = html`
       <section class="pila pila--chica">
@@ -562,7 +562,7 @@ export function abrirFormDeuda({ id = null } = {}) {
       // Una sola pregunta con los dos pagos completos: decir que sí saca el gasto fijo; cerrar la ventana deja los dos.
       if (rec && !(await confirmar({
         titulo: '¿Es el mismo pago?',
-        mensaje: `Ya tienes el gasto fijo «${rec.nombre}» de ${formatoPesos(rec.valor)}${rec.proximaFecha ? ` el ${formatoCorto(rec.proximaFecha)}` : ''}. ¿Es la misma cuota de «${campos.acreedor}», de ${formatoPesos(campos.valorCuota)}${campos.fechaPrimeraCuota ? ` el ${formatoCorto(campos.fechaPrimeraCuota)}` : ''}? Si es el mismo, queda solo la deuda y ese gasto fijo sale de tu lista.`,
+        mensaje: `Ya tienes el gasto fijo «${rec.nombre}» de ${formatoPesos(rec.valor)}${rec.proximaFecha ? ` ${conEl(rec.proximaFecha)}` : ''}. ¿Es la misma cuota de «${campos.acreedor}», de ${formatoPesos(campos.valorCuota)}${campos.fechaPrimeraCuota ? ` ${conEl(campos.fechaPrimeraCuota)}` : ''}? Si es el mismo, queda solo la deuda y ese gasto fijo sale de tu lista.`,
         aceptar: 'Sí, es el mismo', cancelar: 'No, son dos pagos',
       }))) rec = null;
       const g = x ? await store.actualizar('deudas', x.id, campos) : await store.crear('deudas', campos);
@@ -632,7 +632,7 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
       const faltan = `Te faltan ${formatoPesos(despues.saldo)} en cuotas${tasaDeuda(y).fuente === 'sin-interes' ? '' : ' (con intereses)'}`;
       // Lo que debes hoy antes de este pago, y cuánto de eso son intereses de los días corridos.
       const di = interesesDeLosDias(y, otros, h);
-      const explica = di.valor > 0 ? ` (incluye ${formatoPesos(di.valor)} de intereses de ${di.dias} día${di.dias === 1 ? '' : 's'} desde el ${formatoCorto(di.desde)})` : '';
+      const explica = di.valor > 0 ? ` (incluye ${formatoPesos(di.valor)} de intereses de ${di.dias} día${di.dias === 1 ? '' : 's'} desde ${conEl(di.desde)})` : '';
       const ay = di.valor > 0 ? ayuda('intereses-dias') : '';
       const linea = v > 0 && despues.saldo === 0 ? `Con esto la deuda queda pagada${v > antesHoy ? `. Hoy debes ${formatoPesos(antesHoy)}: con eso basta` : ''}`
         : v > 0 ? html`<strong>Después de este pago debes ${formatoPesos(debeHoy)}</strong><br>Hoy debes ${formatoPesos(antesHoy)}${explica}`

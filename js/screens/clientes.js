@@ -6,7 +6,7 @@ import {
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos } from '../core/dinero.js';
-import { hoy, formatoCorto, formatoFecha } from '../core/fechas.js';
+import { hoy, formatoCorto, formatoFecha, conEl, saludo } from '../core/fechas.js';
 import { estadoPrestamo, lineaCuentaAbierta } from '../core/prestamos.js';
 import { porDevolver } from '../core/inventario.js';
 import {
@@ -156,7 +156,7 @@ function renderCliente(cont, { id } = {}) {
 
   // Lo más urgente de cobrar (préstamo, venta o servicio) y los textos de WhatsApp.
   const persona = quienMeDebe(d, hoyF).personas.find((x) => x.clienteId === id) || null;
-  const wa = enlaceWhatsAppLibre(c.telefono, persona ? textoCobroPersona(persona, hoyF) : `Hola ${nombreSaludo(c.nombre, c.trato)}`);
+  const wa = enlaceWhatsAppLibre(c.telefono, persona ? textoCobroPersona(persona, hoyF) : `${saludo()}, ${nombreSaludo(c.nombre, c.trato)}`);
   const textoCuenta = textoEstadoCuenta(d, id, hoyF, { palabra: palabras.singular.toLowerCase() });
   const anual = resumenAnualCliente(d, id, hoyF);
   const historial = historialCliente(d, id, { palabra: palabras.singular.toLowerCase() });
@@ -229,7 +229,7 @@ function renderCliente(cont, { id } = {}) {
         <div class="seccion-titulo">Trabajos por cobrar · ${formatoPesos(debe.totalServicios)}</div>
         <div class="lista">${debe.servicios.map((s) => html`<div class="cb-servicio">
           <div class="cb-servicio__fila">
-            <div><div class="negrita">${s.descripcion}</div><div class="texto-3">${formatoPesos(s.valor)} · ${s.fechaVence ? 'vence el ' + formatoCorto(s.fechaVence) : 'sin fecha de cobro'}</div></div>
+            <div><div class="negrita">${s.descripcion}</div><div class="texto-3">${formatoPesos(s.valor)} · ${s.fechaVence ? 'vence ' + conEl(s.fechaVence) : 'sin fecha de cobro'}</div></div>
             ${boton('Me pagó', { variante: 'cobra', chico: true, attrs: { 'data-accion': 'cobrar-servicio', 'data-id': s.id } })}
           </div>
           ${contacto(s.id)}
@@ -344,7 +344,8 @@ function renderCliente(cont, { id } = {}) {
 }
 
 /** C22: estado de cuenta en pantalla, con WhatsApp, Copiar e Imprimir. */
-export function abrirHojaCuenta(texto, telefono) {
+export function abrirHojaCuenta(borrador, telefono) {
+  const texto = alEnviar(borrador);
   return abrirHoja({
     titulo: 'Estado de cuenta',
     ancho: 'ancho',
@@ -359,7 +360,7 @@ export function abrirHojaCuenta(texto, telefono) {
       const ta = el.querySelector('textarea');
       delegar(el, 'click', '[data-accion]', async (ev, b) => {
         if (b.dataset.accion === 'copiar') {
-          try { await navigator.clipboard.writeText(texto); toast('Copiado. Pégalo en WhatsApp', { tipo: 'ok' }); }
+          try { await navigator.clipboard.writeText(alEnviar(borrador)); toast('Copiado. Pégalo en WhatsApp', { tipo: 'ok' }); }
           catch (e) { ta?.focus(); ta?.select(); toast('Ya está seleccionado: mantén presionado y elige Copiar'); }
         } else if (b.dataset.accion === 'imprimir') {
           document.body.classList.add('imprimiendo-cuenta');

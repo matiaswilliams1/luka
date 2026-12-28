@@ -2,7 +2,7 @@
 import { registrarModulo } from './registro.js';
 import * as store from '../data/store.js';
 import { toast, abrirHoja, html, boton, $ } from '../ui/ui.js';
-import { hoy } from '../core/fechas.js';
+import { hoy, conEl } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
 import { fechasRecurrentes, marcarHecho, loQueFalta, omitir, fechaAlBorrarPago, pedirAdelanto, deshacerSalto, textoAdelantado, cuentaDelFijo } from '../core/recurrentes.js';
 import { transaccionesMovimientos } from '../core/capital.js';
@@ -65,7 +65,7 @@ async function saltar(rec) {
   const desde = rec.proximaFecha;
   const cambios = { ...omitir({ ...rec, proximaFecha: loQueFalta(rec, store.datos().movimientos).fecha }), ultimoSalto: { fecha: hoy(), desde } };
   await store.actualizar('recurrentes', rec.id, cambios);
-  toast(`Saltado ${rec.frecuencia === 'dos-al-mes' ? 'esta vez' : 'este mes'}. Vuelve el ${formatoCorto(cambios.proximaFecha)}`, {
+  toast(`Saltado ${rec.frecuencia === 'dos-al-mes' ? 'esta vez' : 'este mes'}. Vuelve ${conEl(cambios.proximaFecha)}`, {
     tipo: 'ok', duracion: 6000,
     accion: { texto: 'Deshacer', alTocar: async () => {
       try { await store.actualizar('recurrentes', rec.id, { proximaFecha: desde, ultimoSalto: null }); toast('Listo, se deshizo'); }

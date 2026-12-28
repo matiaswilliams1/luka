@@ -89,8 +89,9 @@ export function generarRecordatoriosICS(items, { hora, hoy } = {}) {
       `DTEND;VALUE=DATE:${sinGuiones(sumarDias(it.fecha, 1))}`,
       `SUMMARY:${esc(resumen)}`,
     );
-    if (it.detalle) lineas.push(`DESCRIPTION:${esc(it.detalle)}`);
-    lineas.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(resumen)}`, `TRIGGER:-PT${minutos}M`, 'END:VALARM', 'END:VEVENT');
+    // El evento queda guardado para otro día: un «hoy» o «mañana» de cuando se exportó saldría mal.
+    if (it.detalle && !/\b(hoy|mañana|ayer)\b/i.test(it.detalle)) lineas.push(`DESCRIPTION:${esc(it.detalle)}`);
+    lineas.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(`Mañana: ${resumen}`)}`, `TRIGGER:-PT${minutos}M`, 'END:VALARM', 'END:VEVENT');
   }
   lineas.push('END:VCALENDAR');
   return lineas.flatMap(doblar).join('\r\n') + '\r\n';

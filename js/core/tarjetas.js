@@ -1,6 +1,6 @@
 // Tarjetas de crédito estilo Colombia (valores estimados). Módulo puro: recibe `hoy` como parámetro.
 // NUNCA hay número completo ni CVV: solo los últimos 4 dígitos, opcionales.
-import { esFechaValida, diasEntre, sumarDias, sumarMeses, formatoCorto } from './fechas.js';
+import { esFechaValida, diasEntre, sumarDias, sumarMeses, formatoCorto, conEl, conDel } from './fechas.js';
 import { formatoPesos } from './dinero.js';
 import * as anotar from './anotar.js';
 import { cuentaQueAlcance } from './capital.js';
@@ -126,7 +126,7 @@ export function validarCompraTarjeta({ tarjeta, estado, compra, hoy }) {
   if (!esEntero(compra.valor) || compra.valor < 1) e.valor = 'Escribe un valor mayor que cero';
   if (!esEntero(compra.cuotas) || compra.cuotas < 1 || compra.cuotas > 36) e.cuotas = 'Las cuotas van de 1 a 36';
   if (!esFechaValida(compra.fecha)) e.fecha = 'Fecha no válida';
-  else if (compra.fecha < estado?.desde) e.fecha = `Lo que anotaste que debías el ${formatoCorto(estado.desde)} ya trae las compras de antes`;
+  else if (compra.fecha < estado?.desde) e.fecha = `Lo que anotaste que debías ${conEl(estado.desde, hoy)} ya trae las compras de antes`;
   else if (compra.avance && compra.fecha > hoy) e.fecha = 'La fecha no puede ser futura';
   if (!e.valor && estado && compra.valor > estado.cupoDisponible) e.valor = `Supera tu cupo disponible de ${formatoPesos(estado.cupoDisponible)}`;
   return { ok: Object.keys(e).length === 0, errores: e };
@@ -138,7 +138,7 @@ export function validarPagoTarjeta({ estado, pago, hoy }) {
   else if (estado && pago.valor > estado.saldo) e.valor = `El pago supera el saldo de ${formatoPesos(estado.saldo)}`;
   if (!esFechaValida(pago.fecha)) e.fecha = 'Fecha no válida';
   else if (pago.fecha > hoy) e.fecha = 'La fecha no puede ser futura';
-  else if (pago.fecha < estado?.desde) { e.fecha = `Lo que anotaste que debías el ${formatoCorto(estado.desde)} ya tenía restados los pagos de antes`; delete e.valor; }
+  else if (pago.fecha < estado?.desde) { e.fecha = `Lo que anotaste que debías ${conEl(estado.desde, hoy)} ya tenía restados los pagos de antes`; delete e.valor; }
   if (!pago.cuentaId) e.cuentaId = 'Elige la cuenta de donde salió la plata';
   return { ok: Object.keys(e).length === 0, errores: e };
 }
@@ -492,11 +492,11 @@ export function proximoPagoTarjetas(datos, hoy) {
 }
 
 // «Visa · paga antes del 10 ene · mínimo $350.667» o «Visa · Ya pagaste el mínimo del 20 ene».
-export function textoProximoPago(t) {
-  if (t.atrasado) return `${t.nombre} · Atrasada ${formatoPesos(t.atrasado)}${t.despues ? ` · y ${formatoPesos(t.despues.valor)} el ${formatoCorto(t.despues.fecha)}` : ''}`;
-  if (t.cubierto) return `${t.nombre} · Ya pagaste el mínimo del ${formatoCorto(t.fecha)}`;
-  if (t.pagaTotal && t.total > 0) return `${t.nombre} · paga antes del ${formatoCorto(t.fecha)} · paga el total ${formatoPesos(t.total)}${t.estimado ? ' (aprox.)' : ''}`;
-  return `${t.nombre} · paga antes del ${formatoCorto(t.fecha)} · mínimo ${formatoPesos(t.minimo)}${t.estimado ? ' (aprox.)' : ''}`;
+export function textoProximoPago(t, hoy) {
+  if (t.atrasado) return `${t.nombre} · Atrasada ${formatoPesos(t.atrasado)}${t.despues ? ` · y ${formatoPesos(t.despues.valor)} ${conEl(t.despues.fecha, hoy)}` : ''}`;
+  if (t.cubierto) return `${t.nombre} · Ya pagaste el mínimo ${conDel(t.fecha, hoy)}`;
+  if (t.pagaTotal && t.total > 0) return `${t.nombre} · paga antes ${conDel(t.fecha, hoy)} · paga el total ${formatoPesos(t.total)}${t.estimado ? ' (aprox.)' : ''}`;
+  return `${t.nombre} · paga antes ${conDel(t.fecha, hoy)} · mínimo ${formatoPesos(t.minimo)}${t.estimado ? ' (aprox.)' : ''}`;
 }
 
 export function aportePatrimonio(datos, hoy) {
@@ -537,7 +537,7 @@ export function alertasTarjetas(datos, hoy) {
     } else if (u && est.pendienteMinimo > 0) {
       const dias = diasEntre(hoy, u.fechaLimite);
       if (dias >= 0 && dias <= 3) {
-        out.push({ id: `tarjeta-vence-${t.id}`, tono: 'peligro', emoji: '💳', texto: `Tu tarjeta ${t.nombre} vence ${cuando(dias)}: pago mínimo ${formatoPesos(minimo.valor)}`, ruta: `tarjeta?id=${t.id}`, prioridad: 3 });
+        out.push({ id: `tarjeta-vence-${t.id}`, tono: 'peligro', emoji: '💳', texto: `Tu tarjeta ${t.nombre} vence ${cuando(dias, sumarDias(hoy, Math.max(0, dias)), hoy)}: pago mínimo ${formatoPesos(minimo.valor)}`, ruta: `tarjeta?id=${t.id}`, prioridad: 3 });
       }
     }
     if (est.costoSoloMinimo > 0) {

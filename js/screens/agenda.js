@@ -6,7 +6,7 @@ import { itemsFecha, ejecutar } from '../modulos/registro.js';
 import * as tarjetas from '../core/tarjetas.js';
 import { agruparDiarias, nombreItem } from '../core/inicio.js';
 import { formatoPesos } from '../core/dinero.js';
-import { hoy, sumarDias, diasEntre, formatoCorto, diaSemana, NOMBRES_DIAS } from '../core/fechas.js';
+import { hoy, sumarDias, diasEntre, formatoCorto, diaSemana, NOMBRES_DIAS, conDel } from '../core/fechas.js';
 
 // T8: dos líneas, el título completo (se parte, no se corta) y el monto a la derecha; el botón de la primera acción va aparte.
 const filaItem = (it, h, n) => {
@@ -24,9 +24,9 @@ const filaItem = (it, h, n) => {
   </div>`;
 };
 
-const textoLejana = (t) => {
-  try { const x = tarjetas.textoProximoPago?.(t); if (x) return x; } catch (e) { /* respaldo */ }
-  return `${t.nombre} · paga antes del ${formatoCorto(t.fecha)} · mínimo ${formatoPesos(t.minimo)}${t.estimado ? ' (aprox.)' : ''}`;
+const textoLejana = (t, h) => {
+  try { const x = tarjetas.textoProximoPago?.(t, h); if (x) return x; } catch (e) { /* respaldo */ }
+  return `${t.nombre} · paga antes ${conDel(t.fecha)} · mínimo ${formatoPesos(t.minimo)}${t.estimado ? ' (aprox.)' : ''}`;
 };
 
 // Pinta en `caja` lo atrasado y lo que viene de un tipo ('pago' o 'cobro'). Devuelve cuántas filas hay.
@@ -56,13 +56,13 @@ export function pintarFechas(caja, tipo) {
         </section>` : ''}
       ${dias.map((f) => html`
         <section class="pila pila--chica">
-          <h2 class="seccion-titulo">${f === h ? 'Hoy' : `${NOMBRES_DIAS[diaSemana(f)]} ${formatoCorto(f)}`}</h2>
+          <h2 class="seccion-titulo">${f === h ? 'Hoy' : f === sumarDias(h, 1) ? 'Mañana' : `${NOMBRES_DIAS[diaSemana(f)]} ${formatoCorto(f, h)}`}</h2>
           <div class="lista">${proximos.filter((i) => i.fecha === f).map(fi)}</div>
         </section>`)}
       ${lejanas.length ? html`
         <section class="pila pila--chica">
           <h2 class="seccion-titulo">Más adelante</h2>
-          <div class="lista">${lejanas.map((t) => html`<div class="cb-fila"><a class="cb-fila__enlace" href="#/tarjeta?id=${t.tarjetaId}"><span class="cb-fila__texto"><span class="cb-fila__l1"><span class="cb-fila__titulo">💳 ${textoLejana(t)}</span></span></span></a></div>`)}</div>
+          <div class="lista">${lejanas.map((t) => html`<div class="cb-fila"><a class="cb-fila__enlace" href="#/tarjeta?id=${t.tarjetaId}"><span class="cb-fila__texto"><span class="cb-fila__l1"><span class="cb-fila__titulo">💳 ${textoLejana(t, h)}</span></span></span></a></div>`)}</div>
         </section>` : ''}
     </div>`);
   delegar($('.n-agenda', caja), 'click', '[data-ag-accion]', async (ev, btn) => {

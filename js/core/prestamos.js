@@ -1,5 +1,5 @@
 // Motor de préstamos. Módulo puro: recibe `hoy` como parámetro.
-import { sumarDias, sumarMeses, diasEntre, diaSemana, esFechaValida, compararFechas, formatoCorto, NOMBRES_DIAS, hoy as hoyDe } from './fechas.js';
+import { sumarDias, sumarMeses, diasEntre, diaSemana, esFechaValida, compararFechas, formatoCorto, NOMBRES_DIAS, hoy as hoyDe, conEl } from './fechas.js';
 import { esFestivo } from './festivos.js';
 import { formatoPesos } from './dinero.js';
 import * as anotar from './anotar.js';
@@ -47,7 +47,8 @@ export function normalizarPrestamo(campos, ajustes = {}) {
   const p = {
     arrastre: 0,
     saltar: ajustes.saltarDefecto || 'ninguno',
-    mora: { ...(ajustes.moraDefecto || MORA_FABRICA) },
+    // El 5 % de fábrica no se le cobra a nadie que no lo haya escogido (las ventas en cuotas no traen recargo propio).
+    mora: recargoEscogido(ajustes) ? ajustes.moraDefecto : { ...MORA_FABRICA, porcentaje: 0 },
     parcial: ajustes.parcialDefecto || 'pendiente',
     exceso: ajustes.excesoDefecto || 'adelanta',
     estado: 'activo', fechaEstado: null, motivoPerdida: '',
@@ -303,10 +304,10 @@ export function cobrosDiariosFuturos(datos, { desde, hasta, hoy }, filtro = () =
     // C27: número de clientes y suma salen del MISMO primer día.
     const [fPrimero, dPrimero] = dias[0];
     const n = dPrimero.nombres.length;
-    const cuando = fPrimero === sumarDias(hoy, 1) ? 'Mañana' : fPrimero === hoy ? 'Hoy' : `El ${NOMBRES_DIAS[diaSemana(fPrimero)].slice(0, 3)} ${formatoCorto(fPrimero)}`;
+    const cuando = fPrimero === sumarDias(hoy, 1) ? 'Mañana' : fPrimero === hoy ? 'Hoy' : `El ${NOMBRES_DIAS[diaSemana(fPrimero)].slice(0, 3)} ${formatoCorto(fPrimero, hoy)}`;
     return [{
       clave: `diarios:${desde}:${hasta}`, modulo: 'prestamos', tipo: 'cobro', fecha: desde, titulo: `${cuando} cobras a ${n} · ${formatoPesos(dPrimero.suma)}`,
-      detalle: `${formatoPesos(dPrimero.suma)} por día · hasta el ${formatoCorto(hasta)}`, monto: dPrimero.suma, vencido: false,
+      detalle: `${formatoPesos(dPrimero.suma)} por día · hasta ${conEl(hasta, hoy)}`, monto: dPrimero.suma, vencido: false,
       ruta: soloVentas ? 'agenda' : 'prestamos', enCalendario: false, acciones: [], marca: null, extra: { desde, hasta },
     }];
   }
@@ -336,9 +337,9 @@ export function marcaPagoHoy(p, pagos, hoy) {
   if (ahora.saldo === 0) texto = 'Pagado ✓ · préstamo terminado';
   else if (debia === 0) {
     const faltaDest = destino ? ahora.cuotas[destino.n - 1]?.faltante ?? 0 : 0;
-    if (destino && faltaDest > 0) texto = `Abonó ${$(pagado)} a la cuota ${cuotaN} (${formatoCorto(fechaCuota)}) · faltan ${$(faltaDest)}`;
+    if (destino && faltaDest > 0) texto = `Abonó ${$(pagado)} a la cuota ${cuotaN} (${formatoCorto(fechaCuota, hoy)}) · faltan ${$(faltaDest)}`;
     else if (cuotasCubiertas >= 2) texto = `Pagó ✓ ${$(pagado)} · adelantó ${cuotasCubiertas} cuotas`;
-    else texto = `Pagó ✓ ${$(pagado)} · adelantó la cuota ${cuotaN} (${formatoCorto(fechaCuota)})`;
+    else texto = `Pagó ✓ ${$(pagado)} · adelantó la cuota ${cuotaN} (${formatoCorto(fechaCuota, hoy)})`;
   } else if (falta > 0) { texto = `Pagó ${$(pagado)} · abona a la cuota ${cuotaN} · faltan ${$(falta)}`; tono = 'neutro'; }
   else if (pagado < debia) texto = `Pagó ${$(pagado)} · lo que falta pasó a la próxima cuota`;
   else if (antes.cuotasVencidas > 0 && cuotasQueDebe(antes) >= 2) texto = `Pagó ${cuotasQueDebe(antes)} cuotas atrasadas · queda al día`;
@@ -446,7 +447,7 @@ export function tituloCreditoTexto(p, palabras) {
 
 /** V13: línea única de la cuenta abierta (sin cuotas, fecha ni cierre). */
 export function lineaCuentaAbierta(p) {
-  const f = p.fechaCobro && esFechaValida(p.fechaCobro) ? ` · quedó de pagar el ${formatoCorto(p.fechaCobro)}` : '';
+  const f = p.fechaCobro && esFechaValida(p.fechaCobro) ? ` · quedó de pagar ${conEl(p.fechaCobro)}` : '';
   return `Cuenta abierta · paga cuando pueda${f}`;
 }
 

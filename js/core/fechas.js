@@ -33,16 +33,49 @@ export function diasEntre(a, b) { return Math.round((aUTC(b) - aUTC(a)) / 864000
 export function diaSemana(f) { return new Date(aUTC(f)).getUTCDay(); }
 export function compararFechas(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
 
-// Un solo formato corto: «12 nov», con año solo si es otro.
-export function formatoFecha(f, ref = hoy()) { return f.slice(0, 4) === ref.slice(0, 4) ? formatoCorto(f) : `${formatoCorto(f)} ${f.slice(0, 4)}`; }
-export function formatoCorto(f) { const [, m, d] = f.split('-'); return `${Number(d)} ${MESES_CORTOS[Number(m) - 1]}`; }
+// En pantalla: «hoy», «mañana» o la fecha completa «29 dic 2026».
+export function formatoCorto(f, ref = hoy()) {
+  const d = diasEntre(ref, f);
+  if (d === 0) return 'hoy';
+  if (d === 1) return 'mañana';
+  const [a, m, dia] = f.split('-');
+  return `${Number(dia)} ${MESES_CORTOS[Number(m) - 1]} ${a}`;
+}
+export const formatoFecha = formatoCorto;
+export const mayus = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+// Con la preposición: «el 29 dic 2026», pero «hoy» a secas; «de hoy», «a mañana».
+const conPreposicion = (prep, ante) => (f, ref) => { const t = formatoCorto(f, ref); return /^\d/.test(t) ? `${prep} ${t}` : `${ante}${t}`; };
+export const conEl = conPreposicion('el', '');
+export const conDel = conPreposicion('del', 'de ');
+export const conAl = conPreposicion('al', 'a ');
+
+export const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+/** La de los mensajes: «29 de diciembre de 2026». Al enviar, alEnviar() la vuelve «hoy» o «mañana» si toca. */
+export function fechaLarga(f) { const [a, m, d] = f.split('-'); return `${Number(d)} de ${MESES_LARGOS[Number(m) - 1]} de ${a}`; }
+
+/** Saludo según la hora de Colombia. */
+export function saludo(ahora = new Date()) {
+  const h = Number(horaBogota(ahora).slice(0, 2));
+  return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
+}
+
+const FECHA_EN_TEXTO = new RegExp(`(?<![\\p{L}\\d])(?:(el|del|al) )?(\\d{1,2}) de (${MESES_LARGOS.join('|')}) de (\\d{4})`, 'giu');
+const HOY_CON = { el: '', del: 'de ', al: 'a ' };
+/** Pone un mensaje al día del momento en que se envía: el saludo y «hoy» o «mañana». */
+export function alEnviar(texto, ahora = new Date()) {
+  const ref = hoy(ahora);
+  return String(texto)
+    .replace(/^(Hola|Buenos días|Buenas tardes|Buenas noches)(?=[,\s]|$)/, saludo(ahora))
+    .replace(FECHA_EN_TEXTO, (todo, prep, d, mes, a) => {
+      const f = `${a}-${String(MESES_LARGOS.indexOf(mes.toLowerCase()) + 1).padStart(2, '0')}-${d.padStart(2, '0')}`;
+      const n = diasEntre(ref, f);
+      if (n !== 0 && n !== 1) return todo;
+      const t = (prep ? HOY_CON[prep.toLowerCase()] : '') + (n === 0 ? 'hoy' : 'mañana');
+      return prep && prep[0] !== prep[0].toLowerCase() ? t[0].toUpperCase() + t.slice(1) : t;
+    });
+}
 
 export function formatoRelativo(f, hoyF) {
   const d = diasEntre(hoyF, f);
-  if (d === 0) return 'hoy';
-  if (d === 1) return 'mañana';
-  if (d === -1) return 'ayer';
-  if (d >= 2 && d <= 6) return `en ${d} días`;
-  if (d <= -2 && d >= -6) return `hace ${-d} días`;
-  return formatoFecha(f, hoyF);
+  return d === -1 ? 'ayer' : conEl(f, hoyF);
 }

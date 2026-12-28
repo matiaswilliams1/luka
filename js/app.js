@@ -7,7 +7,8 @@ import * as registro from './modulos/registro.js';
 import { iniciarRouter, alCambiarRuta, repintar, atras } from './ui/router.js';
 import { html, montar, icono, crudo, $, $$, toast, delegar } from './ui/ui.js';
 import { nomSvg } from './apertura/nombre.js';
-import { hoy } from './core/fechas.js';
+import { hoy, horaBogota, formatoHora, formatoCorto } from './core/fechas.js';
+import { enlaceAlEnviar } from './core/clientes.js';
 import { INSTALADA } from '../config.js';
 
 // Pantallas y módulos se cargan por separado con import(): si uno falla, el resto de la app sigue.
@@ -116,7 +117,7 @@ function pintarIndicador(est) {
   const largo = document.createElement('span'); largo.className = 'pill__largo'; largo.textContent = mensaje;
   const cortoEl = document.createElement('span'); cortoEl.className = 'pill__corto'; cortoEl.textContent = corto;
   b.replaceChildren(largo, cortoEl);
-  const ultima = est.ultima ? `Última vez: ${new Date(est.ultima).toLocaleString('es-CO', { timeZone: 'America/Bogota' })}` : '';
+  const ultima = est.ultima ? `Última vez: ${formatoCorto(hoy(new Date(est.ultima)))}, ${formatoHora(horaBogota(new Date(est.ultima)))}` : '';
   b.title = [mensaje, ultima].filter(Boolean).join(' · ');
   b.setAttribute('aria-label', mensaje);
   b.disabled = est.tipo === 'local';
@@ -227,6 +228,15 @@ async function arrancar() {
     clearTimeout(pendiente);
     pendiente = setTimeout(() => { pintarNav(); repintar(); }, 120);
   });
+
+  // Los WhatsApp salen con el saludo y el «hoy» o «mañana» del momento en que se envían.
+  const alTocarWa = (ev) => {
+    const a = ev.target.closest?.('a[href^="https://wa.me/"]');
+    if (!a) return;
+    a.dataset.borrador ||= a.getAttribute('href');
+    a.href = enlaceAlEnviar(a.dataset.borrador);
+  };
+  for (const tipo of ['click', 'auxclick', 'contextmenu']) document.addEventListener(tipo, alTocarWa, true);
 
   // La app puede quedar abierta varios días: al volver con otra fecha, lo que se ve se pone al día.
   let dia = hoy();
