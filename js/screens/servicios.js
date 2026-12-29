@@ -2,7 +2,7 @@
 import * as store from '../data/store.js';
 import {
   html, $, toast, confirmar, celebrar, abrirHoja, boton, cifra, etiqueta, fila, listaVacia,
-  campoTexto, campoDinero, campoFecha, selector, segmentado,
+  campoTexto, campoDinero, campoFecha, selector, segmentado, icono,
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { ayuda } from '../ui/ayuda.js';
@@ -26,7 +26,7 @@ const textoFrec = (r) => (r.frecuencia === 'cada-n' ? `Cada ${r.cadaDias} días`
 
 registrarPantalla('servicios', { titulo: 'Trabajos por cobrar', pestaña: 'servicios', atras: 'ajustes', render: renderServicios });
 
-const opcionesCategorias = (d) => d.categorias.filter((c) => c.tipo === 'ingreso').map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` }));
+const opcionesCategorias = (d) => d.categorias.filter((c) => c.tipo === 'ingreso').map((c) => ({ valor: c.id, texto: c.nombre }));
 // W3: negocio de servicios por proceso: el de servicios, uno llamado «servicio/honorario», el único que no es Personal, o Personal.
 const negocioIni = (d) => {
   const vivos = d.negocios.filter((n) => !n.deleted);
@@ -74,7 +74,7 @@ function renderServicios(cont) {
 
   pintar(cont, html`
     <div class="pila pila--grande">
-      <div class="tarjeta tarjeta--luka">
+      ${pc.lista.length || fijos > 0 || delMes.length || igualas.length ? html`<div class="tarjeta tarjeta--luka">
         <div class="ng-hero-titulo">Trabajos por cobrar ${ayuda('por-cobrar')}</div>
         ${cifra(pc.total, { tam: 'xl' })}
         ${fijos > 0 ? html`<div class="ng-hero-aviso">+ ${formatoPesos(fijos)} de cobros fijos que tocan hoy o ya vencieron · ${boton('Ver «Me deben» ▸', { variante: 'texto', chico: true, attrs: { 'data-accion': 'quien-debe' } })}</div>` : ''}
@@ -84,7 +84,7 @@ function renderServicios(cont) {
           <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(totalMes)}</div><div class="ng-stat__rotulo">hecho este mes</div></div>
           <div class="ng-stat"><div class="ng-stat__valor">${igualas.filter((r) => r.activo).length}</div><div class="ng-stat__rotulo">me pagan cada mes</div></div>
         </div>
-      </div>
+      </div>` : ''}
       ${boton('Nuevo trabajo', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nuevo' } })}
 
       <div class="pila pila--chica">
@@ -98,7 +98,7 @@ function renderServicios(cont) {
             </div>
             <div class="ng-item__acciones">${primera.has(s.id) ? contactos(telefonos.get(s.clienteId), clientes.get(s.clienteId), s, hoyF) : ''}${boton('Me pagó', { variante: 'cobra', chico: true, attrs: { 'data-accion': 'cobrado', 'data-id': s.id } })}</div>
           </div>`;
-        })}</div>` : listaVacia({ icono: '🎉', titulo: 'No tienes cobros pendientes', texto: 'Cuando hagas un trabajo que te paguen después, queda aquí hasta que te paguen.' })}
+        })}</div>` : listaVacia({ icono: 'check', titulo: 'No tienes cobros pendientes', texto: 'Cuando hagas un trabajo que te paguen después, queda aquí hasta que te paguen.' })}
       </div>
 
       <div class="pila pila--chica">
@@ -107,14 +107,14 @@ function renderServicios(cont) {
           titulo: clientes.get(r.clienteId) || r.nombre,
           subtitulo: `${r.nombre} · ${textoFrec(r)} · próximo cobro ${formatoCorto(r.proximaFecha)}`,
           derecha: html`<div class="derecha">${cifra(r.valor, { tam: 's' })}${r.activo ? '' : html`<div>${etiqueta('Pausada', 'neutro')}</div>`}</div>`,
-          avatar: '🔁', attrs: { 'data-accion': 'editar-iguala', 'data-id': r.id },
+          avatar: icono('fijos'), attrs: { 'data-accion': 'editar-iguala', 'data-id': r.id },
         }))}</div>` : html`<p class="ng-historial-vacio">Si un cliente te paga lo mismo cada mes, por ejemplo una asesoría, agrégalo aquí. En cada fecha te sale en Inicio y tocas «Me pagó».</p>`}
       </div>
 
       <div class="pila pila--chica">
         <div class="hilera hilera--entre"><div class="seccion-titulo">Mi lista de precios</div>${boton('Agregar', { variante: 'texto', chico: true, icono: 'mas', attrs: { 'data-accion': 'catalogo', 'aria-label': 'Agregar a mi lista de precios' } })}</div>
         ${catalogo.length ? html`<div class="lista">${catalogo.map((s) => fila({
-          titulo: s.nombre, derecha: cifra(s.precio, { tam: 's' }), avatar: '💼', attrs: { 'data-accion': 'editar-catalogo', 'data-id': s.id },
+          titulo: s.nombre, derecha: cifra(s.precio, { tam: 's' }), avatar: icono('maletin'), attrs: { 'data-accion': 'editar-catalogo', 'data-id': s.id },
         }))}</div>` : html`<p class="ng-historial-vacio">Guarda aquí lo que ofreces con su precio (por ejemplo, «Consulta» o «Revisión de contrato») y lo eliges con un toque.</p>`}
       </div>
 
@@ -124,7 +124,7 @@ function renderServicios(cont) {
           titulo: s.abonoDe ? `Abono · ${s.descripcion || 'Servicio'}` : (s.descripcion || 'Servicio'),
           subtitulo: [clientes.get(s.clienteId), formatoFecha(s.fecha), quien(s)].filter(Boolean).join(' · '),
           derecha: html`<div class="derecha">${cifra(s.valor, { tam: 's' })}<div>${s.estado === 'cobrado' ? etiqueta('Cobrado', 'ok') : etiqueta('Por cobrar', 'alerta')}</div></div>`,
-          avatar: s.estado === 'cobrado' ? '✅' : '⏳', attrs: { 'data-accion': 'editar', 'data-id': s.id },
+          avatar: icono(s.estado === 'cobrado' ? 'check' : 'reloj'), attrs: { 'data-accion': 'editar', 'data-id': s.id },
         }))}</div>` : html`<p class="ng-historial-vacio">Todavía no has anotado trabajos este mes.</p>`}
       </div>
     </div>`, {
@@ -280,7 +280,7 @@ export async function abrirServicioPrestado({ id = null, servicioId = null, clie
           ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: existente?.valor || cat0?.precio || null, requerido: true, ayuda: existente?.valorOriginal > existente?.valor ? `Ya te abonaron ${formatoPesos(existente.valorOriginal - existente.valor)} de ${formatoPesos(existente.valorOriginal)}.` : '' })}
           ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha del trabajo', valor: existente?.fecha || hoyF, requerido: true })}
         </div>
-        ${segmentado({ nombre: 'estado', etiqueta: '¿Ya te pagaron?', valor: existente?.estado || 'cobrado', opciones: [{ valor: 'cobrado', texto: '✅ Ya me pagaron' }, { valor: 'por-cobrar', texto: '⏳ Por cobrar' }] })}
+        ${segmentado({ nombre: 'estado', etiqueta: '¿Ya te pagaron?', valor: existente?.estado || 'cobrado', opciones: [{ valor: 'cobrado', texto: 'Ya me pagaron' }, { valor: 'por-cobrar', texto: 'Por cobrar' }] })}
         <div class="ng-plan" data-solo="cobrado">
           ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a', valor: existente?.cuentaId || cuentaPorDefecto(d) || '', opciones: cuentas })}
           ${campoFecha({ nombre: 'fechaCobro', etiqueta: 'Fecha en que te pagaron', valor: existente?.fechaCobro || hoyF, max: hoyF })}

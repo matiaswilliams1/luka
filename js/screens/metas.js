@@ -1,6 +1,7 @@
 // Luka$ — metas de ahorro (pieza M): lista, detalle, formularios y aportes.
 import { registrarPantalla, ir } from '../ui/router.js';
-import { html, montar, delegar, boton, cifra, etiqueta, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado, abrirHoja, leerFormulario, mostrarErrores, confirmar, toast, celebrar } from '../ui/ui.js';
+import { html, montar, delegar, boton, cifra, etiqueta, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado, abrirHoja, leerFormulario, mostrarErrores, confirmar, toast, celebrar, icono } from '../ui/ui.js';
+import { masOpciones, abrirSiFalla } from './tarjetas.js';
 import * as store from '../data/store.js';
 import { hoy, formatoFecha, conEl } from '../core/fechas.js';
 import { formatoPesos } from '../core/dinero.js';
@@ -9,6 +10,9 @@ import { progresoMeta, validarMeta, validarAporte, cambioEstadoMeta, excesoAport
 import { ayuda } from '../ui/ayuda.js';
 
 const L = (d, c) => d[c] || [];
+// El dibujo que la persona escribió se respeta; el de fábrica (🎯) se muestra como icono de línea.
+const propio = (m) => (m?.emoji && m.emoji !== '🎯' ? m.emoji : '');
+const dibujo = (m, tam) => propio(m) || icono('metas', { tam });
 
 export function progresoDe(meta, datos, h = hoy()) {
   return progresoMeta(meta, L(datos, 'aportesMeta'), meta.cuentaId ? saldoCuenta(datos, meta.cuentaId) : null, h);
@@ -20,7 +24,7 @@ export function barraMeta(p) {
 }
 
 export function textoRitmo(p) {
-  if (p.cumplida) return '¡Meta cumplida! 🎉';
+  if (p.cumplida) return '¡Meta cumplida!';
   if (p.porSemana === null) return `Te faltan ${formatoPesos(p.falta)}`;
   if (p.vencida) return `Se pasó la fecha. Te faltan ${formatoPesos(p.falta)}`;
   return `Ahorra ${formatoPesos(p.porSemana)} por semana o ${formatoPesos(p.porMes)} por mes`;
@@ -73,7 +77,7 @@ function tarjetaMeta(m, d, h) {
   return html`
     <a class="tarjeta tarjeta--tocable mo-meta" href="#/meta?id=${m.id}">
       <div class="mo-meta__cabeza">
-        <span class="mo-meta__emoji" aria-hidden="true">${m.emoji || '🎯'}</span>
+        <span class="mo-meta__emoji" aria-hidden="true">${dibujo(m)}</span>
         <div class="mo-meta__titulo">${m.nombre}</div>
         ${m.destacada && m.estado === 'activa' ? etiqueta('En inicio', 'luka') : ''}
         ${m.estado === 'cumplida' ? etiqueta('Cumplida ✓', 'ok') : ''}
@@ -101,13 +105,13 @@ registrarPantalla('metas', {
       <div class="pila pila--grande">
         <div class="hilera hilera--entre">
           <h2 class="seccion-titulo">Mis metas ${ayuda('meta-ahorro')}</h2>
-          ${boton('Nueva meta', { icono: 'mas', chico: true, attrs: { 'data-accion': 'nueva' } })}
+          ${activas.length ? boton('Nueva meta', { icono: 'mas', chico: true, attrs: { 'data-accion': 'nueva' } }) : ''}
         </div>
         ${activas.length
           ? html`<div class="pila">${activas.map((m) => tarjetaMeta(m, d, h))}</div>`
-          : html`<div class="tarjeta">${listaVacia({ icono: '🎯', titulo: 'Ahorra para algo concreto', texto: 'Crea una meta (una moto, un viaje, un colchón) y mira cuánto te falta cada semana.', accion: { texto: todas.length ? 'Crear una meta' : 'Crear mi primera meta', attrs: { 'data-accion': 'nueva' } } })}</div>`}
+          : html`<div class="tarjeta">${listaVacia({ icono: 'metas', titulo: 'Ahorra para algo concreto', texto: 'Crea una meta (una moto, un viaje, un colchón) y mira cuánto te falta cada semana.', accion: { texto: todas.length ? 'Crear una meta' : 'Crear mi primera meta', attrs: { 'data-accion': 'nueva' } } })}</div>`}
         ${cumplidas.length ? html`
-          <section class="pila pila--chica"><h2 class="seccion-titulo">Cumplidas 🏅</h2>
+          <section class="pila pila--chica"><h2 class="seccion-titulo">Cumplidas</h2>
             <div class="pila">${cumplidas.map((m) => tarjetaMeta(m, d, h))}</div></section>` : ''}
         ${archivadas.length ? html`
           <section class="pila pila--chica"><h2 class="seccion-titulo">Ocultas</h2>
@@ -140,7 +144,7 @@ registrarPantalla('meta', {
   render(cont, params) {
     const d = store.datos();
     const m = store.obtener('metas', params.id);
-    if (!m) { montar(cont, listaVacia({ icono: '🤷', titulo: 'No encontramos esa meta', accion: { texto: 'Ver mis metas', ruta: 'metas' } })); return; }
+    if (!m) { montar(cont, listaVacia({ icono: 'buscar', titulo: 'No encontramos esa meta', accion: { texto: 'Ver mis metas', ruta: 'metas' } })); return; }
     const h = hoy();
     const p = progresoDe(m, d, h);
     const aportes = L(d, 'aportesMeta').filter((a) => a.metaId === m.id).sort((a, b) => (b.fecha + b.createdAt).localeCompare(a.fecha + a.createdAt));
@@ -148,11 +152,11 @@ registrarPantalla('meta', {
     montar(cont, html`
       <div class="pila pila--grande">
         <section class="tarjeta tarjeta--luka mo-meta-grande">
-          <div class="mo-meta__emoji mo-meta__emoji--grande" aria-hidden="true">${m.emoji || '🎯'}</div>
+          <div class="mo-meta__emoji mo-meta__emoji--grande" aria-hidden="true">${dibujo(m, 34)}</div>
           <div>${cifra(p.ahorrado, { tam: 'xl' })}</div>
           <div class="mo-meta-grande__sub">de ${formatoPesos(m.objetivo)} · ${Math.round(p.porcentaje * 100)} %</div>
           ${barraMeta(p)}
-          <div class="mo-meta-grande__sub">${m.estado === 'activa' ? textoRitmo(p) : m.estado === 'cumplida' ? '¡Meta cumplida! 🎉' : 'Meta oculta'}</div>
+          <div class="mo-meta-grande__sub">${m.estado === 'activa' ? textoRitmo(p) : m.estado === 'cumplida' ? '¡Meta cumplida!' : 'Meta oculta'}</div>
         </section>
         <section class="tarjeta pila pila--chica">
           ${m.fechaObjetivo ? html`<div class="desglose"><span>Fecha objetivo</span><span>${formatoFecha(m.fechaObjetivo)}${p.diasRestantes !== null && p.diasRestantes > 0 ? ` · faltan ${p.diasRestantes} días` : ''}</span></div>` : ''}
@@ -174,7 +178,7 @@ registrarPantalla('meta', {
           <section class="pila pila--chica"><h2 class="seccion-titulo">Lo que he anotado</h2>
             ${aportes.length
               ? html`<div class="lista">${aportes.map((a) => fila({
-                  avatar: a.valor > 0 ? '⬆️' : '⬇️',
+                  avatar: icono(a.valor > 0 ? 'ahorro' : 'gasto'),
                   titulo: a.valor > 0 ? 'Ahorré' : 'Saqué',
                   subtitulo: `${formatoFecha(a.fecha)}${a.nota ? ' · ' + a.nota : ''}`,
                   derecha: cifra(a.valor, { tam: 's', signo: true }),
@@ -221,18 +225,20 @@ export function abrirFormMeta({ id = null } = {}) {
       contenido: html`
         <form class="pila" novalidate>
           ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: m?.nombre || '', requerido: true, placeholder: 'Ej. Moto, viaje, colchón' })}
-          ${campoTexto({ nombre: 'emoji', etiqueta: 'Emoji', valor: m?.emoji || '🎯', attrs: { maxlength: 4 } })}
           ${campoDinero({ nombre: 'objetivo', etiqueta: '¿Cuánto quieres ahorrar?', valor: m?.objetivo ?? null, requerido: true })}
           ${campoFecha({ nombre: 'fechaObjetivo', etiqueta: 'Fecha objetivo (opcional)', valor: m?.fechaObjetivo || '' })}
+          ${masOpciones(html`
           ${selector({ nombre: 'cuentaId', etiqueta: '¿Dónde la guardas?', valor: m?.cuentaId || '', opciones: [{ valor: '', texto: 'Anoto yo lo que voy ahorrando' }, ...cuentas.map((c) => ({ valor: c.id, texto: `Todo el saldo de ${c.nombre}` }))] })}
           <p class="campo__ayuda">Si eliges una cuenta, la meta avanza sola con el saldo de esa cuenta.</p>
           <label class="mo-check"><input type="checkbox" name="destacada"${m ? (m.destacada ? ' checked' : '') : ' checked'}><span>Mostrar esta meta en el inicio</span></label>
           <label class="mo-check"><input type="checkbox" name="apartar"${m?.apartar ? ' checked' : ''}><span>Apartar de verdad</span></label>
           <p class="campo__ayuda">Luka$ resta lo ahorrado de lo que tienes libre. La plata no se mueve de tu cuenta.</p>
+          ${campoTexto({ nombre: 'emoji', etiqueta: 'Dibujo propio (opcional)', valor: propio(m), ayuda: 'Un emoji, si quieres. Vacío usa el de Metas.', attrs: { maxlength: 4 } })}`, !!(m?.cuentaId || m?.apartar || propio(m)))}
           <div class="hoja__pie">${boton('Cancelar', { variante: 'secundario', attrs: { 'data-cerrar': true } })}${boton('Guardar', { tipo: 'submit' })}</div>
         </form>`,
       alAbrir: (el, cerrar) => {
         const form = el.querySelector('form');
+        abrirSiFalla(form);
         form.addEventListener('submit', async (ev) => {
           ev.preventDefault();
           const v = leerFormulario(form);
@@ -289,7 +295,7 @@ export function abrirAporte({ metaId = null, id = null } = {}) {
       titulo: ap ? 'Editar ahorro' : 'Ahorré',
       contenido: html`
         <form class="pila" novalidate>
-          ${selector({ nombre: 'metaId', etiqueta: 'Meta', valor: idMeta || metas[0]?.id, opciones: (ap ? L(d, 'metas').filter((x) => x.id === ap.metaId) : metas).map((x) => ({ valor: x.id, texto: `${x.emoji || '🎯'} ${x.nombre}` })) })}
+          ${selector({ nombre: 'metaId', etiqueta: 'Meta', valor: idMeta || metas[0]?.id, opciones: (ap ? L(d, 'metas').filter((x) => x.id === ap.metaId) : metas).map((x) => ({ valor: x.id, texto: x.nombre })) })}
           ${segmentado({ nombre: 'sentido', etiqueta: '¿Qué hiciste?', valor: ap && ap.valor < 0 ? 'retiro' : 'aporte', opciones: [{ valor: 'aporte', texto: 'Ahorré' }, { valor: 'retiro', texto: 'Saqué' }] })}
           ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: ap ? Math.abs(ap.valor) : null, requerido: true })}
           ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: ap?.fecha || h, max: h })}

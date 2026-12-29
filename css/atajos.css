@@ -2,7 +2,7 @@
 
 /* Botones de abajo: ícono y palabra, cinco que caben en 320 px */
 .nav { width: min(calc(100vw - 12px), 460px); justify-content: space-between; gap: 0; padding: 6px 5px; }
-.nav__item:not(.nav__anotar) { flex: 1 1 auto; min-width: 44px; padding: 4px 1px; align-content: center; gap: 2px; justify-items: center; font-size: 14px; white-space: nowrap; }
+.nav__item:not(.nav__anotar) { flex: 1 1 auto; min-width: 48px; padding: 4px 1px; align-content: center; gap: 2px; justify-items: center; font-size: 14px; white-space: nowrap; }
 .nav__anotar { flex: none; min-width: 64px; width: 64px; height: 64px; margin: -18px 2px 0; }
 
 /* Las cuatro pestañas de «Mi plata» caben en 360 px sin deslizar */
@@ -18,14 +18,10 @@
 .at-caja { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .at-caja .at { align-self: stretch; }
 
-/* Para que el reloj y los ocho botones se vean sin bajar */
-.in-reloj { --lado: max(230px, min(80vw, 330px, 40vh)); } /* con menos de 230 el texto se sale */
-@media (min-width: 900px) { .in-reloj { --lado: max(230px, min(440px, 40vw, 42vh)); } }
-
 /* Anotar: Gasté, Me entró, las dos que más usa y Más, en el mismo contenedor */
 .p-modo.at-modo { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min-content, 1fr); gap: 2px; margin-inline: -4px; padding: 3px; border-radius: 22px; background: var(--superficie); }
 .at-modo .campo, .at-modo .chips { display: contents; }
-.at-modo .chip, .at-modo__b { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; min-width: 44px; min-height: 62px; padding: 7px 2px 5px; border: 0; border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 14px; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; text-align: center; cursor: pointer; }
+.at-modo .chip, .at-modo__b { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; min-width: 48px; min-height: 62px; padding: 7px 2px 5px; border: 0; border-radius: 18px; background: none; color: inherit; font: inherit; font-size: 14px; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; text-align: center; cursor: pointer; }
 .at-modo .chip > span { display: flex; flex-direction: column; align-items: center; gap: 3px; }
 .at-modo .chip--activo { background: var(--relleno); color: var(--sobre); }
 html.letra-grande .at-modo .chip, html.letra-grande .at-modo__b { font-size: clamp(14px, 4.1vw, 17px); }

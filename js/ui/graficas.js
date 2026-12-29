@@ -25,7 +25,7 @@ export function barrasHorizontales(filas, { formato = formatoPesos } = {}) {
       const y = i * alto; const w = Math.max(Math.abs(x.valor) * esc, x.valor ? 3 : 0);
       const xb = x.valor < 0 ? x0 - w : x0;
       return html`<g>
-        <text class="gr-texto" x="8" y="${y + 16}">${x.emoji ? `${x.emoji} ` : ''}${corto(x.etiqueta, 22)}</text>
+        <text class="gr-texto" x="8" y="${y + 16}">${corto(x.etiqueta, 22)}</text>
         <text class="gr-texto gr-texto--valor" x="${W - 8}" y="${y + 16}" text-anchor="end">${formato(x.valor)}</text>
         <rect class="gr-pista" x="8" y="${y + 22}" width="${ancho}" height="12" rx="6"/>
         <rect class="${x.valor < 0 ? 'gr-barra gr-barra--neg' : 'gr-barra'}" x="${xb}" y="${y + 22}" width="${w}" height="12" rx="6"/>
@@ -76,8 +76,8 @@ export function barrasMeses(filas, { formato = formatoPesos } = {}) {
   const esc = ancho / tope;
   const yEje = sup + f.length * fila; const H = yEje + 30;
   const marcas = [0, tope / 2, tope];
-  const barra = (v, y, clase) => {
-    const w = Math.max((v || 0) * esc, v ? 3 : 0); const txt = formatoPesos(v || 0); const tw = txt.length * 8.4 + 6;
+  const barra = (v, y, clase, signo) => { // el signo distingue además del color
+    const w = Math.max((v || 0) * esc, v ? 3 : 0); const txt = `${v ? signo : ''}${formatoPesos(v || 0)}`; const tw = txt.length * 8.4 + 6;
     const dentro = ix + w + tw > W - ix && w >= tw + 6;
     return html`<rect class="${clase}" x="${ix}" y="${y}" width="${w.toFixed(1)}" height="24" rx="6"/>
       ${v ? html`<text class="gr-texto gr-texto--valor${dentro ? ' gr-texto--dentro' : ''}" x="${dentro ? (ix + w - 6).toFixed(1) : Math.min(ix + w + 6, W - ix - tw + 6).toFixed(1)}" y="${y + 18}" text-anchor="${dentro ? 'end' : 'start'}">${txt}</text>` : ''}`;
@@ -91,8 +91,8 @@ export function barrasMeses(filas, { formato = formatoPesos } = {}) {
       return html`<g class="gr-mes" tabindex="0" role="button" data-gr-mes="${x.clave}" data-entro="${x.entro || 0}" data-salio="${x.salio || 0}" aria-label="${etiqueta}">
         <rect class="gr-mes__fondo" x="0" y="${y}" width="${W}" height="${fila - 2}" rx="8"/>
         <text class="gr-texto" x="${ix}" y="${y + 17}">${corto(x.nombre, 14)}</text>
-        ${barra(x.entro, y + 22, 'gr-barra gr-barra--entro')}
-        ${barra(x.salio, y + 48, 'gr-barra')}
+        ${barra(x.entro, y + 22, 'gr-barra gr-barra--entro', '+')}
+        ${barra(x.salio, y + 48, 'gr-barra gr-barra--salio', '−')}
       </g>`;
     })}
     <line class="gr-eje" x1="${ix}" x2="${W - ix}" y1="${yEje}" y2="${yEje}"/>

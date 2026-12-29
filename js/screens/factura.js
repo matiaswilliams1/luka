@@ -42,7 +42,7 @@ export async function abrirFactura() {
         ${campoTexto({ nombre: 'proveedor', etiqueta: 'Proveedor (opcional)', placeholder: '¿Quién te lo trajo?' })}
         <div class="pila" data-lineas></div>
         ${boton('+ Otro producto', { variante: 'secundario', bloque: true, attrs: { 'data-agregar': '1' } })}
-        ${segmentado({ nombre: 'pago', etiqueta: '¿Cómo la pagaste?', valor: 'cuenta', opciones: [{ valor: 'cuenta', texto: '💵 De una cuenta' }, { valor: 'deuda', texto: '📒 Quedé debiendo' }, ...(tarjetas.length ? [{ valor: 'tarjeta', texto: '💳 Con tarjeta' }] : [])] })}
+        ${segmentado({ nombre: 'pago', etiqueta: '¿Cómo la pagaste?', valor: 'cuenta', opciones: [{ valor: 'cuenta', texto: 'De una cuenta' }, { valor: 'deuda', texto: 'Quedé debiendo' }, ...(tarjetas.length ? [{ valor: 'tarjeta', texto: 'Con tarjeta' }] : [])] })}
         <div data-solo="cuenta">${selector({ nombre: 'cuentaId', etiqueta: 'Lo pagué con', valor: cuentaPorDefecto(d, 'sale') || '', opciones: opcionesCuentas(d) })}</div>
         ${tarjetas.length ? html`<div class="pila" data-solo="tarjeta" hidden>
           ${selector({ nombre: 'tarjetaId', etiqueta: 'Tarjeta', valor: tarjetas[0].id, opciones: tarjetas.map((t) => ({ valor: t.id, texto: t.ultimos4 ? `${t.nombre} ••${t.ultimos4}` : t.nombre })) })}

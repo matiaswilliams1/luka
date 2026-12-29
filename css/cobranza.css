@@ -3,7 +3,7 @@
 .cb-cuenta__papel { display: none; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; } /* lo que se imprime: el cuadro de texto no crece y salía cortado */
 @media print {
   html:has(.imprimiendo-cuenta) { color-scheme: light; }
-  html:has(.imprimiendo-cuenta), body.imprimiendo-cuenta .hoja { background: none !important; }
+  html:has(.imprimiendo-cuenta), body.imprimiendo-cuenta, body.imprimiendo-cuenta .hoja { background: #fff !important; }
   body.imprimiendo-cuenta::before { display: none; }
   body.imprimiendo-cuenta .hoja * { color: #000 !important; }
   body.imprimiendo-cuenta > *:not(.hoja__fondo) { display: none !important; }

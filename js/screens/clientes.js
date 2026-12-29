@@ -2,11 +2,11 @@
 import * as store from '../data/store.js';
 import {
   html, delegar, montar, $, toast, abrirHoja, confirmar, mostrarErrores,
-  boton, cifra, fila, listaVacia, campoTexto, campoArea, segmentado, selector, etiqueta, avatar, crudo,
+  boton, cifra, fila, listaVacia, campoTexto, campoArea, segmentado, selector, etiqueta, avatar, crudo, icono,
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { formatoPesos } from '../core/dinero.js';
-import { hoy, formatoCorto, formatoFecha, conEl, saludo } from '../core/fechas.js';
+import { hoy, formatoCorto, formatoFecha, conEl, saludo, alEnviar as alMomento } from '../core/fechas.js';
 import { estadoPrestamo, lineaCuentaAbierta } from '../core/prestamos.js';
 import { porDevolver } from '../core/inventario.js';
 import {
@@ -26,9 +26,9 @@ import { etiquetaEstado } from './prestamos.js';
 import { abrirCobroServicio } from './servicios.js';
 
 export const CALIFICACIONES = {
-  bueno: { texto: 'Bueno', emoji: '🟢', tono: 'ok' },
-  regular: { texto: 'Regular', emoji: '🟡', tono: 'alerta' },
-  malo: { texto: 'Malo', emoji: '🔴', tono: 'peligro' },
+  bueno: { texto: 'Bueno', tono: 'ok' },
+  regular: { texto: 'Regular', tono: 'alerta' },
+  malo: { texto: 'Malo', tono: 'peligro' },
 };
 const TIPOS_FOTO = [
   { valor: 'cedula', texto: 'Cédula' }, { valor: 'pagare', texto: 'Pagaré' },
@@ -89,8 +89,8 @@ function filasClientes(d, hoyF) {
     .sort((a, b) => b.dias - a.dias || b.debe - a.debe || normalizarNombre(a.nombre).localeCompare(normalizarNombre(b.nombre)));
   if (!lista.length) {
     return d.clientes.length
-      ? listaVacia({ icono: '🔍', titulo: 'Sin resultados', texto: 'Prueba con otro nombre.' })
-      : listaVacia({ icono: '🙋', titulo: `Aún no tienes ${palabra().toLowerCase()}`, texto: 'Se crean solos al registrar un préstamo, una venta a crédito o un trabajo. También puedes crearlos aquí.' });
+      ? listaVacia({ icono: 'buscar', titulo: 'Sin resultados', texto: 'Prueba con otro nombre.' })
+      : listaVacia({ icono: 'clientes', titulo: `Aún no tienes ${palabra().toLowerCase()}`, texto: 'Se crean solos al registrar un préstamo, una venta a crédito o un trabajo. También puedes crearlos aquí.' });
   }
   return html`<div class="lista">${lista.map((c) => {
     const total = c.debe;
@@ -99,7 +99,7 @@ function filasClientes(d, hoyF) {
     return fila({
       titulo: c.nombre,
       subtitulo: [
-        cal ? cal.emoji + ' ' + cal.texto : '',
+        cal ? etiqueta(cal.texto, cal.tono) : '',
         c.dias > 0 ? etiqueta(`Vencido hace ${c.dias} día${c.dias === 1 ? '' : 's'}`, 'peligro') : total > 0 || perdido ? '' : 'Al día',
         perdido ? 'Ya no paga' : '',
       ].filter(Boolean).map((x, i) => html`${i ? ' · ' : ''}${x}`),
@@ -113,11 +113,13 @@ function filasClientes(d, hoyF) {
 const enEspera = new Set(); // clientes recién borrados cuyas fotos aún no se sueltan
 function renderClientes(cont) {
   const d = store.datos();
+  const teDeben = d.clientes.reduce((s, c) => s + loQueDebe(d, c.id, hoy()).total, 0);
   // W25: si la app se cerró antes de soltar las fotos de un cliente borrado, se sueltan aquí.
   for (const fid of fotosHuerfanas(d, [...enEspera])) store.borrar('fotos', fid).catch((e) => console.error('Fotos huérfanas:', e?.message));
   const hoyF = hoy();
   const raiz = pintar(cont, html`
     <div class="pila pila--grande">
+      ${d.clientes.length ? html`<div class="tarjeta tarjeta--luka"><div class="ng-hero-titulo">Te deben</div>${cifra(teDeben, { tam: 'xl' })}</div>` : ''}
       ${campoTexto({ nombre: 'buscar', etiqueta: 'Buscar', tipo: 'search', valor: busqueda, placeholder: 'Buscar por nombre' })}
       <div data-lista>${filasClientes(d, hoyF)}</div>
       ${boton(esPersonas() ? 'Nueva persona' : 'Nuevo cliente', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nuevo' } })}
@@ -134,7 +136,7 @@ function renderClientes(cont) {
 function renderCliente(cont, { id } = {}) {
   const c = store.obtener('clientes', id);
   if (!c) {
-    pintar(cont, listaVacia({ icono: '🔍', titulo: 'No encontramos este cliente', accion: { texto: 'Ver clientes', ruta: 'clientes' } }));
+    pintar(cont, listaVacia({ icono: 'buscar', titulo: 'No encontramos este cliente', accion: { texto: 'Ver clientes', ruta: 'clientes' } }));
     return;
   }
   const d = store.datos();
@@ -149,7 +151,7 @@ function renderCliente(cont, { id } = {}) {
   const cerrados = items.filter((x) => !deuda.has(x.p.id) && x.est.cerrado);
   const filaDeuda = ({ p, est }, titulo) => fila({
     titulo, subtitulo: est.cerrado ? '' : `Saldo ${formatoPesos(est.saldo)}`, derecha: etiquetaEstado(est, p),
-    ruta: `prestamo?id=${p.id}`, avatar: p.origen === 'venta' ? '🛒' : '💸',
+    ruta: `prestamo?id=${p.id}`, avatar: icono(p.origen === 'venta' ? 'venta' : 'prestamo'),
   });
   const fotos = d.fotos.filter((f) => f.clienteId === id);
   const cal = usaPrestamos ? CALIFICACIONES[c.calificacion] : null;
@@ -179,13 +181,13 @@ function renderCliente(cont, { id } = {}) {
   const porVolver = items.map((x) => ({ id: x.p.id, valor: porDevolver(d, x.p.id, hoyF) })).filter((x) => x.valor > 0);
   const raiz = pintar(cont, html`
     <div class="pila pila--grande">
-      ${porVolver.map((x) => html`<div class="banner banner--alerta pila pila--chica"><div>Te falta devolverle ${formatoPesos(x.valor)}</div>${boton('Ya se los devolví', { attrs: { 'data-accion': 'ya-devolvi', 'data-id': x.id } })}</div>`)}
+      ${porVolver.map((x) => html`<div class="banner banner--alerta pila pila--chica"><div>Te falta devolverle ${formatoPesos(x.valor)}</div>${boton('Ya se los devolví', { variante: 'secundario', attrs: { 'data-accion': 'ya-devolvi', 'data-id': x.id } })}</div>`)}
       <div class="tarjeta pila">
         <div class="hilera">
           ${avatar(c.nombre)}
           <div>
             <h2>${c.nombre}</h2>
-            ${cal ? etiqueta(`${cal.emoji} ${cal.texto}`, cal.tono) : ''}
+            ${cal ? etiqueta(cal.texto, cal.tono) : ''}
           </div>
         </div>
         <div>
@@ -338,14 +340,14 @@ function renderCliente(cont, { id } = {}) {
 
   for (const img of raiz.querySelectorAll('img[data-foto]')) {
     urlDeFoto(img.dataset.foto).then((u) => {
-      if (u) img.src = u; else img.replaceWith(Object.assign(document.createElement('span'), { textContent: '🖼️', className: 'p-foto-vacia' }));
+      if (u) img.src = u; else img.replaceWith(Object.assign(document.createElement('span'), { textContent: 'Sin foto', className: 'p-foto-vacia' }));
     }).catch(() => {});
   }
 }
 
 /** C22: estado de cuenta en pantalla, con WhatsApp, Copiar e Imprimir. */
 export function abrirHojaCuenta(borrador, telefono) {
-  const texto = alEnviar(borrador);
+  const texto = alMomento(borrador); // ojo: alEnviar de cuentas.js es el de formularios
   return abrirHoja({
     titulo: 'Estado de cuenta',
     ancho: 'ancho',
@@ -360,7 +362,7 @@ export function abrirHojaCuenta(borrador, telefono) {
       const ta = el.querySelector('textarea');
       delegar(el, 'click', '[data-accion]', async (ev, b) => {
         if (b.dataset.accion === 'copiar') {
-          try { await navigator.clipboard.writeText(alEnviar(borrador)); toast('Copiado. Pégalo en WhatsApp', { tipo: 'ok' }); }
+          try { await navigator.clipboard.writeText(alMomento(borrador)); toast('Copiado. Pégalo en WhatsApp', { tipo: 'ok' }); }
           catch (e) { ta?.focus(); ta?.select(); toast('Ya está seleccionado: mantén presionado y elige Copiar'); }
         } else if (b.dataset.accion === 'imprimir') {
           document.body.classList.add('imprimiendo-cuenta');
@@ -485,7 +487,7 @@ export function abrirFormCliente({ id = null } = {}) {
           <div class="pila">
         ${usaPrestamos ? campoTexto({ nombre: 'cedula', etiqueta: 'Cédula o documento', valor: c?.cedula || '' }) : ''}
         ${campoTexto({ nombre: 'direccion', etiqueta: 'Dirección o barrio', valor: c?.direccion || '' })}
-        ${usaPrestamos ? segmentado({ nombre: 'calificacion', etiqueta: 'Calificación', valor: c?.calificacion || '', opciones: [{ valor: '', texto: 'Sin calificar' }, { valor: 'bueno', texto: '🟢 Bueno' }, { valor: 'regular', texto: '🟡 Regular' }, { valor: 'malo', texto: '🔴 Malo' }] }) : ''}
+        ${usaPrestamos ? segmentado({ nombre: 'calificacion', etiqueta: 'Calificación', valor: c?.calificacion || '', opciones: [{ valor: '', texto: 'Sin calificar' }, { valor: 'bueno', texto: 'Bueno' }, { valor: 'regular', texto: 'Regular' }, { valor: 'malo', texto: 'Malo' }] }) : ''}
         ${usaPrestamos ? html`<details class="detalles" ${(c?.fiador) ? crudo('open') : ''}>
           <summary>Fiador o codeudor</summary>
           <div class="pila">

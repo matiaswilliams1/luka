@@ -2,6 +2,7 @@
 import * as store from '../data/store.js';
 import { mostrarNegocio, negocioAlGuardar, perfilesDe, PERFILES_GUIA } from '../core/perfil.js';
 import { html, $, toast, confirmar, mostrarErrores, boton, cifra, fila, listaVacia, campoTexto, campoDinero, campoFecha, campoArea, selector, segmentado, etiqueta, signo } from '../ui/ui.js';
+import { masOpciones, abrirSiFalla } from './tarjetas.js';
 import { registrarPantalla } from '../ui/router.js';
 import { hoy, formatoCorto, sumarDias, conEl, conDel } from '../core/fechas.js';
 import { formatoPesos, revisarPesos } from '../core/dinero.js';
@@ -96,7 +97,7 @@ async function abrir(editado, tipoIni) {
     titulo: editado ? 'Editar gasto o ingreso fijo' : 'Gasto o ingreso fijo',
     contenido: html`
       <form class="pila" novalidate>
-        ${segmentado({ nombre: 'tipo', etiqueta: 'Es un', valor: tipoIni, opciones: [{ valor: 'gasto', texto: '💸 Gasto' }, { valor: 'ingreso', texto: '💰 Ingreso' }] })}
+        ${segmentado({ nombre: 'tipo', etiqueta: 'Es un', valor: tipoIni, opciones: [{ valor: 'gasto', texto: 'Gasto' }, { valor: 'ingreso', texto: 'Ingreso' }] })}
         ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: editado?.nombre || '', requerido: true, placeholder: 'Ej. Arriendo', attrs: { maxlength: '60', autocomplete: 'off', autofocus: true } })}
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: editado?.valor || null, requerido: true })}
         ${selector({ nombre: 'frecuencia', etiqueta: 'Se repite', valor: editado?.frecuencia || 'mensual', opciones: Object.entries(TEXTO_FRECUENCIA).map(([valor, texto]) => ({ valor, texto })) })}
@@ -104,9 +105,10 @@ async function abrir(editado, tipoIni) {
         ${campoFecha({ nombre: 'fecha', etiqueta: editado ? 'Próxima fecha' : 'Primera fecha', valor: fechaIni, requerido: true })}
         ${selector({ nombre: 'cuentaId', etiqueta: 'Cuenta', valor: cuentaIni, opciones: cuentas, requerido: true })}
         <div class="campo"><label class="campo__etiqueta" for="rec-cat">Categoría</label><select class="campo__control" id="rec-cat" name="categoriaId"></select></div>
-        ${clientes.length ? html`<div data-rec-cliente>${selector({ nombre: 'clienteId', etiqueta: 'Cliente (opcional)', valor: editado?.clienteId || '', opciones: [{ valor: '', texto: 'Ninguno' }, ...clientes] })}</div>` : ''}
         ${mostrarNegocio(d, editado) ? selector({ nombre: 'negocioId', etiqueta: '¿De qué negocio es?', valor: editado?.negocioId || 'neg-personal', opciones: negocios }) : ''}
-        ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
+        ${masOpciones(html`
+          ${clientes.length ? html`<div data-rec-cliente>${selector({ nombre: 'clienteId', etiqueta: 'Cliente (opcional)', valor: editado?.clienteId || '', opciones: [{ valor: '', texto: 'Ninguno' }, ...clientes] })}</div>` : ''}
+          ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}`, !!(editado?.nota || editado?.clienteId))}
         ${boton(editado ? 'Guardar cambios' : 'Guardar', { tipo: 'submit', bloque: true })}
         ${editado?.tipo === 'gasto' && editado.activo !== false ? boton('Ya pagué una parte', { variante: 'secundario', bloque: true, attrs: { 'data-abonar': '1' } }) : ''}
         ${editado ? html`${boton(editado.activo === false ? 'Reanudar' : 'Pausar', { variante: 'secundario', bloque: true, attrs: { 'data-pausar': '1' } })}
@@ -114,10 +116,11 @@ async function abrir(editado, tipoIni) {
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
+    abrirSiFalla(form);
     const sel = form.elements.categoriaId;
     const llenar = (tipo) => {
       const previa = sel.value || editado?.categoriaId;
-      sel.replaceChildren(...ordenarCategorias(d.categorias.filter((c) => c.tipo === tipo), delOficio()).map((c) => new Option(`${c.emoji} ${c.nombre}`, c.id)));
+      sel.replaceChildren(...ordenarCategorias(d.categorias.filter((c) => c.tipo === tipo), delOficio()).map((c) => new Option(c.nombre, c.id)));
       // X67: sin categoría elegida, «Otros» (no la primera del oficio: a un conductor le salía «Gasolina»).
       const otros = tipo === 'gasto' ? 'cat-otros-gasto' : 'cat-otros-ingreso';
       sel.value = [previa, otros].find((v) => [...sel.options].some((o) => o.value === v)) || sel.options[0]?.value || '';
@@ -228,16 +231,16 @@ registrarPantalla('recurrentes', {
     try { cuotas = pagosDelMes(store.datos(), hoy()); } catch (e) { console.error('Cuotas del mes:', e?.message); }
     pintar(cont, html`
       <div class="pila pila--grande">
-        <div class="tarjeta">
+        ${recs.length || cuotas.total > 0 ? html`<div class="tarjeta">
           <div class="texto-2">Tus gastos fijos suman ${ayuda('recurrente')}</div>
           <div class="hilera hilera--envolver" style="align-items:baseline">${cifra(totalMensual(gastos, 'gasto'), { tam: 'xl' })}<span class="texto-2">al mes</span></div>
-          ${cuotas.total > 0 ? html`<p class="texto-2 pequeno">Además este mes pagas ${formatoPesos(cuotas.total)} en cuotas de deudas y mínimos de tarjetas · <a href="#/deudas">Ver deudas&nbsp;▸</a></p>` : ''}
+          ${cuotas.total > 0 ? html`<p class="texto-2 pequeno">Además este mes pagas ${formatoPesos(cuotas.total)} en cuotas de deudas y mínimos de tarjetas</p><a class="btn btn--secundario" href="#/deudas">Ver deudas</a>` : ''}
           ${ingresos.length ? html`<p class="texto-2 pequeno">Y esperas ${formatoPesos(totalMensual(ingresos, 'ingreso'))} al mes de ingresos fijos.</p>` : ''}
-        </div>
+        </div>` : ''}
         <section class="pila pila--chica">
           <h2 class="seccion-titulo">Gastos fijos</h2>
-          ${gastos.length ? html`<div class="lista">${gastos.map(filaRec)}</div>` : listaVacia({ icono: '📆', titulo: 'Aún no tienes gastos fijos', texto: 'Arriendo, celular, suscripciones… Luka$ te avisa el día que toca pagarlos.' })}
-          ${boton('Nuevo gasto fijo', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nuevo-gasto' } })}
+          ${gastos.length ? html`<div class="lista">${gastos.map(filaRec)}</div>` : listaVacia({ icono: 'fijos', titulo: 'Aún no tienes gastos fijos', texto: 'Arriendo, celular, suscripciones… Luka$ te avisa el día que toca pagarlos.', accion: { texto: 'Nuevo gasto fijo', attrs: { 'data-accion': 'nuevo-gasto' } } })}
+          ${gastos.length ? boton('Nuevo gasto fijo', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nuevo-gasto' } }) : ''}
         </section>
         <section class="pila pila--chica">
           <h2 class="seccion-titulo">Ingresos fijos</h2>

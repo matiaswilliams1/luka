@@ -3,7 +3,7 @@ import * as store from '../data/store.js';
 import { mostrarNegocio, negocioAlGuardar } from '../core/perfil.js';
 import {
   html, $, toast, confirmar, boton, cifra, etiqueta, fila, listaVacia,
-  campoTexto, campoDinero, campoFecha, selector, segmentado,
+  campoTexto, campoDinero, campoFecha, selector, segmentado, icono,
 } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { ayuda } from '../ui/ayuda.js';
@@ -41,7 +41,7 @@ function renderComisiones(cont) {
 
   pintar(cont, html`
     <div class="pila pila--grande">
-      <div class="tarjeta tarjeta--luka">
+      ${d.comisiones.length ? html`<div class="tarjeta tarjeta--luka">
         <div class="ng-hero-titulo">Comisiones por cobrar ${ayuda('comision')}</div>
         ${cifra(pc.total, { tam: 'xl' })}
         <div class="ng-stats">
@@ -49,7 +49,7 @@ function renderComisiones(cont) {
           <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(ganadoMes)}</div><div class="ng-stat__rotulo">ganado este mes</div></div>
           <div class="ng-stat"><div class="ng-stat__valor">${formatoPesos(cobradoTotal)}</div><div class="ng-stat__rotulo">ya cobrado</div></div>
         </div>
-      </div>
+      </div>` : ''}
       ${boton('Nueva comisión', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nueva' } })}
 
       <div class="pila pila--chica">
@@ -63,7 +63,7 @@ function renderComisiones(cont) {
             </div>
             <div class="ng-item__der">${cifra(c.valor, { tam: 's' })}${boton('Me pagó', { variante: 'cobra', chico: true, attrs: { 'data-accion': 'cobrada', 'data-id': c.id } })}</div>
           </div>`;
-        })}</div>` : listaVacia({ icono: '🤑', titulo: 'No tienes comisiones por cobrar', texto: 'Anota lo que ganas por referir o intermediar y toca «Me pagó» cuando te paguen.' })}
+        })}</div>` : listaVacia({ icono: 'comision', titulo: 'No tienes comisiones por cobrar', texto: 'Anota lo que ganas por referir o intermediar y toca «Me pagó» cuando te paguen.' })}
       </div>
 
       ${cobradas.length ? html`<div class="pila pila--chica">
@@ -71,7 +71,7 @@ function renderComisiones(cont) {
         <div class="lista">${cobradas.map((c) => fila({
           titulo: c.descripcion, subtitulo: [c.deQuien, `cobrada ${conEl(c.fechaCobro)}`, tuParte(c)].filter(Boolean).join(' · '),
           derecha: html`<div class="derecha">${cifra(c.valor, { tam: 's' })}<div>${etiqueta('Cobrada', 'ok')}</div></div>`,
-          avatar: '✅', attrs: { 'data-accion': 'editar', 'data-id': c.id },
+          avatar: icono('check'), attrs: { 'data-accion': 'editar', 'data-id': c.id },
         }))}</div>
       </div>` : ''}
     </div>`, {
@@ -109,7 +109,7 @@ export async function abrirFormComision({ id = null } = {}) {
         ${campoTexto({ nombre: 'descripcion', etiqueta: 'De qué fue', valor: c?.descripcion || '', requerido: true, placeholder: 'Ej. Referí un comprador para una casa' })}
         ${campoTexto({ nombre: 'deQuien', etiqueta: 'Quién te la paga', valor: c?.deQuien || '', placeholder: 'Persona o empresa' })}
         ${selector({ nombre: 'clienteId', etiqueta: 'A quién referiste (opcional)', valor: c?.clienteId || '', opciones: opcionesClientes(d, 'Nadie en particular') })}
-        ${segmentado({ nombre: 'modo', etiqueta: '¿Cómo se calcula?', valor: porPct ? 'porcentaje' : 'fijo', opciones: [{ valor: 'fijo', texto: '💵 Valor fijo' }, { valor: 'porcentaje', texto: '% sobre un valor' }] })}
+        ${segmentado({ nombre: 'modo', etiqueta: '¿Cómo se calcula?', valor: porPct ? 'porcentaje' : 'fijo', opciones: [{ valor: 'fijo', texto: 'Valor fijo' }, { valor: 'porcentaje', texto: '% sobre un valor' }] })}
         <div class="ng-plan" data-solo="porcentaje" hidden>
           <div class="rejilla-2">
             ${campoDinero({ nombre: 'base', etiqueta: 'Valor del negocio', valor: c?.base ?? null })}
@@ -121,7 +121,7 @@ export async function abrirFormComision({ id = null } = {}) {
           ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha en que la ganaste', valor: c?.fecha || hoyF, requerido: true, max: hoyF })}
           ${mostrarNegocio(d, c) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', valor: c?.negocioId || negocioIni(d), opciones: d.negocios.map((n) => ({ valor: n.id, texto: n.nombre })) }) : ''}
         </div>
-        ${segmentado({ nombre: 'estado', etiqueta: '¿Ya te pagaron?', valor: c?.estado || 'por-cobrar', opciones: [{ valor: 'por-cobrar', texto: '⏳ Por cobrar' }, { valor: 'cobrada', texto: '✅ Ya me pagaron' }] })}
+        ${segmentado({ nombre: 'estado', etiqueta: '¿Ya te pagaron?', valor: c?.estado || 'por-cobrar', opciones: [{ valor: 'por-cobrar', texto: 'Por cobrar' }, { valor: 'cobrada', texto: 'Ya me pagaron' }] })}
         <div class="ng-plan" data-solo-estado="por-cobrar">
           ${campoFecha({ nombre: 'fechaVence', etiqueta: 'Cuándo esperas cobrar (opcional)', valor: c ? (c.fechaVence || '') : sumarDias(hoyF, 15) })}
         </div>

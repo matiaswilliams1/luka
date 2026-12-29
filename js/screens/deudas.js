@@ -2,7 +2,7 @@
 import * as store from '../data/store.js';
 import {
   html, $, toast, montar, confirmar, celebrar, mostrarErrores, errorCampo, boton, cifra, fila, etiqueta, listaVacia,
-  campoTexto, campoDinero, campoFecha, campoArea, selector, segmentado,
+  campoTexto, campoDinero, campoFecha, campoArea, selector, segmentado, icono,
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { ayuda } from '../ui/ayuda.js';
@@ -20,7 +20,7 @@ import { cuentaDePago, proximoPagoTarjetas } from '../core/tarjetas.js';
 import { cuentaReciente } from '../core/anotar.js';
 import { elegirCuenta } from '../ui/saldo.js';
 import { pintar, hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuenta, iconoBanco } from './cuentas.js';
-import { abrirFormTarjeta, estadoDe as estadoTarjetaDe } from './tarjetas.js';
+import { abrirFormTarjeta, estadoDe as estadoTarjetaDe, masOpciones, abrirSiFalla } from './tarjetas.js';
 
 const TEXTO_FREC = { diaria: 'Diaria', semanal: 'Semanal', quincenal: 'Quincenal', mensual: 'Mensual', semestral: 'Cada 6 meses', anual: 'Una vez al año', unica: 'Un solo pago' };
 const pagosDe = (d, id) => (d.pagosDeuda || []).filter((p) => p.deudaId === id);
@@ -106,7 +106,7 @@ function resultadoPlan(items, presupuesto, h, automatico = false, atrasado = 0) 
     <div class="lista">${r.orden.map((o, i) => fila({
       titulo: `${i + 1}. ${o.nombre}`,
       subtitulo: r.alcanza ? `${textoPago(o)}${o.mesLibre ? `libre en ${mesCorto(o.mesLibre)}` : 'con este pago no termina de pagarse'}` : textoPago(o).replace(/ · $/, '') || 'por ahora no le toca plata',
-      avatar: i === 0 ? '🥇' : por.get(o.id)?.tipo === 'tarjeta' ? '💳' : '🧾',
+      avatar: icono(i === 0 ? 'estrella' : por.get(o.id)?.tipo === 'tarjeta' ? 'tarjeta' : 'deudas'),
       ruta: por.get(o.id)?.tipo === 'tarjeta' ? `tarjeta?id=${o.id}` : `deuda?id=${o.id}`,
     }))}</div>
     ${apartes ? html`<p class="texto-2">Aparte del pago de cada mes, ten lista esta plata: ${apartes}${mas > 0 ? ` y ${mas} pago${mas === 1 ? '' : 's'} más` : ''}.</p>` : ''}
@@ -138,8 +138,8 @@ async function renderDeudas(cont) {
   const pag = pagadoTotal(d, h);
   const totalMesTarjetas = mes.tarjetas.reduce((s, x) => s + x.valor, 0);
   const detalleMes = [...mes.deudas, ...mes.tarjetas].flatMap((x) => [
-    x.valor > x.anterior ? fila({ titulo: x.nombre, subtitulo: x.cuotas > 1 ? `${x.cuotas} cuotas · la primera vence ${formatoRelativo(x.fechaMes, h)}` : `Vence ${formatoRelativo(x.fechaMes, h)}`, derecha: formatoPesos(x.valor - x.anterior), avatar: '🧾' }) : '',
-    x.anterior > 0 ? fila({ titulo: x.nombre, subtitulo: `${x.cuotasAnteriores ? `${x.cuotasAnteriores} cuota${x.cuotasAnteriores === 1 ? ' atrasada' : 's atrasadas'}` : 'Atrasada'} · venció ${formatoRelativo(x.fechaMes, h)}`, derecha: formatoPesos(x.anterior), avatar: '🧾' }) : '',
+    x.valor > x.anterior ? fila({ titulo: x.nombre, subtitulo: x.cuotas > 1 ? `${x.cuotas} cuotas · la primera vence ${formatoRelativo(x.fechaMes, h)}` : `Vence ${formatoRelativo(x.fechaMes, h)}`, derecha: formatoPesos(x.valor - x.anterior), avatar: icono('deudas') }) : '',
+    x.anterior > 0 ? fila({ titulo: x.nombre, subtitulo: `${x.cuotasAnteriores ? `${x.cuotasAnteriores} cuota${x.cuotasAnteriores === 1 ? ' atrasada' : 's atrasadas'}` : 'Atrasada'} · venció ${formatoRelativo(x.fechaMes, h)}`, derecha: formatoPesos(x.anterior), avatar: icono('deudas') }) : '',
   ]);
   // Cuándo y cuánto se paga cada tarjeta: atrasadas primero, luego por fecha, al final las que no piden nada.
   const pagoDe = new Map(proximoPagoTarjetas(d, h).map((p) => [p.tarjetaId, p]));
@@ -165,23 +165,28 @@ async function renderDeudas(cont) {
           titulo: x.acreedor,
           subtitulo: e.estado === 'pagada' ? 'Pagada por completo' : e.vencido > 0 ? `Atrasado ${formatoPesos(e.vencido)}${e.proximaCuota ? ` · y ${formatoPesos(e.proximaCuota.faltante)} ${formatoRelativo(e.proximaCuota.fecha, h)}` : ''}` : e.proximaCuota ? `Próxima cuota ${formatoRelativo(e.proximaCuota.fecha, h)} · ${formatoPesos(e.proximaCuota.faltante)}` : `${e.cuotasPendientes} cuota${e.cuotasPendientes === 1 ? '' : 's'} pendiente${e.cuotasPendientes === 1 ? '' : 's'}`,
           derecha: html`<span class="dt-der">${formatoPesos(cap)}${etiqueta(textoEstado[e.estado], tonoEstado[e.estado])}</span>`,
-          avatar: x.tipoAcreedor === 'persona' ? '🧑' : iconoBanco(x.acreedor) || (x.tipoAcreedor === 'banco' ? '🏦' : '🧾'), ruta: `deuda?id=${x.id}`,
-        }))}</div>` : listaVacia({ icono: '🧾', titulo: 'No tienes deudas anotadas', texto: 'Anota un préstamo del banco o de una persona para ver cuánto falta y cuándo pagar.' })}
-        ${cerradas.length ? html`<details class="detalles"><summary>Ya no las debo (${cerradas.length})</summary><div class="lista">${cerradas.map((x) => fila({ titulo: x.acreedor, subtitulo: x.fechaEstado ? `Ya no la debo desde ${conEl(x.fechaEstado)}` : 'Ya no la debo', avatar: '🗂️', ruta: `deuda?id=${x.id}` }))}</div></details>` : ''}
+          avatar: x.tipoAcreedor === 'persona' ? icono('persona') : iconoBanco(x.acreedor) || icono(x.tipoAcreedor === 'banco' ? 'banco' : 'deudas'), ruta: `deuda?id=${x.id}`,
+        }))}</div>` : listaVacia({ icono: 'deudas', titulo: 'No tienes deudas anotadas', texto: 'Anota un préstamo del banco o de una persona para ver cuánto falta y cuándo pagar.' })}
+        ${cerradas.length ? html`<details class="detalles"><summary>Ya no las debo (${cerradas.length})</summary><div class="lista">${cerradas.map((x) => fila({ titulo: x.acreedor, subtitulo: x.fechaEstado ? `Ya no la debo desde ${conEl(x.fechaEstado)}` : 'Ya no la debo', avatar: icono('documento'), ruta: `deuda?id=${x.id}` }))}</div></details>` : ''}
       </section>`;
   const lasTarjetas = html`
       <section class="pila pila--chica">
-        <div class="hilera hilera--entre"><h2 class="seccion-titulo">Tarjetas de crédito</h2>${boton('Nueva tarjeta', { chico: true, attrs: { 'data-accion': 'nueva-tarjeta' } })}</div>
+        <div class="hilera hilera--entre"><h2 class="seccion-titulo">Tarjetas de crédito</h2>${boton('Nueva tarjeta', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'nueva-tarjeta' } })}</div>
         ${tarjetas.length ? html`<div class="lista">${tarjetas.map(({ t, e }) => fila({
           titulo: t.ultimos4 ? `${t.nombre} ••${t.ultimos4}` : t.nombre,
           subtitulo: html`<strong>Libre ${formatoPesos(e.cupoDisponible)}</strong><br>${textoPagoTarjeta(pagoDe.get(t.id))}`,
-          derecha: html`<div class="derecha"><div class="texto-3">Debes</div>${formatoPesos(e.saldo)}</div>`, avatar: iconoBanco(t.banco, t.nombre) || '💳', ruta: `tarjeta?id=${t.id}`,
-        }))}</div>` : listaVacia({ icono: '💳', titulo: tarjetasArchivadas.length ? 'No tienes tarjetas activas' : 'No tienes tarjetas anotadas', texto: 'Anota tu tarjeta (sin el número completo) para ver tu cupo, tu extracto y cuánto te cuestan los intereses.' })}
-        ${tarjetasArchivadas.length ? html`<details class="detalles"><summary>Ocultas (${tarjetasArchivadas.length})</summary><div class="lista">${tarjetasArchivadas.map(({ t, e }) => fila({ titulo: t.nombre, subtitulo: 'Oculta', derecha: e.saldo > 0 ? formatoPesos(e.saldo) : '', avatar: '🗂️', ruta: `tarjeta?id=${t.id}` }))}</div></details>` : ''}
+          derecha: html`<div class="derecha"><div class="texto-3">Debes</div>${formatoPesos(e.saldo)}</div>`, avatar: iconoBanco(t.banco, t.nombre) || icono('tarjeta'), ruta: `tarjeta?id=${t.id}`,
+        }))}</div>` : listaVacia({ icono: 'tarjeta', titulo: tarjetasArchivadas.length ? 'No tienes tarjetas activas' : 'No tienes tarjetas anotadas', texto: 'Anota tu tarjeta (sin el número completo) para ver tu cupo, tu extracto y cuánto te cuestan los intereses.' })}
+        ${tarjetasArchivadas.length ? html`<details class="detalles"><summary>Ocultas (${tarjetasArchivadas.length})</summary><div class="lista">${tarjetasArchivadas.map(({ t, e }) => fila({ titulo: t.nombre, subtitulo: 'Oculta', derecha: e.saldo > 0 ? formatoPesos(e.saldo) : '', avatar: icono('documento'), ruta: `tarjeta?id=${t.id}` }))}</div></details>` : ''}
       </section>`;
 
   // Quien tiene tarjetas entró por «Tarjetas»: van de primeras.
-  const contenido = html`
+  const sinNada = !(d.deudas || []).length && !(d.tarjetas || []).length;
+  const contenido = sinNada ? html`
+    <div class="pila">
+      <div class="tarjeta">${listaVacia({ icono: 'deudas', titulo: 'No tienes deudas anotadas', texto: 'Anota un préstamo o una tarjeta para ver cuánto falta y cuándo pagar.', accion: { texto: 'Nueva deuda', attrs: { 'data-accion': 'nueva-deuda' } } })}</div>
+      ${boton('Nueva tarjeta', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'nueva-tarjeta' } })}
+    </div>` : html`
     <div class="pila pila--grande">
       <div class="tarjeta pila pila--chica">
         <div class="texto-2">Lo que debes en total ${ayuda('lo-que-debes')}</div>
@@ -233,7 +238,7 @@ function engancharPresupuesto(cont, items, h, automatico, atrasado) {
 // ---------- Detalle de una deuda ----------
 async function renderDeuda(cont, { id }) {
   const x = store.obtener('deudas', id);
-  if (!x) { pintar(cont, listaVacia({ icono: '🧾', titulo: 'No encontramos esta deuda', accion: { texto: 'Ver mis deudas', ruta: 'deudas' } })); return; }
+  if (!x) { pintar(cont, listaVacia({ icono: 'deudas', titulo: 'No encontramos esta deuda', accion: { texto: 'Ver mis deudas', ruta: 'deudas' } })); return; }
   const d = store.datos();
   const h = hoy();
   const pagos = pagosDe(d, x.id).sort((a, b) => b.fecha.localeCompare(a.fecha) || String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -286,7 +291,7 @@ async function renderDeuda(cont, { id }) {
         ${pagos.length ? html`<div class="lista">${pagos.map((p) => fila({
           titulo: `${p.tipo === 'abono' ? 'Abono' : 'Pago'} de ${formatoPesos(p.valor)}`,
           subtitulo: `${formatoFecha(p.fecha)} · desde ${cuentas.get(p.cuentaId) || 'una cuenta'}${p.nota ? ` · ${p.nota}` : ''}`,
-          avatar: p.tipo === 'abono' ? '➕' : '✅', attrs: { 'data-accion': 'editar-pago', 'data-id': p.id },
+          avatar: icono(p.tipo === 'abono' ? 'mas' : 'check'), attrs: { 'data-accion': 'editar-pago', 'data-id': p.id },
         }))}</div>` : html`<p class="texto-2">Aún no registras pagos.</p>`}
       </section>
 
@@ -349,7 +354,7 @@ export function abrirFormDeuda({ id = null } = {}) {
   const v0 = x?.yaExistia ? { ...x, ...deudaDeHoy(x, pagosX, h) } : x; // lo que falta hoy y la cuota de hoy, no lo que faltaba al anotarla
   const modoInicial = x?.tasaMensual != null && x.recibido > 0 ? 'tasa' : 'cuota';
   const origenInicial = x?.yaExistia ? 'existia' : 'nueva';
-  const categorias = d0.categorias.filter((c) => c.tipo === 'gasto').map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` }));
+  const categorias = d0.categorias.filter((c) => c.tipo === 'gasto').map((c) => ({ valor: c.id, texto: c.nombre }));
   const cuentas = [{ valor: '', texto: 'No registrar la plata en ninguna cuenta' }, ...opcionesCuentas(d0, { incluir: x?.cuentaId })];
 
   return hojaForm({
@@ -361,7 +366,7 @@ export function abrirFormDeuda({ id = null } = {}) {
         ${x ? html`<input type="hidden" name="origen" value="${origenInicial}">` : segmentado({ nombre: 'origen', etiqueta: '¿Es nueva o ya la vienes pagando?', opciones: [{ valor: 'nueva', texto: 'Es nueva' }, { valor: 'existia', texto: 'Ya la vengo pagando' }], valor: 'nueva' })}
         <p class="texto-2 dt-pequeno" data-info-existia hidden>Solo anotamos lo que falta desde hoy. No hace falta registrar las cuotas que ya pagaste.</p>
         ${campoDinero({ nombre: 'saldoCapital', etiqueta: '¿Cuánto debes hoy? (opcional)', valor: v0?.saldoCapital ?? null, ayuda: x?.saldoCapital ? 'Es lo que debes hoy, con tus pagos ya restados. Cámbialo solo si tu banco dice otra cifra.' : '' })}
-        ${segmentado({ nombre: 'tipoAcreedor', etiqueta: 'Es', opciones: [{ valor: 'banco', texto: '🏦 Banco' }, { valor: 'persona', texto: '🧑 Persona' }, { valor: 'otro', texto: 'Otro' }], valor: x?.tipoAcreedor || 'banco' })}
+        ${segmentado({ nombre: 'tipoAcreedor', etiqueta: 'Es', opciones: [{ valor: 'banco', texto: 'Banco' }, { valor: 'persona', texto: 'Persona' }, { valor: 'otro', texto: 'Otro' }], valor: x?.tipoAcreedor || 'banco' })}
         ${campoDinero({ nombre: 'recibido', etiqueta: 'Plata que recibiste (opcional)', valor: x?.recibido || null, ayuda: 'Si la deuda no fue en plata (por ejemplo compraste algo a crédito), déjalo vacío.' })}
         ${selector({ nombre: 'cuentaId', etiqueta: '¿A qué cuenta entró esa plata?', opciones: cuentas, valor: x ? (x.cuentaId || '') : cuentaReciente(d0, 'entra') })}
         ${segmentado({ nombre: 'modo', etiqueta: '¿Qué sabes de la deuda?', opciones: [{ valor: 'cuota', texto: 'Sé el valor de la cuota' }, { valor: 'tasa', texto: 'Sé la tasa' }, { valor: 'total', texto: 'Sé el total' }], valor: modoInicial })}
@@ -384,13 +389,15 @@ export function abrirFormDeuda({ id = null } = {}) {
           ${campoFecha({ nombre: 'fechaPrimeraCuota', etiqueta: 'Primera cuota', valor: v0?.fechaPrimeraCuota || '' })}
         </div>
         <p class="texto-2 dt-pequeno" data-info-proxima hidden>Pusimos la fecha más probable: cámbiala si no es así</p>
-        ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría (para tus reportes)', opciones: categorias, valor: x?.categoriaId || 'cat-otros-gasto' })}
         ${mostrarNegocio(d0, x) ? selector({ nombre: 'negocioId', etiqueta: 'Negocio', opciones: d0.negocios.map((n) => ({ valor: n.id, texto: n.nombre })), valor: x?.negocioId || 'neg-personal' }) : ''}
-        ${campoArea({ nombre: 'notas', etiqueta: 'Notas (opcional)', valor: x?.notas || '', filas: 2 })}
+        ${masOpciones(html`
+          ${selector({ nombre: 'categoriaId', etiqueta: 'Categoría (para tus reportes)', opciones: categorias, valor: x?.categoriaId || 'cat-otros-gasto' })}
+          ${campoArea({ nombre: 'notas', etiqueta: 'Notas (opcional)', valor: x?.notas || '', filas: 2 })}`, !!x?.notas)}
         ${boton(x ? 'Guardar cambios' : 'Guardar deuda', { tipo: 'submit', bloque: true })}
       </form>`,
   }, (el, cerrar) => {
     const form = $('form', el);
+    abrirSiFalla(form);
     const vista = $('[data-vista]', form);
     const f = (n) => form.elements.namedItem(n);
     const nodo = (n) => { const e = f(n); return e instanceof RadioNodeList ? e[0] : e; }; // los grupos de radio devuelven una lista sin closest()
@@ -584,6 +591,7 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
   if (!abiertas.length && !editado) { toast('Primero anota una deuda.', { tipo: 'info' }); return (await abrirFormDeuda()) ? abrirPagarDeuda(null) : null; }
   if (!(await asegurarCuenta())) return null;
   const h = hoy();
+  const dc = store.datos(); // otra vez: asegurarCuenta puede haber creado la cuenta
   const inicial = did ? store.obtener('deudas', did) : abiertas[0];
   const sinPago = () => store.datos().pagosDeuda.filter((p) => p.id !== pagoId);
   const sugerir = (y, t) => (t === 'abono' ? null : pagoSugeridoDeuda(y, estadoDeuda(y, sinPago().filter((p) => p.deudaId === y.id), h)));
@@ -600,8 +608,8 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
         <div class="p-vista-previa" data-vista aria-live="polite"></div>
         <div data-aviso-atraso role="status"></div>
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || h, requerido: true, max: h })}
-        ${selector({ nombre: 'cuentaId', etiqueta: 'Lo pagué con', opciones: opcionesCuentas(d0, { incluir: editado?.cuentaId }), valor: editado?.cuentaId || cuentaPorDefecto(d0, sugerir(inicial, tipoIni)), requerido: true })}
-        ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
+        ${selector({ nombre: 'cuentaId', etiqueta: 'Lo pagué con', opciones: opcionesCuentas(dc, { incluir: editado?.cuentaId }), valor: editado?.cuentaId || cuentaPorDefecto(dc, sugerir(inicial, tipoIni)), requerido: true })}
+        ${masOpciones(campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 }), !!editado?.nota)}
         <p class="texto-2 dt-pequeno">Un abono extra quita las últimas cuotas con sus intereses: terminas antes y las de ahora no cambian.</p>
         ${boton(editado ? 'Guardar cambios' : 'Guardar pago', { tipo: 'submit', bloque: true })}
         ${editado ? html`<div class="dt-borrar">${boton('Borrar', { variante: 'texto', bloque: true, attrs: { 'data-eliminar': '1' } })}</div>` : ''}
@@ -693,7 +701,7 @@ export async function abrirPagarDeuda(deudaId = null, { pagoId = null, tipo = 'p
       const c = await store.crear('pagosDeuda', campos);
       const quedo = comoVa();
       if (y.saldoCapital > 0 && quedo.capital === antes.capital) toast(`Pago guardado. Lo que debes no baja: ese pago es de antes de los ${formatoPesos(y.saldoCapital)} que anotaste, así que ya venía restado.`, { tipo: 'info', duracion: 9000 });
-      else celebrar(quedo.saldo === 0 ? '¡Deuda saldada! 🕊️' : '¡Pago registrado!');
+      else celebrar(quedo.saldo === 0 ? '¡Deuda saldada!' : '¡Pago registrado!');
       cerrar(c.id);
     });
   });

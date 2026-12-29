@@ -2,7 +2,7 @@
 import * as store from '../data/store.js';
 import {
   html, montar, delegar, $, toast, abrirHoja, confirmar, leerFormulario, mostrarErrores,
-  boton, cifra, fila, listaVacia, campoTexto, campoDinero, selector, etiqueta, errorCampo,
+  boton, cifra, fila, listaVacia, icono, campoTexto, campoDinero, selector, etiqueta, errorCampo,
 } from '../ui/ui.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import { saldosCuentas, saldoCuenta, movimientosDeCuenta } from '../core/capital.js';
@@ -29,14 +29,14 @@ export function iconoBanco(...textos) {
 export const listaBancos = () => html`<datalist id="bancos-co">${BANCOS.map((b) => html`<option value="${b.nombre}"></option>`)}</datalist>`;
 
 export const TIPOS_CUENTA = [
-  { valor: 'efectivo', texto: 'Efectivo', emoji: '💵' },
-  { valor: 'nequi', texto: 'Nequi', emoji: '📱' },
-  { valor: 'nubank', texto: 'Nubank', emoji: '💜' },
-  { valor: 'banco', texto: 'Banco', emoji: '🏦' },
-  { valor: 'inversion', texto: 'Inversión', emoji: '📈' },
-  { valor: 'otra', texto: 'Otra', emoji: '👛' },
+  { valor: 'efectivo', texto: 'Efectivo' },
+  { valor: 'nequi', texto: 'Nequi' },
+  { valor: 'nubank', texto: 'Nubank' },
+  { valor: 'banco', texto: 'Banco' },
+  { valor: 'inversion', texto: 'Inversión' },
+  { valor: 'otra', texto: 'Otra' },
 ];
-export const emojiCuenta = (tipo) => (TIPOS_CUENTA.find((t) => t.valor === tipo) || TIPOS_CUENTA[5]).emoji;
+const iconoCuenta = (tipo) => icono(tipo === 'efectivo' ? 'efectivo' : tipo === 'inversion' ? 'crecimiento' : tipo === 'nequi' ? 'celular' : tipo === 'otra' ? 'cuentas' : 'banco');
 
 // ---------- Ayudantes compartidos ----------
 
@@ -148,7 +148,7 @@ function filaCuenta({ cuenta, saldo }) {
     subtitulo: [textoTipo(cuenta), sinPoner ? FALTA : ''].filter(Boolean).join(' · '),
     derecha: saldo < 0 && !sinPoner ? html`${cifra(saldo, { tam: 's', signo: true })} ${etiqueta('En negativo', 'alerta')}` : cifra(saldo, { tam: 's' }),
     ruta: `cuenta?id=${cuenta.id}`,
-    avatar: iconoBanco(cuenta.nombre) || emojiCuenta(cuenta.tipo),
+    avatar: iconoBanco(cuenta.nombre) || iconoCuenta(cuenta.tipo),
   });
 }
 
@@ -162,12 +162,12 @@ function tarjetaDebo(d, h) {
       const p = pagos.get(t.id);
       if (!t.archivada) { cupo.libre += e.cupoDisponible; cupo.total += t.cupo; }
       const sub = !p || p.cubierto ? '' : p.atrasado ? `Atrasada ${formatoPesos(p.atrasado)}${p.despues ? ` · y ${elDia(p.despues.valor, p.despues.fecha)}` : ''}` : `Paga ${elDia(p.pagaTotal ? p.total : p.minimo, p.fecha)}`;
-      return { titulo: `${t.nombre}${t.archivada ? ' (oculta)' : ''}`, saldo: e.saldo, sub, tarjeta: t, avatar: iconoBanco(t.banco, t.nombre) || '💳', ruta: `tarjeta?id=${t.id}` };
+      return { titulo: `${t.nombre}${t.archivada ? ' (oculta)' : ''}`, saldo: e.saldo, sub, tarjeta: t, avatar: iconoBanco(t.banco, t.nombre) || icono('tarjeta'), ruta: `tarjeta?id=${t.id}` };
     }),
     ...(d.deudas || []).filter((x) => x.estado !== 'cerrada').map((x) => {
       const e = estadoDeuda(x, d.pagosDeuda, h), sigue = e.proximaCuota ? elDia(e.proximaCuota.faltante, e.proximaCuota.fecha) : '';
       const sub = e.vencido > 0 ? `Atrasado ${formatoPesos(e.vencido)}${sigue && ` · y ${sigue}`}` : sigue && `Paga ${sigue}`;
-      return { titulo: x.acreedor, saldo: capitalPendienteDeuda(x, d.pagosDeuda, h, e), sub, avatar: iconoBanco(x.acreedor) || '🧾', ruta: `deuda?id=${x.id}` };
+      return { titulo: x.acreedor, saldo: capitalPendienteDeuda(x, d.pagosDeuda, h, e), sub, avatar: iconoBanco(x.acreedor) || icono('deudas'), ruta: `deuda?id=${x.id}` };
     }),
   ];
   // Las tarjetas salen todas; la que está en $0 dice cuánto cupo queda.
@@ -180,11 +180,16 @@ function tarjetaDebo(d, h) {
   </div>` };
 }
 
-// Tengo y Debo, a la misma escala: de un vistazo se ve si alcanza. Cupo va con la suya: lleno es todo el cupo libre.
-function tubos(tengo, debo, enRojo, cupo) {
-  const mayor = Math.max(1, tengo, debo);
-  const tubo = (texto, valor, tope, clase = '', signo = false) => html`<div class="pl-tubo${clase}"><p>${texto}</p>${cifra(valor, { tam: 'm', signo })}<i style="--h:${(Math.max(0, valor) / tope).toFixed(3)}"></i></div>`;
-  return html`<section class="pl-tubos${cupo.total > 0 ? ' pl-tubos--tres' : ''}" aria-label="Resumen">${tubo('Tengo', tengo, mayor, '', enRojo)}${tubo('Debo', debo, mayor, ' pl-tubo--debo')}${cupo.total > 0 ? tubo('Cupo libre', cupo.libre, cupo.total, ' pl-tubo--cupo') : ''}</section>`;
+// Tengo y Debo en una misma barra: de un vistazo se ve cuál pesa más. El cupo de las tarjetas va aparte, con la suya.
+function resumenPlata(tengo, debo, enRojo, cupo) {
+  const libre = cupo.total > 0 ? Math.max(0, Math.min(100, Math.round(100 * cupo.libre / cupo.total))) : 0;
+  const trozo = (clase, parte) => (parte > 0 ? html`<i class="${clase}" style="flex-grow:${parte}"></i>` : '');
+  return html`<section class="tarjeta pl-res" aria-label="Resumen">
+    <div class="pl-dos"><p class="pl-tengo">Tengo ${cifra(tengo, { tam: 'l', signo: enRojo })}</p><p class="pl-debo">Debo ${cifra(debo, { tam: 'l' })}</p></div>
+    <div class="pl-barra" aria-hidden="true">${trozo('pl-tengo', tengo)}${trozo('pl-debo', debo)}</div>
+    ${cupo.total > 0 ? html`<p class="pl-cupo">Cupo libre en tarjetas: <strong>${formatoPesos(cupo.libre)}</strong> de ${formatoPesos(cupo.total)}</p>
+    <div class="pl-barra" aria-hidden="true"><i class="pl-tengo" style="width:${libre}%"></i></div>` : ''}
+  </section>`;
 }
 
 function renderCuentas(cont) {
@@ -196,7 +201,7 @@ function renderCuentas(cont) {
   const debo = tarjetaDebo(store.datos(), hoy());
   pintar(cont, html`
     <div class="in-cuerpo">
-      <div class="in-lado">${tubos(total, debo.total, total + faltaPorPoner(filas) < 0, debo.cupo)}</div>
+      <div class="in-lado">${resumenPlata(total, debo.total, total + faltaPorPoner(filas) < 0, debo.cupo)}</div>
       <div class="pila pila--grande">
       <div class="tarjeta">
         <h2 class="tarjeta__titulo">Tengo</h2>
@@ -204,7 +209,7 @@ function renderCuentas(cont) {
         ${cap.enLaCalle > 0 ? html`<div class="texto-2">Mi plata en total ${formatoPesos(cap.total)}. ${textoCapital(cap)}</div>` : ''}
         ${activas.length
           ? html`<div class="pl-filas">${activas.map(filaCuenta)}</div>`
-          : listaVacia({ icono: '👛', titulo: 'Aún no tienes cuentas', texto: 'Crea tu efectivo, Nequi, banco… y empieza con el saldo que tienes hoy.' })}
+          : listaVacia({ icono: 'cuentas', titulo: 'Aún no tienes cuentas', texto: 'Crea tu efectivo, Nequi, banco… y empieza con el saldo que tienes hoy.' })}
         <div class="hilera hilera--envolver">${boton('Agregar cuenta', { variante: 'texto', chico: true, attrs: { 'data-accion': 'nueva' } })}
         ${activas.length ? boton('Revisar saldos', { variante: 'texto', chico: true, attrs: { 'data-accion': 'cuadrar' } }) : ''}</div>
       </div>
@@ -219,7 +224,7 @@ function renderCuentas(cont) {
 function renderCuenta(cont, { id } = {}) {
   const c = store.obtener('cuentas', id);
   if (!c) {
-    pintar(cont, listaVacia({ icono: '🔍', titulo: 'No encontramos esta cuenta', accion: { texto: 'Ver cuentas', ruta: 'cuentas' } }));
+    pintar(cont, listaVacia({ icono: 'buscar', titulo: 'No encontramos esta cuenta', accion: { texto: 'Ver cuentas', ruta: 'cuentas' } }));
     return;
   }
   const d = store.datos();
@@ -242,7 +247,7 @@ function renderCuenta(cont, { id } = {}) {
         ${saldo >= 0 ? '' : c.saldoPorPoner ? boton(FALTA, { variante: 'texto', attrs: { 'data-accion': 'poner' } }) : etiqueta('En negativo', 'alerta')}
       </div>
       <div class="hilera hilera--envolver">
-        ${boton('Pasé plata a otra cuenta', { variante: 'primario', attrs: { 'data-accion': 'transferir' } })}
+        ${boton('Pasé plata a otra cuenta', { variante: c.saldoPorPoner ? 'secundario' : 'primario', attrs: { 'data-accion': 'transferir' } })}
         ${boton('Editar', { variante: 'secundario', icono: 'editar', attrs: { 'data-accion': 'editar' } })}
         ${boton(c.archivada ? 'Mostrar otra vez' : 'Ocultar', { variante: 'secundario', attrs: { 'data-accion': 'archivar' } })}
       </div>
@@ -255,7 +260,7 @@ function renderCuenta(cont, { id } = {}) {
             derecha: cifra(m.valor, { tam: 's', signo: true }),
             attrs: { 'data-accion': 'mov', 'data-col': m.ref.col, 'data-ref': m.ref.id },
           }))}</div>`
-          : listaVacia({ icono: '🧾', titulo: 'Sin movimientos todavía' })}
+          : listaVacia({ icono: 'movimientos', titulo: 'Sin movimientos todavía' })}
       </div>
       ${sinMovimientos ? boton('Borrar', { variante: 'texto', icono: 'borrar', bloque: true, attrs: { 'data-borra': '1', 'data-accion': 'borrar' } }) : ''}
     </div>`, {
@@ -310,7 +315,7 @@ export function abrirFormCuenta({ id = null } = {}) {
     contenido: html`
       <form class="pila" novalidate>
         ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: c?.nombre || (primera ? 'Efectivo' : ''), requerido: true, placeholder: 'Ej. Nequi, Bancolombia', attrs: { list: 'bancos-co', autocomplete: 'off' } })}${listaBancos()}
-        ${selector({ nombre: 'tipo', etiqueta: 'Tipo', valor: c?.tipo || 'efectivo', opciones: TIPOS_CUENTA.map((t) => ({ valor: t.valor, texto: `${t.emoji} ${t.texto}` })) })}
+        ${selector({ nombre: 'tipo', etiqueta: 'Tipo', valor: c?.tipo || 'efectivo', opciones: TIPOS_CUENTA.map((t) => ({ valor: t.valor, texto: t.texto })) })}
         ${campoDinero({ nombre: 'saldoInicial', etiqueta: c?.saldoPorPoner ? '¿Cuánto tienes hoy?' : 'Saldo inicial', valor: c && !c.saldoPorPoner ? c.saldoInicial : null, ayuda: c && !c.saldoPorPoner ? 'Lo que tenías el día que creaste la cuenta.' : 'Lo que tienes hoy en esta cuenta.' })}
         ${boton('Guardar', { tipo: 'submit', bloque: true })}
       </form>`,

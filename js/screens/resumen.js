@@ -45,9 +45,9 @@ export function tarjetaResumen(r, semana, categorias = []) {
       <h3 class="tarjeta__titulo mo-resumen__plata">Tu plata esta semana</h3>
       ${bloquePlata(r)}
       ${primeroGanancia ? '' : ganancia}
-      ${r.intereses > 0 ? html`<div class="di-linea"><span>📈 Intereses ganados</span><strong>${formatoPesos(r.intereses)}</strong></div>` : ''}
+      ${r.intereses > 0 ? html`<div class="di-linea"><span>Intereses ganados</span><strong>${formatoPesos(r.intereses)}</strong></div>` : ''}
       <div class="mo-resumen__pie">
-        ${r.topCategoria ? html`<div>Donde más gastaste: <strong>${cat ? `${cat.emoji} ${cat.nombre}` : 'Otros'}</strong> · ${formatoPesos(r.topCategoria.valor)}${r.comprasTarjeta > 0 ? ' (con las compras de tarjeta)' : ''}</div>` : ''}
+        ${r.topCategoria ? html`<div>Donde más gastaste: <strong>${cat ? cat.nombre : 'Otros'}</strong> · ${formatoPesos(r.topCategoria.valor)}${r.comprasTarjeta > 0 ? ' (con las compras de tarjeta)' : ''}</div>` : ''}
         ${r.comprasTarjeta > 0 ? html`<div>Gastos con tarjeta (se pagan después): <strong>${formatoPesos(r.comprasTarjeta)}</strong></div>` : ''}
         <div>${lineaComparacion(r)}</div>
       </div>

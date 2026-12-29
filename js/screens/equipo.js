@@ -28,7 +28,7 @@ function tarjetaPersona(p, pagos) {
         ${p.esperando > 0 ? html`<div class="texto-2">Cuando te paguen: ${formatoPesos(p.esperando)}</div>` : ''}
         ${p.adelanto > 0 ? html`<div class="texto-2">Le adelantaste ${formatoPesos(p.adelanto)}</div>` : ''}
       </div>
-      ${topeDe(p) > 0 ? boton('Ya le pagué', { variante: p.debes > 0 ? 'primario' : 'secundario', chico: true, attrs: { 'data-accion': 'pagar', 'data-id': p.id } }) : ''}
+      ${topeDe(p) > 0 ? boton('Ya le pagué', { variante: p.debes > 0 ? 'cobra' : 'secundario', chico: true, attrs: { 'data-accion': 'pagar', 'data-id': p.id } }) : ''}
     </div>
     <details class="detalles"><summary>Trabajos y pagos</summary>
       ${movimientos.length ? movimientos.map((m) => (m.pago
@@ -50,7 +50,7 @@ registrarPantalla('equipo', {
         ? html`<div class="tarjeta tarjeta--luka"><div class="ng-hero-titulo">Les debes</div>${cifra(debesAlEquipo(d).ya, { tam: 'xl' })}</div>`
         : html`<div class="tarjeta"><strong>Todos al día</strong></div>`}
         ${filas.map((p) => tarjetaPersona(p, d.pagosEquipo.filter((g) => g.equipoId === p.id)))}`
-        : listaVacia({ icono: '🤝', titulo: 'Aún no has anotado a nadie', texto: 'Socio: cobras $6.000.000 y a tu socio le tocan $2.000.000. Empleada: gana el 50 % de cada servicio. Luka$ lleva la cuenta de lo que les debes.' })}
+        : listaVacia({ icono: 'equipo', titulo: 'Aún no has anotado a nadie', texto: 'Socio: cobras $6.000.000 y a tu socio le tocan $2.000.000. Empleada: gana el 50 % de cada servicio. Luka$ lleva la cuenta de lo que les debes.' })}
       ${boton('Agregar persona', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nueva' } })}
     </div>`, {
       nueva: () => abrirFormPersona(),

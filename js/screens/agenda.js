@@ -1,7 +1,7 @@
 // «Pendientes › Por pagar»: lo vencido y lo que viene en los próximos 45 días, por día. Los cobros por fecha salen en «Me deben».
 import * as store from '../data/store.js';
 import { registrarPantalla } from '../ui/router.js';
-import { html, montar, delegar, $, toast, toqueRepetido, boton, cifra, etiqueta, listaVacia, signo } from '../ui/ui.js';
+import { html, montar, delegar, $, icono, toast, toqueRepetido, boton, cifra, etiqueta, listaVacia, signo } from '../ui/ui.js';
 import { itemsFecha, ejecutar } from '../modulos/registro.js';
 import * as tarjetas from '../core/tarjetas.js';
 import { agruparDiarias, nombreItem } from '../core/inicio.js';
@@ -62,7 +62,7 @@ export function pintarFechas(caja, tipo) {
       ${lejanas.length ? html`
         <section class="pila pila--chica">
           <h2 class="seccion-titulo">Más adelante</h2>
-          <div class="lista">${lejanas.map((t) => html`<div class="cb-fila"><a class="cb-fila__enlace" href="#/tarjeta?id=${t.tarjetaId}"><span class="cb-fila__texto"><span class="cb-fila__l1"><span class="cb-fila__titulo">💳 ${textoLejana(t, h)}</span></span></span></a></div>`)}</div>
+          <div class="lista">${lejanas.map((t) => html`<div class="cb-fila"><a class="cb-fila__enlace" href="#/tarjeta?id=${t.tarjetaId}"><span class="fila__avatar" aria-hidden="true">${icono('tarjeta')}</span><span class="cb-fila__texto"><span class="cb-fila__l1"><span class="cb-fila__titulo">${textoLejana(t, h)}</span></span></span></a></div>`)}</div>
         </section>` : ''}
     </div>`);
   delegar($('.n-agenda', caja), 'click', '[data-ag-accion]', async (ev, btn) => {
@@ -83,10 +83,10 @@ registrarPantalla('agenda', {
     montar(cont, html`<div class="pila pila--grande">
       <div data-fechas></div>
       <a class="btn btn--secundario btn--bloque" href="#/recurrentes">Gastos e ingresos fijos</a>
-      ${boton('📅 Pasar pagos y cobros a mi calendario', { variante: 'texto', bloque: true, attrs: { 'data-ag-ics': '1' } })}
+      ${boton('Pasar pagos y cobros a mi calendario', { variante: 'texto', icono: 'calendario', bloque: true, attrs: { 'data-ag-ics': '1' } })}
     </div>`);
     const caja = $('[data-fechas]', cont);
-    if (!pintarFechas(caja, 'pago')) montar(caja, listaVacia({ icono: '📅', titulo: 'Nada por pagar', texto: 'No tienes pagos en los próximos 45 días.' }));
+    if (!pintarFechas(caja, 'pago')) montar(caja, listaVacia({ icono: 'calendario', titulo: 'Nada por pagar', texto: 'No tienes pagos en los próximos 45 días.' }));
     $('[data-ag-ics]', cont).addEventListener('click', async () => {
       try { await (await import('../ui/recordatorios.js')).descargarRecordatorios(); }
       catch (e) { console.error('Calendario:', e?.message); toast('No se pudo preparar el calendario. Intenta de nuevo', { tipo: 'error' }); }

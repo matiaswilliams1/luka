@@ -9,14 +9,14 @@
 /* Metas */
 .mo-meta { display: flex; flex-direction: column; gap: var(--e-2); }
 .mo-meta__cabeza { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); }
-.mo-meta__emoji { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--luka-50); display: flex; align-items: center; justify-content: center; font-size: 24px; }
+.mo-meta__emoji { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--luka-50); color: var(--acento); display: flex; align-items: center; justify-content: center; font-size: 24px; }
 .mo-meta__emoji--grande { width: 64px; height: 64px; font-size: 34px; }
 .mo-meta__titulo { flex: 1 1 9rem; min-width: 0; font-weight: 700; font-size: var(--t-m); overflow-wrap: break-word; }
 .mo-meta__cifras { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; font-variant-numeric: tabular-nums; }
 .mo-meta__cifras .texto-2 { font-weight: 400; font-size: var(--t-s); }
 .mo-meta-grande { display: flex; flex-direction: column; gap: var(--e-3); }
 .mo-meta-grande__sub { font-size: var(--t-s); color: var(--texto-2); }
-.mo-check { display: flex; align-items: center; gap: var(--e-3); min-height: 44px; font-size: var(--t-s); }
+.mo-check { display: flex; align-items: center; gap: var(--e-3); min-height: 48px; font-size: var(--t-s); }
 
 
 /* Resumen semanal */

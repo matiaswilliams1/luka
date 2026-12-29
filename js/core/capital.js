@@ -23,7 +23,7 @@ export function entradas(datos) {
 
   for (const m of vivos(datos.movimientos)) {
     const cat = cats.find((c) => c.id === m.categoriaId);
-    const etiqueta = cat ? ` · ${cat.emoji} ${cat.nombre}` : '';
+    const etiqueta = cat ? ` · ${cat.nombre}` : '';
     if (m.tipo === 'gasto') poner(m.cuentaId, m.fecha, -m.valor, `Gasto${etiqueta}`, m.nota, 'movimientos', m.id, m.createdAt, false, m.negocioId, !!m.yaEnSaldo);
     else if (m.tipo === 'ingreso') poner(m.cuentaId, m.fecha, m.valor, `Ingreso${etiqueta}`, m.nota, 'movimientos', m.id, m.createdAt, false, m.negocioId, !!m.yaEnSaldo);
     else if (m.tipo === 'transferencia') {

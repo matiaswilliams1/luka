@@ -8,10 +8,6 @@
   position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: var(--e-5);
   min-height: 176px; padding: var(--e-5); border-radius: var(--r-l); overflow: hidden;
 }
-.dt-tarjeta::after {
-  content: ""; position: absolute; right: -34px; top: -46px; width: 130px; height: 130px; border-radius: 50%;
-  background: radial-gradient(circle at 34% 30%, #fbe5bb, #edb665 45%, #c98436); filter: blur(5px); pointer-events: none; /* una esfera detrás del vidrio */
-}
 .dt-tarjeta--archivada { filter: grayscale(.8); opacity: .8; }
 .dt-tarjeta__arriba, .dt-tarjeta__abajo { display: flex; justify-content: space-between; align-items: center; gap: var(--e-3); }
 .dt-tarjeta__banco { min-width: 0; overflow-wrap: break-word; font-size: var(--t-s); font-weight: 600; }
@@ -22,14 +18,17 @@
 
 /* Barra de cupo / avance */
 .dt-cupo { height: 12px; border-radius: var(--r-full); background: var(--luka-100); overflow: hidden; }
-.dt-cupo__uso { display: block; height: 100%; border-radius: var(--r-full); background: var(--acento); transition: width 400ms var(--curva); }
+.dt-cupo__uso { display: block; height: 100%; border-radius: var(--r-full); background: var(--debe); transition: width 400ms var(--curva); }
 .dt-cupo__uso--alto { background: var(--peligro); }
 .dt-cupo__uso--bien { background: var(--relleno); }
+
+.dt-cupo-cifras { gap: var(--e-2) var(--e-4); }
+.dt-debe { color: var(--debe); }
 
 /* Estrategia: avalancha / bola de nieve */
 .dt-chips { display: flex; gap: var(--e-2); flex-wrap: wrap; }
 .dt-chip {
-  min-height: 46px; padding: 0 17px; border: 1.5px solid var(--borde); border-radius: 23px;
+  min-height: 48px; padding: 0 17px; border: 1.5px solid var(--borde); border-radius: 23px;
   background: var(--ficha); color: var(--texto); font: inherit; font-weight: 600; cursor: pointer;
   transition: transform var(--dur) var(--curva), background var(--dur) var(--curva);
 }
@@ -58,7 +57,7 @@
 }
 
 /* Plan de deudas: nombres completos (bajan de línea) y «Más detalles» */
-.dt-detalles > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: var(--t-xs); color: var(--texto-2); }
+.dt-detalles > summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; font-size: var(--t-xs); color: var(--texto-2); }
 .fila__titulo, .fila__sub, .dt-titulo { overflow-wrap: break-word; white-space: normal; }
 [data-plan] p { margin: 0; }
 
@@ -67,5 +66,5 @@
 
 /* Borrar: botón de texto rojo, al final y separado */
 .dt-borrar { margin-top: var(--e-4); }
-.dt-borrar .btn { min-height: 44px; color: var(--peligro); }
-.dt-marca { min-height: 44px; }
+.dt-borrar .btn { min-height: 48px; color: var(--peligro); }
+.dt-marca { min-height: 48px; }

@@ -1,13 +1,13 @@
 /* Luka$ — didáctica y reportes (pieza E). Prefijos di- y gr-. Usa las variables de luka.css. */
 
-/* Botón «?» : círculo de 22 px con área táctil de 44 px */
+/* Botón «?» : círculo de 22 px con área táctil de 48 px */
 .di-ayuda {
-  position: relative; display: inline-grid; place-items: center; vertical-align: middle;
+  position: relative; flex: none; display: inline-grid; place-items: center; vertical-align: middle;
   width: 22px; height: 22px; margin: 0 2px; padding: 0; border: 0; border-radius: var(--r-full);
   background: var(--ficha); box-shadow: inset 0 0 0 1px var(--borde); color: var(--luka-700); font-size: 14px; font-weight: 800; line-height: 1;
   transition: transform var(--dur) var(--curva), background var(--dur) var(--curva);
 }
-.di-ayuda::after { content: ""; position: absolute; inset: -11px; }
+.di-ayuda::after { content: ""; position: absolute; inset: -13px; z-index: 1; }
 .di-ayuda:hover { background: var(--luka-100); }
 .di-ayuda:active { transform: scale(.92); }
 .di-explicacion { font-size: var(--t-m); line-height: 1.55; color: var(--texto); padding-bottom: var(--e-3); }
@@ -15,7 +15,7 @@
 /* Consejos y alertas */
 .di-consejo {
   display: flex; align-items: center; gap: var(--e-3); padding: var(--e-3) var(--e-4);
-  border-radius: 26px; background: var(--superficie); box-shadow: var(--sombra-1);
+  border-radius: var(--r-l); background: var(--superficie); box-shadow: var(--sombra-1);
   text-decoration: none; transition: transform var(--dur) var(--curva), box-shadow var(--dur) var(--curva);
 }
 a.di-consejo:active { transform: scale(.985); }
@@ -28,7 +28,7 @@ a.di-consejo:active { transform: scale(.985); }
 
 /* Pantalla Reportes */
 .di-reportes .chips { border-bottom: 0; box-shadow: none; }
-.di-reportes .chip { white-space: nowrap; flex: 0 0 auto; justify-content: center; padding-inline: 8px; min-height: 44px; }
+.di-reportes .chip { white-space: nowrap; flex: 0 0 auto; justify-content: center; padding-inline: 8px; min-height: 48px; }
 .di-negocio { display: block; }
 .di-neto { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--e-3); margin-top: var(--e-3); padding-top: var(--e-3); border-top: 1px solid var(--borde); }
 .di-neto > :last-child { margin-left: auto; }
@@ -38,7 +38,7 @@ a.di-consejo:active { transform: scale(.985); }
 .di-plata { display: flex; flex-direction: column; gap: var(--e-1); }
 .di-linea--grande { font-size: var(--t-l); font-weight: 700; }
 .di-sublineas { padding-left: var(--e-3); border-left: 3px solid var(--luka-50); }
-.di-plegable summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--texto-2); font-size: var(--t-s); font-weight: 600; }
+.di-plegable summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; color: var(--texto-2); font-size: var(--t-s); font-weight: 600; }
 .di-plegable > summary { list-style: none; }
 .di-plegable > summary::-webkit-details-marker { display: none; }
 .di-plegable > summary::after { content: ""; margin-left: auto; width: 9px; height: 9px; flex: none; border-right: 2.5px solid currentColor; border-bottom: 2.5px solid currentColor; transform: rotate(-45deg); transition: transform var(--dur, .2s); } /* flecha dibujada: el signo ▸ se veía como guion en algunas letras */
@@ -57,7 +57,7 @@ a.di-consejo:active { transform: scale(.985); }
 .gr--meses { max-width: 400px; }
 .gr-pista { fill: var(--luka-50); }
 .gr-barra { fill: var(--relleno); transition: width var(--dur) var(--curva); }
-.gr-barra--neg { fill: var(--peligro); }
+.gr-barra--neg { fill: var(--vence); }
 .gr-eje { stroke: var(--borde); stroke-width: 1.5; }
 .gr-eje--cero { stroke-dasharray: 4 4; }
 .gr-area { fill: var(--luka); opacity: .12; }
@@ -66,11 +66,11 @@ a.di-consejo:active { transform: scale(.985); }
 .gr-vacio { text-align: center; color: var(--texto-3); padding: var(--e-5) var(--e-3); font-size: var(--t-s); }
 .gr-leyenda { display: flex; justify-content: center; gap: var(--e-4); margin-top: var(--e-2); font-size: var(--t-xs); color: var(--texto-2); }
 .gr-leyenda span { display: inline-flex; align-items: center; gap: 6px; }
-.gr-chip { width: 13px; height: 13px; border-radius: 50%; background: var(--relleno); display: inline-block; }
-.gr-chip--entro { background: #dd9f4f; }
-.gr-barra--entro { fill: #dd9f4f; }
+.gr-chip { width: 13px; height: 13px; border-radius: 4px; background: var(--debe); display: inline-block; }
+.gr-chip--entro { background: var(--entra); }
+.gr-barra--salio { fill: var(--debe); }
+.gr-barra--entro { fill: var(--entra); }
 .gr-texto--dentro { fill: var(--sobre); }
-.gr-barra--entro + .gr-texto--dentro { fill: #3a1f0b; }
 .gr-guia { stroke: var(--borde); stroke-width: 1; stroke-dasharray: 3 4; }
 .gr-mes { cursor: pointer; outline: none; }
 .gr-mes__fondo { fill: transparent; }

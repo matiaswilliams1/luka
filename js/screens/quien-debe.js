@@ -61,7 +61,7 @@ function renderQuienDebe(cont) {
       ${r.vencido > 0 ? html`<div class="cb-rojo">Vencido ${formatoPesos(r.vencido)} (${r.nVencidos} vencido${r.nVencidos === 1 ? '' : 's'})</div>` : ''}
     </div>
     <p class="texto-3">${SOLO_ABREN}</p>
-    <div class="lista">${r.personas.map((p) => filaPersona(p, hoyF))}</div>` : listaVacia({ icono: '🎉', titulo: 'Nadie te debe', texto: '¡Todo cobrado!' })}
+    <div class="lista">${r.personas.map((p) => filaPersona(p, hoyF))}</div>` : listaVacia({ icono: 'check', titulo: 'Nadie te debe', texto: '¡Todo cobrado!' })}
     <details class="in-hecho" ${fechasAbiertas || !r.personas.length ? 'open' : ''}><summary>Ver por fechas lo que te van a pagar ›</summary><div data-fechas></div></details>
   </div>`);
   const pliegue = cont.querySelector('details');

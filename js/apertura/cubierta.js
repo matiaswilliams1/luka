@@ -5,15 +5,15 @@
   const lee = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
   const guarda = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin permiso para guardar: no pasa nada */ } };
   // Sale cada vez que se abre la app, en la pantalla que sea. No es opcional: nadie la apaga ni la salta. Solo entra directo el equipo que no puede mostrarla: si falla dos veces seguidas, descansa un día.
-  const sale = window.WebGL2RenderingContext && Date.now() - lee('luka.apertura.fallas') > DIA
+  const sale = Date.now() - lee('luka.apertura.fallas') > DIA
     && getComputedStyle(raiz).getPropertyValue('--cielo'); // recién actualizada, debajo sigue el diseño viejo: la animación espera al nuevo
 
   const C = window.CUBIERTA = {
     guarda, salva: 0,
     /** No alcanzó a salir. La primera vez el aparato apenas está preparando el dibujo y la siguiente ya lo tiene listo: un solo tropiezo no cuenta. */
     fallo() { guarda('luka.apertura.fallas', lee('luka.apertura.fallas') ? Date.now() : 1); },
-    /** La franja del reloj del celular va oscura con la animación y violeta con la app. */
-    franja(oscura) { document.querySelector('meta[name="theme-color"]').content = oscura ? '#060302' : '#4B2C1C'; },
+    /** La franja del reloj del celular va oscura con la animación y verde petróleo con la app. */
+    franja(oscura) { document.querySelector('meta[name="theme-color"]').content = oscura ? '#030b0d' : '#193b44'; },
     /** Tapa la app con la animación. */
     pon() {
       C.franja(true); raiz.style.setProperty('--canal', Math.max(0, innerWidth - raiz.getBoundingClientRect().width) + 'px');

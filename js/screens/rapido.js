@@ -48,7 +48,7 @@ export async function abrirRapido({ modo = 'venta' } = {}) {
         <div class="p-rapido-pie">
           <p class="texto-2">${servicio ? 'Me pagaron en:' : 'Toca cómo te pagaron para guardar'}</p>
           <div class="p-rapido-botones">
-            ${cuentas.map((c) => boton(c.nombre, { attrs: { 'data-cuenta': c.id } }))}
+            ${cuentas.map((c) => boton(c.nombre, { variante: 'cobra', attrs: { 'data-cuenta': c.id } }))}
             ${servicio ? '' : boton('Fiado', { variante: 'secundario', attrs: { 'data-fiado': '1' } })}
           </div>
         </div>

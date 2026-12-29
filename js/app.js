@@ -145,7 +145,7 @@ function conectarRutas() {
 function mostrarFallo(mensaje) { // mensaje: texto o lista de párrafos
   montar($('#vista'), html`
     <div class="pantalla"><div class="vacia">
-      <div class="vacia__emoji">😕</div>
+      <div class="vacia__icono">${icono('alerta', { tam: 40 })}</div>
       <div class="vacia__titulo">No pudimos abrir Luka$</div>
       ${[].concat(mensaje).map((m) => html`<p class="vacia__texto">${m}</p>`)}
       <button type="button" class="btn btn--primario">Volver a intentar</button>

@@ -35,7 +35,7 @@ export function consejosBase(datos, hoy, { transacciones = [], activos = new Set
       const pct = Math.round((val / prev - 1) * 100);
       res.push({
         id: `gasto-sube-${id}`, tono: 'alerta', emoji: '📈',
-        texto: `Este mes llevas ${pct} % más en ${c ? `${c.emoji} ${c.nombre}` : 'una categoría'} que el mes pasado a esta fecha`,
+        texto: `Este mes llevas ${pct} % más en ${c ? c.nombre : 'una categoría'} que el mes pasado a esta fecha`,
         ruta: 'reportes', prioridad: 2,
       });
     }

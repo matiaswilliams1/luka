@@ -1,6 +1,6 @@
 // Luka$ — pantalla Reportes (pieza E): en qué se va la plata, ingresos vs gastos, qué negocio deja más y patrimonio.
 import * as store from '../data/store.js';
-import { html, montar, delegar, toast } from '../ui/ui.js';
+import { html, montar, delegar, toast, icono, signo, listaVacia } from '../ui/ui.js';
 import { registrarPantalla } from '../ui/router.js';
 import { hoy, MESES_CORTOS, sumarMeses } from '../core/fechas.js';
 import { PERIODOS, periodo, filtrar, balance, balancePorMes, gananciaNegocios, prestadoPorCobrar, recortarMesesVacios, filasExportar, csvMovimientos, otroNegocio } from '../core/reportes.js';
@@ -29,10 +29,10 @@ function filasCategorias(lista, categorias) {
   const nombre = new Map(categorias.map((c) => [c.id, c]));
   const juntas = new Map(); // las categorías borradas se suman en «Otros»
   for (const f of lista) { const id = nombre.has(f.categoriaId) ? f.categoriaId : 'cat-otros-gasto'; juntas.set(id, (juntas.get(id) || 0) + f.valor); }
-  const todas = [...juntas].sort((a, b) => b[1] - a[1]).map(([id, valor]) => ({ etiqueta: nombre.get(id)?.nombre || 'Otros', emoji: nombre.get(id)?.emoji || '📦', valor }));
+  const todas = [...juntas].sort((a, b) => b[1] - a[1]).map(([id, valor]) => ({ etiqueta: nombre.get(id)?.nombre || 'Otros', valor }));
   if (todas.length <= 8) return todas;
   const resto = todas.slice(7).reduce((s, f) => s + f.valor, 0);
-  return [...todas.slice(0, 7), { etiqueta: 'Otros', emoji: '📦', valor: resto }];
+  return [...todas.slice(0, 7), { etiqueta: 'Otros', valor: resto }];
 }
 
 const lineas = (filas) => filas.filter(([, v]) => v > 0).map(([t, v]) => html`<div class="di-linea"><span class="texto-2">${t}</span><strong>${formatoPesos(v)}</strong></div>`);
@@ -45,8 +45,10 @@ function alertas(datos, hoyF, activos) {
   return [...consejosBase(datos, hoyF, { transacciones: trans, activos }), ...extra].sort((a, b) => (b.prioridad || 1) - (a.prioridad || 1));
 }
 
+// Los consejos traen un emoji desde core y los módulos: aquí se muestra como icono de línea.
+const ICONO_CONSEJO = { '📈': 'crecimiento', '🐜': 'hormiga', '🤑': 'comision', '💼': 'maletin' };
 export function tarjetaConsejo(c, { clase = '' } = {}) {
-  const cuerpo = html`<span class="di-consejo__emoji" aria-hidden="true">${c.emoji}</span><span class="di-consejo__texto">${c.texto}</span>`;
+  const cuerpo = html`<span class="di-consejo__emoji" aria-hidden="true">${icono(ICONO_CONSEJO[c.emoji] || 'alerta')}</span><span class="di-consejo__texto">${c.texto}</span>`;
   return c.ruta
     ? html`<a class="di-consejo di-consejo--${c.tono} ${clase}" href="#/${c.ruta}">${cuerpo}<span class="di-consejo__ir" aria-hidden="true">›</span></a>`
     : html`<div class="di-consejo di-consejo--${c.tono} ${clase}">${cuerpo}</div>`;
@@ -74,9 +76,9 @@ export function bloquePlata(bal, { desdeEntro = [] } = {}) {
   const sP = bal.salioPor;
   return html`
     <div class="di-plata">
-      <div class="di-linea di-linea--grande"><span>Entró ${ayuda('entro')}</span><strong>${formatoPesos(bal.entroTodo)}</strong></div>
+      <div class="di-linea di-linea--grande"><span class="hilera">${signo(true)} Entró ${ayuda('entro')}</span><strong style="color:var(--entra)">${formatoPesos(bal.entroTodo)}</strong></div>
       ${desdeEntro.some(([, v]) => v > 0) ? html`<details class="di-plegable" open><summary>De dónde entró</summary>${lineas(desdeEntro)}</details>` : ''}
-      <div class="di-linea di-linea--grande"><span>Salió ${ayuda('salio')}</span><strong>${formatoPesos(bal.salioTodo)}</strong></div>
+      <div class="di-linea di-linea--grande"><span class="hilera">${signo(false)} Salió ${ayuda('salio')}</span><strong style="color:var(--debe)">${formatoPesos(bal.salioTodo)}</strong></div>
       <div class="di-sublineas">${lineas(SALIDAS.map(([k, t]) => [t, sP[k]]))}</div>
       ${explicarBaja(bal)}
       <div class="di-neto"><span class="texto-2">${bal.cambio > 0 ? 'Tus cuentas subieron' : bal.cambio < 0 ? 'Tus cuentas bajaron' : 'Tus cuentas quedaron igual'} ${ayuda('cuentas-cambio')}</span>${bal.cambio === 0 ? '' : html`<span class="di-cambio ${bal.cambio > 0 ? 'di-cambio--sube' : prestoMucho(bal) && aunDeben(bal) > 0 ? '' : 'di-cambio--baja'}">${formatoPesos(Math.abs(bal.cambio))}</span>`}</div>
@@ -138,7 +140,7 @@ function pintarReportes(cont) {
   const secPlata = () => {
     const ingresosCat = bal.ingresosPorCategoria.map((f) => {
       const c = (d.categorias || []).find((x) => x.id === f.categoriaId);
-      return [c ? `${c.emoji} ${c.nombre}` : 'Otros ingresos', f.valor];
+      return [c ? c.nombre : 'Otros ingresos', f.valor];
     });
     const sobranteIng = eP.ingresos - bal.ingresosPorCategoria.reduce((s, f) => s + f.valor, 0);
     if (sobranteIng > 0) ingresosCat.push(['Otros ingresos', sobranteIng]);
@@ -217,6 +219,13 @@ function pintarReportes(cont) {
     </section>`;
   };
 
+  // Sin ningún dato: una sola pantalla vacía, no un resumen en ceros.
+  const hoyTiene = patrimonioNeto(d, hoyF, registro.aportesPatrimonio(d, hoyF));
+  if (!hoyTiene.tienes.total && !hoyTiene.debes.total && !flujosCaja(d, '0000-01-01', hoyF).length && !registro.transacciones(d, '0000-01-01', hoyF).length) {
+    montar(cont, html`<div class="tarjeta">${listaVacia({ icono: 'reportes', titulo: 'Aún no hay nada que mostrar', texto: 'Anota tu primer gasto o ingreso y aquí verás en qué se va la plata.', accion: { texto: 'Anotar', attrs: { 'data-anotar': true } } })}</div>`);
+    return;
+  }
+
   montar(cont, html`
     <div class="pila di-reportes">
       <div class="chips" role="group" aria-label="Periodo">
@@ -272,6 +281,7 @@ registrarPantalla('reportes', {
       delegar(cont, 'click', '[data-gr-mes]', (ev, el) => mostrarDetalleMes(cont, el)),
       delegar(cont, 'keydown', '[data-gr-mes]', (ev, el) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); mostrarDetalleMes(cont, el); } }),
       delegar(cont, 'click', '[data-exportar]', exportar),
+      delegar(cont, 'click', '[data-anotar]', () => import('./registrar.js').then((m) => m.abrirRegistrar()).catch((e) => console.error('Anotar:', e?.message))),
     ];
     escuchas.set(cont, () => q.forEach((x) => x()));
     return () => { escuchas.get(cont)?.(); escuchas.delete(cont); };

@@ -1,6 +1,6 @@
 // Luka$ — pantalla «Mi racha» (pieza M). La ruta y el archivo se llaman «logros» por los enlaces que ya existen.
 import { registrarPantalla } from '../ui/router.js';
-import { html, montar, toast } from '../ui/ui.js';
+import { html, montar, toast, icono } from '../ui/ui.js';
 import * as store from '../data/store.js';
 import { modulosEfectivos } from '../data/esquema.js';
 import { hoy } from '../core/fechas.js';
@@ -19,9 +19,9 @@ registrarPantalla('logros', {
     montar(cont, html`
       <div class="pila pila--grande">
         <section class="tarjeta" aria-label="Tu racha">
-          <div class="fila__titulo">🔥 ${racha.actual} ${racha.actual === 1 ? 'día seguido' : 'días seguidos'} ${ayuda('racha')}</div>
+          <div class="hilera">${icono('racha', { tam: 32 })}<span class="cifra cifra--xl">${racha.actual}</span><span class="fila__titulo">${racha.actual === 1 ? 'día seguido' : 'días seguidos'}</span> ${ayuda('racha')}</div>
           <div class="texto-2">Tu mejor racha: ${racha.record} ${racha.record === 1 ? 'día' : 'días'}</div>
-          <label class="fila in-interruptor"><input type="checkbox" role="switch" data-racha-inicio ${mostrarRacha(d.ajustes, perfil) ? 'checked' : ''}> <span>Mostrar la racha en Inicio</span></label>
+          <label class="hilera in-interruptor"><input type="checkbox" role="switch" data-racha-inicio ${mostrarRacha(d.ajustes, perfil) ? 'checked' : ''}> <span>Mostrar la racha en Inicio</span></label>
         </section>
       </div>`);
     const onCambio = async (ev) => {

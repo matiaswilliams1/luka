@@ -1,21 +1,10 @@
 // Guion y reloj de la entrada. La imagen y el sonido leen de aquí para ir siempre juntos. Tiempos en segundos.
 export const M = {
-  pulso: [0, .85],         // la luz corre por la avenida hacia el centro
-  traza: [.82, 1.3],       // sube y dibuja la L como un hilo de neón
-  infla: [1.26, 1.66],     // el hilo se infla y se vuelve perla
-  lanza: 1.05,             // la moneda sale disparada de la ciudad
-  cima: 1.8,               // arriba, da la vuelta y muestra el «1.000»
-  golpe: 2.2,              // cae en la L: onda, chispas y la ciudad se enciende
-  botes: [2.5, 2.68, 2.78],
-  letras: 2.3, paso: .07,  // las cinco letras del nombre
-  brillo: 2.88,            // un destello recorre la L y la moneda
-  vuelo: [3.3, 4.05],      // la L se cierra en anillo, la moneda se voltea y aterriza en el reloj
-  bolas: 4.15,             // las bolitas del reloj, una por una
-  fin: 4.5,
+  puertas: [0, .6, 1.2],   // cuándo arranca cada puerta
+  cerrojo: .5, corre: 1.1, // gira la rueda y la puerta se corre
+  marca: 2.3,              // aparece la línea de luz bajo el nombre
+  vuelo: [3.3, 4.05],      // el nombre avanza y la app entra
 };
-
-/** Muchos celulares no dejan sonar nada hasta que la persona toca: ahí la animación espera ese toque para salir con sonido. Nunca para siempre: a los 6 s, o medio segundo después del toque, sale aunque sea callada. */
-export const esperaToque = (suena, ahora, nace, toco) => !suena && ahora < (toco ? toco + 500 : nace + 6000);
 
 /**
  * Reloj de la entrada: si el aparato se traba, lo espera y sigue donde iba. Nunca se salta un pedazo.

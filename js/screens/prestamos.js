@@ -75,6 +75,7 @@ function renderLista(cont) {
   const lista = todos.filter((x) => filtro[2](x) && frecOk(x)).sort((a, b) =>
     (b.est.diasAtraso - a.est.diasAtraso) || String(a.cli?.nombre || '').localeCompare(String(b.cli?.nombre || ''), 'es'));
   const porCompletar = todos.filter(FILTROS_ESTADO[2][2]).length;
+  const porCobrar = todos.filter(FILTROS_ESTADO[0][2]).reduce((s, x) => s + x.est.saldo, 0);
 
   const filas = () => {
     const q = normalizarNombre(busqueda);
@@ -86,9 +87,9 @@ function renderLista(cont) {
       ruta: `prestamo?id=${p.id}`,
       avatar: iniciales(cli?.nombre),
     }))}</div>`;
-    if (q) return listaVacia({ icono: '🔍', titulo: 'Sin resultados', texto: 'Prueba con otro nombre o cambia el filtro.' });
+    if (q) return listaVacia({ icono: 'buscar', titulo: 'Sin resultados', texto: 'Prueba con otro nombre o cambia el filtro.' });
     return listaVacia({
-      icono: '💸',
+      icono: 'prestamo',
       titulo: todos.length ? 'No hay préstamos con este filtro' : 'Aún no tienes préstamos',
       texto: todos.length ? '' : 'Crea el primero o pega tu nota para traerlos todos de una vez.',
     });
@@ -96,10 +97,15 @@ function renderLista(cont) {
 
   const raiz = pintar(cont, html`
     <div class="pila pila--grande">
+      ${todos.length ? html`<div class="tarjeta tarjeta--luka"><div class="ng-hero-titulo">Te falta cobrar</div>${cifra(porCobrar, { tam: 'xl' })}</div>` : ''}
+      <div class="rejilla-2">
+        ${boton('Nuevo préstamo', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nuevo' } })}
+        ${boton('Pegar mi lista de préstamos', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'importar' } })}
+      </div>
       ${porCompletar && filtroEstado !== 'completar' ? html`<p class="texto-2"><button type="button" class="btn btn--texto btn--chico" data-accion="estado" data-v="completar">${porCompletar} préstamo${porCompletar === 1 ? '' : 's'} con datos por completar · Ver ▸</button></p>` : ''}
       <div class="pila pila--chica">
         ${conBuscador ? html`<input type="search" class="campo__control in-busca" data-busca value="${busqueda}" placeholder="Buscar cliente" aria-label="Buscar cliente" autocomplete="off">` : ''}
-        <div class="chips">${FILTROS_ESTADO.map(([k, texto, fn]) => {
+        <div class="chips">${(todos.length ? FILTROS_ESTADO : []).map(([k, texto, fn]) => {
           const n = todos.filter((x) => fn(x) && frecOk(x)).length;
           return n || k === filtroEstado ? html`
           <button type="button" class="chip ${k === filtroEstado ? 'chip--activo' : ''}" data-accion="estado" data-v="${k}" aria-pressed="${k === filtroEstado ? 'true' : 'false'}">${texto} (${n})</button>` : '';
@@ -111,10 +117,6 @@ function renderLista(cont) {
         </div>` : ''}
       </div>
       <div data-lista>${filas()}</div>
-      <div class="rejilla-2">
-        ${boton('Nuevo préstamo', { bloque: true, icono: 'mas', attrs: { 'data-accion': 'nuevo' } })}
-        ${boton('Pegar mi lista de préstamos', { variante: 'secundario', bloque: true, attrs: { 'data-accion': 'importar' } })}
-      </div>
     </div>`, {
     estado: (el) => { filtroEstado = el.dataset.v; renderLista(cont); },
     frec: (el) => { filtroFrec = el.dataset.v; renderLista(cont); },
@@ -148,7 +150,7 @@ const ESTADO_CUOTA = { pagada: ['Pagada', 'ok'], vencida: ['Atrasada', 'peligro'
 function renderDetalle(cont, { id } = {}) {
   const p = store.obtener('prestamos', id);
   if (!p) {
-    pintar(cont, listaVacia({ icono: '🔍', titulo: 'No encontramos este préstamo', accion: { texto: 'Ver préstamos', ruta: 'prestamos' } }));
+    pintar(cont, listaVacia({ icono: 'buscar', titulo: 'No encontramos este préstamo', accion: { texto: 'Ver préstamos', ruta: 'prestamos' } }));
     return;
   }
   const d = store.datos();
@@ -187,7 +189,7 @@ function renderDetalle(cont, { id } = {}) {
     <div class="pila pila--grande">
       <div class="tarjeta pila">
         <div class="hilera hilera--entre">
-          <a href="#/cliente?id=${p.clienteId}"><div class="texto-3">${esVenta ? 'Compradora o comprador' : 'Cliente'}</div><div class="negrita">${cli?.nombre || 'Cliente'}</div></a>
+          <a class="pr-cliente" href="#/cliente?id=${p.clienteId}"><div class="texto-3">${esVenta ? 'Compradora o comprador' : 'Cliente'}</div><div class="negrita">${cli?.nombre || 'Cliente'}</div></a>
           ${etiquetaEstado(est, p)}
         </div>
         ${p.estado === 'renovado' ? html`<div class="negrita">${textoRenovado(p)}</div>` : html`<div>
@@ -202,13 +204,13 @@ function renderDetalle(cont, { id } = {}) {
         </div>
       </div>
 
-      ${porDevolver(store.datos(), id, hoyF) > 0 ? html`<div class="banner banner--alerta pila pila--chica"><div>Te falta devolverle ${formatoPesos(porDevolver(store.datos(), id, hoyF))}</div>${boton('Ya se los devolví', { attrs: { 'data-accion': 'ya-devolvi' } })}</div>` : ''}
+      ${porDevolver(store.datos(), id, hoyF) > 0 ? html`<div class="banner banner--alerta pila pila--chica"><div>Te falta devolverle ${formatoPesos(porDevolver(store.datos(), id, hoyF))}</div>${boton('Ya se los devolví', { variante: 'secundario', attrs: { 'data-accion': 'ya-devolvi' } })}</div>` : ''}
       ${esVenta ? html`<div class="banner banner--info">${avisoVenta}</div>` : ''}
 
       ${p.porCompletar ? html`
         <div class="banner banner--alerta pila pila--chica">
           <div>Préstamo por completar: faltan datos como lo entregado y el historial.${p.importado?.textoOriginal ? html` En tu nota decía: «${p.importado.textoOriginal}»` : ''}</div>
-          ${boton('Completar datos', { chico: true, attrs: { 'data-accion': 'editar' } })}
+          ${boton('Completar datos', { variante: 'secundario', chico: true, attrs: { 'data-accion': 'editar' } })}
         </div>` : ''}
 
       ${!cerrado && promesaVigente(p, pagos, hoyF) ? html`<div class="banner banner--info" role="status">${textoPromesa(promesaVigente(p, pagos, hoyF), hoyF)}.</div>` : ''}

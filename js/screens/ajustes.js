@@ -2,7 +2,7 @@
 import { recargoEscogido } from '../core/prestamos.js';
 import { registrarPantalla, ir } from '../ui/router.js';
 import {
-  html, montar, delegar, boton, icono, fila, selector, campoTexto, abrirHoja, confirmar, toast,
+  html, montar, delegar, boton, icono, iconoCategoria, fila, selector, campoTexto, abrirHoja, confirmar, toast,
   leerFormulario, mostrarErrores, toqueRepetido, $,
 } from '../ui/ui.js';
 import * as store from '../data/store.js';
@@ -18,7 +18,7 @@ import { entrarConGoogle } from './entrada.js';
 import { sonidosPrendidos, ponerSonidos } from '../ui/sonidos.js';
 import { cambiarPin, sacarPin, pintarSeguridad } from './candado.js';
 
-const VERSION_APP = '44'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
+const VERSION_APP = '45'; // la misma de sw.js: r12-etiquetas.test.js lo revisa
 const NEGOCIOS_FIJOS = new Set(['neg-personal']); // viene con Luka: se puede renombrar, no borrar
 
 // «última copia en Drive: hoy 8:14 a. m.» (hora de Bogotá).
@@ -48,7 +48,6 @@ function hojaRegistro({ col, tipo, registro, alTerminar }) {
     titulo,
     contenido: html`
       <form class="pila" novalidate>
-        ${esCat ? campoTexto({ nombre: 'emoji', etiqueta: 'Emoji', valor: registro?.emoji || '', placeholder: '🍽️', ayuda: 'Escribe o pega un emoji', attrs: { maxlength: '8', autocomplete: 'off' } }) : ''}
         ${campoTexto({ nombre: 'nombre', etiqueta: 'Nombre', valor: registro?.nombre || '', requerido: true, attrs: { maxlength: '40', autocomplete: 'off' } })}
         <div class="hoja__pie">
           ${puedeBorrar ? boton('Borrar', { variante: 'peligro', attrs: { 'data-accion': 'borrar' } }) : ''}
@@ -63,8 +62,8 @@ function hojaRegistro({ col, tipo, registro, alTerminar }) {
     if (!v.nombre) { mostrarErrores(form, { nombre: 'Escribe un nombre' }); return; }
     try {
       if (esCat) {
-        const campos = { nombre: v.nombre, emoji: v.emoji || '📦' };
-        if (edita) await store.actualizar(col, registro.id, campos); else await store.crear(col, { ...campos, tipo });
+        // El emoji guardado no se toca; las nuevas llevan uno de relleno porque el dato lo espera.
+        if (edita) await store.actualizar(col, registro.id, { nombre: v.nombre }); else await store.crear(col, { nombre: v.nombre, emoji: '📦', tipo });
       } else if (edita) await store.actualizar(col, registro.id, { nombre: v.nombre });
       else await store.crear(col, { nombre: v.nombre });
       cerrar(); alTerminar();
@@ -163,9 +162,12 @@ function seccionesDelMenu(d) {
     conEquipo && ['equipo', 'Equipo', 'equipo'],
     ['logros', 'Mi racha', 'racha'],
     ['resumen', 'Mi semana', 'resumen'],
-    ['modulos', 'Elegir secciones', 'menu'],
+    ['modulos', 'Ver todo', 'menu'],
   ].filter(Boolean);
 }
+
+// Se pide al arrancar: si se pedía al abrir el Menú, quedaba un momento en blanco.
+const calendarioAjustes = import('./calendario-ajustes.js').catch(() => null);
 
 registrarPantalla('ajustes', {
   titulo: 'Menú',
@@ -173,7 +175,7 @@ registrarPantalla('ajustes', {
   vivo: false, // tiene campos de texto: se repinta a mano
   async render(cont) {
     // La sección de Google Calendar es de otra pieza: si no carga, Ajustes sigue igual.
-    const modCal = await import('./calendario-ajustes.js').catch(() => null);
+    const modCal = await calendarioAjustes;
     let cal = null;
     let quitarCal = null;
     const abiertos = new Set(); // qué pliegues siguen abiertos al repintar
@@ -187,12 +189,13 @@ registrarPantalla('ajustes', {
       const conPrestamos = modulosActivos(d).has('prestamos');
       try { cal = modCal?.seccionCalendario() || null; } catch (e) { console.error('Calendario en ajustes:', e?.message); cal = null; }
       const lista = (col, tipo) => d[col].filter((r) => !tipo || r.tipo === tipo).sort(porFecha);
-      const filaCat = (c) => fila({ avatar: c.emoji || '📦', titulo: c.nombre, derecha: html`<span class="texto-3">Editar</span>`, attrs: { 'data-accion': 'editar', 'data-col': 'categorias', 'data-id': c.id, 'data-tipo': c.tipo } });
-      const filaNeg = (n) => fila({ avatar: '🏷️', titulo: n.nombre, derecha: html`<span class="texto-3">Editar</span>`, attrs: { 'data-accion': 'editar', 'data-col': 'negocios', 'data-id': n.id } });
+      const filaCat = (c) => fila({ avatar: iconoCategoria(c), titulo: c.nombre, derecha: html`<span class="texto-3">Editar</span>`, attrs: { 'data-accion': 'editar', 'data-col': 'categorias', 'data-id': c.id, 'data-tipo': c.tipo } });
+      const filaNeg = (n) => fila({ avatar: icono(n.id === 'neg-personal' ? 'casa' : 'tienda'), titulo: n.nombre, derecha: html`<span class="texto-3">Editar</span>`, attrs: { 'data-accion': 'editar', 'data-col': 'negocios', 'data-id': n.id } });
 
       return html`
         <div class="pila aj">
-          <nav class="at" aria-label="Secciones">${seccionesDelMenu(d).map(([ruta, texto, ic]) => html`<a class="at-b" href="#/${ruta}">${cajita(ic, texto)}</a>`)}
+          <h2 class="seccion-titulo">Tus secciones</h2>
+          <nav class="at" aria-label="Tus secciones">${seccionesDelMenu(d).map(([ruta, texto, ic]) => html`<a class="at-b" href="#/${ruta}">${cajita(ic, texto)}</a>`)}
             <button type="button" class="at-b" data-accion="cuadrar">${cajita('cuadrar', 'Revisar saldos')}</button></nav>
           <h2 class="seccion-titulo">Ajustes</h2>
           <details class="detalles aj-pliegue" data-p="Mi cuenta" ${abiertos.has('Mi cuenta') ? 'open' : ''}><summary>Mi cuenta</summary><div class="pila pila--chica">
@@ -227,12 +230,12 @@ registrarPantalla('ajustes', {
                 ${boton('Quitar', { variante: 'texto', attrs: { 'data-accion': 'quitar-aviso', 'data-hora': h, 'aria-label': `Quitar ${formatoHora(h)}` } })}
               </div>`)}
               ${boton('Agregar aviso', { variante: 'secundario', attrs: { 'data-accion': 'agregar-aviso' } })}
-              ${avisos.length ? html`${boton('📅 Pasarlos a mi calendario', { variante: 'secundario', attrs: { 'data-accion': 'ics' } })}
+              ${avisos.length ? html`${boton('Pasarlos a mi calendario', { variante: 'secundario', icono: 'calendario', attrs: { 'data-accion': 'ics' } })}
               <p class="campo__ayuda">Así te suenan aunque no abras Luka$.</p>` : ''}
             </div>
             <div class="tarjeta pila">
               <span class="campo__etiqueta">Pagos y cobros</span>
-              ${boton('📅 Pasar pagos y cobros a mi calendario', { variante: 'secundario', attrs: { 'data-accion': 'ics-pagos' } })}
+              ${boton('Pasar pagos y cobros a mi calendario', { variante: 'secundario', icono: 'calendario', attrs: { 'data-accion': 'ics-pagos' } })}
               <p class="campo__ayuda">Con aviso el día antes de cada pago, cuota, cobro y tarjeta de los próximos 90 días.</p>
             </div>
           </details>
@@ -281,7 +284,7 @@ registrarPantalla('ajustes', {
             </div>
           </div></details>
 
-          <div class="lista">${fila({ avatar: '🧭', titulo: 'Repetir la guía de inicio', ruta: 'guia' })}</div>
+          <div class="lista">${fila({ avatar: icono('libro'), titulo: 'Repetir la guía de inicio', ruta: 'guia' })}</div>
 
           <p class="texto-3 pequeno centro">Luka$ · versión ${VERSION_APP}</p>
         </div>`;

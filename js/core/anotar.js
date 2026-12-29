@@ -227,3 +227,11 @@ export function hechoHoy(datos, hoy, modo = 'venta') {
       ...vivos(datos.prestamos).filter((p) => p.fiado === true && !p.ventaId && p.fechaInicio === hoy).map((p) => [p.id, p.totalDevolver])];
   return { veces: new Set(filas.map(([id]) => id)).size, total: filas.reduce((s, [, v]) => s + (v || 0), 0) };
 }
+
+/** Un gasto que se sale de lo normal (un cero de más): más de 5 veces el mayor de esa categoría, o desde un millón si casi no hay con qué comparar. */
+export function valorRaro(movimientos, categoriaId, valor) {
+  const antes = (movimientos || []).filter((m) => !m.deleted && m.tipo === 'gasto' && m.categoriaId === categoriaId).map((m) => m.valor);
+  if (antes.length < 3) return valor >= 1e6 ? { mayor: 0 } : null;
+  const mayor = Math.max(...antes);
+  return valor > 5 * mayor ? { mayor } : null;
+}

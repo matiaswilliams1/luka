@@ -1,30 +1,29 @@
-// Ajustes › Mis módulos: interruptores para mostrar solo lo que el usuario usa.
+// Menú › Ver todo lo que hace Luka$: interruptores para mostrar solo lo que el usuario usa.
 import * as store from '../data/store.js';
 import { MODULOS_ACTIVABLES, modulosEfectivos } from '../data/esquema.js';
 import { modulo } from '../modulos/registro.js';
 import { registrarPantalla } from '../ui/router.js';
 import { perfilesDe, nombresPerfiles } from '../core/perfil.js';
-import { html, delegar, montar, confirmar, toast } from '../ui/ui.js';
+import { html, icono, delegar, montar, confirmar, toast } from '../ui/ui.js';
 
-// Texto de respaldo por si un módulo no cargó: así la pantalla nunca queda vacía.
+// Una frase corta por sección y su icono de línea (los de los módulos traen texto largo y emoji).
 const CATALOGO = {
-  prestamos: ['🤝', 'Préstamos', 'Presta plata y cobra cuotas con mora y renovaciones; te muestra cuánto gana cada préstamo de verdad', ['prestamos']],
-  compraventa: ['🛒', 'Compraventa', 'Compra y vende productos: inventario, ganancia por venta y ventas a crédito', ['productos', 'movInventario']],
-  servicios: ['💼', 'Trabajos por cobrar', 'Anota lo que haces (asesorías, consultas, trabajos) y lleva lo que te deben', ['serviciosPrestados', 'servicios']],
-  comisiones: ['🤑', 'Comisiones', 'Anota lo que ganas por referir o intermediar y marca cuando te paguen', ['comisiones']],
-  deudas: ['🧾', 'Mis deudas', 'Lo que tú debes: cuotas, saldo y cuál conviene pagar primero', ['deudas']],
-  tarjetas: ['💳', 'Tarjetas de crédito', 'Cupo, fecha de corte, pago mínimo y cuánto te cuestan los intereses', ['tarjetas', 'comprasTarjeta']],
-  metas: ['🎯', 'Metas de ahorro', 'Ahorra para algo concreto y mira cuánto te falta cada semana', ['metas']],
+  prestamos: ['prestamo', 'Préstamos', 'Cobra lo que prestas, con cuotas y mora', ['prestamos']],
+  compraventa: ['venta', 'Compraventa', 'Vende, fía y mira cuánto ganas', ['productos', 'movInventario']],
+  servicios: ['maletin', 'Trabajos por cobrar', 'Anota tus trabajos y lo que te deben', ['serviciosPrestados', 'servicios']],
+  comisiones: ['comision', 'Comisiones', 'Lo que ganas por referir a otros', ['comisiones']],
+  deudas: ['deudas', 'Mis deudas', 'Cuánto debes y cuál pagar primero', ['deudas']],
+  tarjetas: ['tarjeta', 'Tarjetas de crédito', 'Cupo, fechas de pago e intereses', ['tarjetas', 'comprasTarjeta']],
+  metas: ['metas', 'Metas de ahorro', 'Ahorra para algo y mira cuánto falta', ['metas']],
 };
 
 const info = (id) => {
-  const [emoji, nombre, descripcion, colecciones] = CATALOGO[id];
-  const def = modulo(id);
-  return { id, emoji: def?.emoji || emoji, nombre: def?.nombre || nombre, descripcion: def?.descripcion || descripcion, colecciones };
+  const [ic, nombre, descripcion, colecciones] = CATALOGO[id];
+  return { id, icono: ic, nombre: modulo(id)?.nombre || nombre, descripcion, colecciones };
 };
 
 registrarPantalla('modulos', {
-  titulo: 'Elegir secciones',
+  titulo: 'Ver todo lo que hace Luka$',
   pestaña: 'ajustes',
   atras: 'ajustes',
   render(cont) {
@@ -41,7 +40,7 @@ registrarPantalla('modulos', {
             const on = activos.has(id);
             return html`
               <div class="n-modulo">
-                <span class="fila__avatar" aria-hidden="true">${m.emoji}</span>
+                <span class="fila__avatar" aria-hidden="true">${icono(m.icono)}</span>
                 <div class="fila__cuerpo n-modulo__texto">
                   <div class="fila__titulo">${m.nombre}</div>
                   <div class="n-modulo__desc">${m.descripcion}</div>

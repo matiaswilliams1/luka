@@ -113,7 +113,7 @@ async function pintar(esRepintado = false) {
 function mensajeError() {
   const d = document.createElement('div');
   d.className = 'vacia';
-  d.innerHTML = '<div class="vacia__emoji">😕</div><div class="vacia__titulo">Algo salió mal</div><p class="vacia__texto">No pudimos mostrar esta pantalla. Tus datos están a salvo. Prueba volver al inicio.</p><a class="btn btn--primario" href="#/inicio">Ir al inicio</a>';
+  d.innerHTML = '<div class="vacia__icono" aria-hidden="true">!</div><div class="vacia__titulo">Algo salió mal</div><p class="vacia__texto">No pudimos mostrar esta pantalla. Tus datos están a salvo. Prueba volver al inicio.</p><a class="btn btn--primario" href="#/inicio">Ir al inicio</a>';
   return d;
 }
 

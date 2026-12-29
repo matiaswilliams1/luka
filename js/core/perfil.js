@@ -2,27 +2,27 @@
 import { modulosEfectivos, NEGOCIOS_GUIA } from '../data/esquema.js';
 
 export const PERFILES_GUIA = [
-  { id: 'conductor', nombre: 'Conductor', emoji: '🚗', texto: 'Manejo carro o moto', sub: 'taxi, plataforma, mototaxi', categorias: ['cat-carreras', 'cat-gasolina', 'cat-lavado', 'cat-peajes', 'cat-soat', 'cat-mantenimiento'], fijos: [{ emoji: '🚗', nombre: 'Cuota del carro o moto', categoriaId: 'cat-transporte' }] },
-  { id: 'domicilios', nombre: 'Domiciliario en bici o a pie', emoji: '🚲', texto: 'Hago domicilios en bici o a pie', sub: 'Rappi, mensajería, a pie', categorias: ['cat-domicilios', 'cat-comida', 'cat-transporte', 'cat-hormiga'], fijos: [] },
-  { id: 'empleado', nombre: 'Empleado', emoji: '👔', texto: 'Soy empleado/a', sub: 'recibo sueldo', categorias: ['cat-sueldo', 'cat-mercado', 'cat-transporte', 'cat-comida', 'cat-hormiga'], fijos: [{ emoji: '💵', nombre: 'Sueldo', categoriaId: 'cat-sueldo', tipo: 'ingreso' }] },
-  { id: 'pensionado', nombre: 'Pensionado', emoji: '🧓', texto: 'Soy pensionado/a', sub: 'recibo pensión', categorias: ['cat-pension', 'cat-mercado', 'cat-medicamentos', 'cat-servicios', 'cat-salud'], fijos: [{ emoji: '🧓', nombre: 'Pensión', categoriaId: 'cat-pension', tipo: 'ingreso' }] },
-  { id: 'estudiante', nombre: 'Estudiante', emoji: '🎓', texto: 'Estudio', sub: 'mesada o trabajo por horas', categorias: ['cat-mesada', 'cat-hormiga', 'cat-comida', 'cat-transporte', 'cat-diversion'], fijos: [{ emoji: '💌', nombre: 'Mesada', categoriaId: 'cat-mesada', tipo: 'ingreso' }] },
-  { id: 'gastos', nombre: 'Gastos del hogar', emoji: '📒', texto: 'Solo quiero controlar mis gastos', sub: 'sin negocio ni préstamos', categorias: ['cat-mercado', 'cat-hormiga', 'cat-servicios', 'cat-colegio', 'cat-medicamentos'], fijos: [] },
+  { id: 'conductor', nombre: 'Conductor', icono: 'carro', texto: 'Manejo carro o moto', sub: 'taxi, plataforma, mototaxi', categorias: ['cat-carreras', 'cat-gasolina', 'cat-lavado', 'cat-peajes', 'cat-soat', 'cat-mantenimiento'], fijos: [{ emoji: '🚗', nombre: 'Cuota del carro o moto', categoriaId: 'cat-transporte' }] },
+  { id: 'domicilios', nombre: 'Domiciliario en bici o a pie', icono: 'bicicleta', texto: 'Hago domicilios en bici o a pie', sub: 'Rappi, mensajería, a pie', categorias: ['cat-domicilios', 'cat-comida', 'cat-transporte', 'cat-hormiga'], fijos: [] },
+  { id: 'empleado', nombre: 'Empleado', icono: 'maletin', texto: 'Soy empleado/a', sub: 'recibo sueldo', categorias: ['cat-sueldo', 'cat-mercado', 'cat-transporte', 'cat-comida', 'cat-hormiga'], fijos: [{ emoji: '💵', nombre: 'Sueldo', categoriaId: 'cat-sueldo', tipo: 'ingreso' }] },
+  { id: 'pensionado', nombre: 'Pensionado', icono: 'persona', texto: 'Soy pensionado/a', sub: 'recibo pensión', categorias: ['cat-pension', 'cat-mercado', 'cat-medicamentos', 'cat-servicios', 'cat-salud'], fijos: [{ emoji: '🧓', nombre: 'Pensión', categoriaId: 'cat-pension', tipo: 'ingreso' }] },
+  { id: 'estudiante', nombre: 'Estudiante', icono: 'estudio', texto: 'Estudio', sub: 'mesada o trabajo por horas', categorias: ['cat-mesada', 'cat-hormiga', 'cat-comida', 'cat-transporte', 'cat-diversion'], fijos: [{ emoji: '💌', nombre: 'Mesada', categoriaId: 'cat-mesada', tipo: 'ingreso' }] },
+  { id: 'gastos', nombre: 'Gastos del hogar', icono: 'casa', texto: 'Solo quiero controlar mis gastos', sub: 'sin negocio ni préstamos', categorias: ['cat-mercado', 'cat-hormiga', 'cat-servicios', 'cat-colegio', 'cat-medicamentos'], fijos: [] },
 ];
 
-// Primera pregunta de la guía: «¿Qué negocio tienes?». `mod`: lo que prende; `perfil`: el perfil que marca; `nombre`: el del negocio.
+// Guía, «¿Qué negocio tienes?». `mod`: lo que prende; `perfil`: el perfil que marca; `nombre`: el del negocio.
 export const TIPOS_NEGOCIO = [
-  { id: 'tienda', emoji: '🏪', texto: 'Tienda', mod: 'compraventa', nombre: 'Mi tienda' },
-  { id: 'peluqueria', emoji: '💈', texto: 'Peluquería o barbería', mod: 'servicios', nombre: 'Mi peluquería' },
-  { id: 'ropa', emoji: '👗', texto: 'Vendo ropa o por catálogo', mod: 'compraventa', nombre: 'Ropa y catálogo' },
-  { id: 'comida', emoji: '🍲', texto: 'Comida o restaurante', mod: 'compraventa', nombre: 'Mi comida' },
-  { id: 'prestamista', emoji: '💸', texto: 'Presto plata', mod: 'prestamos', nombre: 'Préstamos' },
-  { id: 'profesional', emoji: '💼', texto: 'Abogado, consultor o servicios', mod: 'servicios', nombre: 'Servicios' },
-  { id: 'conductor', emoji: '🚗', texto: 'Manejo carro o moto', perfil: 'conductor', nombre: 'Mi carro o moto' },
-  { id: 'domicilios', emoji: '🛵', texto: 'Hago domicilios', perfil: 'domicilios', nombre: 'Domicilios' },
-  { id: 'finca', emoji: '🌱', texto: 'Finca o cosecha', mod: 'compraventa', nombre: 'Mi finca' },
-  { id: 'dias', emoji: '🧹', texto: 'Trabajo por días', sub: 'cada pago lo anotas en «Me entró»', perfil: 'gastos' },
-  { id: 'ninguno', emoji: '🙋', texto: 'No tengo negocio' },
+  { id: 'tienda', icono: 'tienda', texto: 'Tienda', mod: 'compraventa', nombre: 'Mi tienda' },
+  { id: 'peluqueria', icono: 'tijeras', texto: 'Peluquería o barbería', mod: 'servicios', nombre: 'Mi peluquería' },
+  { id: 'ropa', icono: 'ropa', texto: 'Vendo ropa o por catálogo', mod: 'compraventa', nombre: 'Ropa y catálogo' },
+  { id: 'comida', icono: 'comida', texto: 'Comida o restaurante', mod: 'compraventa', nombre: 'Mi comida' },
+  { id: 'prestamista', icono: 'prestamo', texto: 'Presto plata', mod: 'prestamos', nombre: 'Préstamos' },
+  { id: 'profesional', icono: 'maletin', texto: 'Abogado, consultor o servicios', mod: 'servicios', nombre: 'Servicios' },
+  { id: 'conductor', icono: 'carro', texto: 'Manejo carro o moto', perfil: 'conductor', nombre: 'Mi carro o moto' },
+  { id: 'domicilios', icono: 'moto', texto: 'Hago domicilios', perfil: 'domicilios', nombre: 'Domicilios' },
+  { id: 'finca', icono: 'planta', texto: 'Finca o cosecha', mod: 'compraventa', nombre: 'Mi finca' },
+  { id: 'dias', icono: 'escoba', texto: 'Trabajo por días', sub: 'cada pago lo anotas en «Me entró»', perfil: 'gastos' },
+  { id: 'ninguno', icono: 'persona', texto: 'No tengo negocio' },
 ];
 
 // Marca o desmarca un tipo; «No tengo negocio» no va con los demás.

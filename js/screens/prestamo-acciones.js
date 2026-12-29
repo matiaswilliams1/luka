@@ -1,7 +1,7 @@
 // Acciones sobre un préstamo: pagar, pago rápido, no pagó, descuento, pérdida.
 import * as store from '../data/store.js';
 import {
-  html, $, toast, confirmar, celebrar, mostrarErrores, boton, campoDinero, campoFecha, campoArea, selector, etiqueta, errorCampo,
+  html, $, toast, confirmar, celebrar, mostrarErrores, boton, campoDinero, campoFecha, campoArea, selector, etiqueta, errorCampo, crudo,
 } from '../ui/ui.js';
 import { formatoPesos, formatoMiles, leerPesos, revisarPesos } from '../core/dinero.js';
 import { enlaceWhatsApp, enlaceWhatsAppLibre, textoCobroPrestamo, textoAbono, textoQueda, textoNoAbono, debeEnTotal } from '../core/clientes.js';
@@ -240,8 +240,8 @@ export async function abrirPagar(prestamoId, { pagoId = null, valor = null, fech
         ${chips.length ? html`<div class="rc2-chips" role="group" aria-label="Valores rápidos">${chips.map((v) => html`<button type="button" class="chip rc2-chip" data-chip="${v}">${v === est.saldo ? 'Todo · ' : v === Math.ceil((p.valorCuota || 0) / 1000) * 1000 && !p.abierto ? 'La cuota · ' : 'La mitad · '}${formatoPesos(v)}</button>`)}</div>` : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado ? editado.fecha : (fecha || hoyF), requerido: true, min: p.fechaInicio, max: hoyF })}
         ${selector({ nombre: 'cuentaId', etiqueta: 'Entró a', valor: editado?.cuentaId || cuentaParaCobro(d, p) || '', opciones: opcionesCuentas(d, { incluir: editado?.cuentaId }), requerido: true })}
-        ${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}
         <div class="p-vista-previa" data-vista aria-live="polite"></div>
+        <details class="detalles"${editado?.nota ? crudo(' open') : ''}><summary>Más opciones</summary>${campoArea({ nombre: 'nota', etiqueta: 'Nota (opcional)', valor: editado?.nota || '', filas: 2 })}</details>
         ${boton(editado ? 'Guardar cambios' : 'Guardar pago', { tipo: 'submit', bloque: true })}
         ${editado && editado.tipo !== 'nopago' ? html`<a class="btn btn--secundario btn--bloque" href="${avisarCliente(prestamoId, delAbono(editado))?.url || '#'}" target="_blank" rel="noopener">Abrir recibo en WhatsApp</a>` : ''}
         ${editado ? boton('Borrar pago', { variante: 'peligro', bloque: true, attrs: { 'data-eliminar': '1' } }) : ''}

@@ -283,19 +283,9 @@ export function celebrar(mensaje = '¡Registrado!') {
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const c = document.createElement('div');
   c.className = 'confeti'; c.setAttribute('aria-hidden', 'true');
-  const colores = ['#FBF1E0', '#C9774F', '#EDB665', '#A9B463'];
-  for (let i = 0; i < 16; i++) {
-    const p = document.createElement('span');
-    p.className = 'confeti__pieza';
-    p.style.setProperty('--x', `${8 + Math.random() * 84}%`);
-    p.style.setProperty('--dx', `${Math.round((Math.random() - .5) * 120)}px`);
-    p.style.setProperty('--rot', `${Math.round(180 + Math.random() * 540)}deg`);
-    p.style.setProperty('--d', `${Math.round(Math.random() * 120)}ms`);
-    p.style.setProperty('--c', colores[i % 3]);
-    c.append(p);
-  }
+  c.innerHTML = `<span>${icono('check', { tam: 48 })}</span>`;
   document.body.append(c);
-  setTimeout(() => c.remove(), 1100);
+  setTimeout(() => c.remove(), 950);
 }
 
 // ---------- Formularios ----------
@@ -418,8 +408,8 @@ export function activarCamposDinero(raiz) {
   });
 }
 
-/** Perla = lo que pagas; moneda = lo que te llega. Los mismos signos del reloj de Inicio. */
-export const signo = (entra) => html`<i class="signo${entra ? ' signo--entra' : ''}"></i>`;
+/** Flecha que entra = lo que te llega; flecha que sale = lo que pagas. */
+export const signo = (entra) => html`<i class="signo${entra ? ' signo--entra' : ''}">${icono(entra ? 'ingreso' : 'gasto', { tam: 20 })}</i>`;
 
 /** Ancho aproximado de una cifra en letras (--n): con él las cifras grandes se encogen antes de salirse. */
 export const anchoCifra = (texto) => [...String(texto)].reduce((s, x) => s + (x === '.' ? 0.3 : 0.74), 0).toFixed(2);
@@ -485,11 +475,76 @@ const ICONOS = {
   surtido: '<path d="M2.500 6h11v11h-11zM13.500 10h4l3 3.500V17h-7"/><circle cx="7" cy="18" r="1.800"/><circle cx="17" cy="18" r="1.800"/>',
   producto: '<path d="M3 12V4h8l10 10-7 7z"/><path d="M7.500 8.500h.01"/>',
   'cliente-nuevo': '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-3.600 2.900-6 6.500-6s6.500 2.400 6.500 6M19 7v6M16 10h6"/>',
+  // negocios y oficios
+  tienda: '<path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a2.7 2.7 0 005.3 0 2.7 2.7 0 005.4 0A2.7 2.7 0 0020 9"/><path d="M5 12v8h14v-8"/><path d="M10 20v-4h4v4"/>',
+  tijeras: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.5 7.7L20 17M8.5 16.3L20 7"/>',
+  ropa: '<path d="M8 3L3 6.5 5 11l2-1v11h10V10l2 1 2-4.5L16 3a4 4 0 01-8 0z"/>',
+  comida: '<path d="M6 3v7a2 2 0 004 0V3M8 3v18M17 21V3c-2.5 1-4 4-4 8v3h4"/>',
+  prestamo: '<circle cx="15" cy="7" r="4"/><path d="M15 5.5v3M3 15h4l3 1.5h4a1.5 1.5 0 010 3H9M3 20h12l6-5"/>',
+  maletin: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M9 7V5a1.5 1.5 0 011.5-1.5h3A1.5 1.5 0 0115 5v2M3 12h7M14 12h7M10 11h4v3h-4z"/>',
+  carro: '<path d="M4 17v-5l2-5h12l2 5v5z"/><path d="M4 12h16M7 17v2.5M17 17v2.5M7 14.5h.01M17 14.5h.01"/>',
+  moto: '<circle cx="5.5" cy="16.500" r="3"/><circle cx="18.500" cy="16.500" r="3"/><path d="M5.500 16.500l4-6h5l4 6M14.500 10.500L13 6h3M8 10.500h4"/>',
+  bicicleta: '<circle cx="5.500" cy="16.500" r="3.500"/><circle cx="18.500" cy="16.500" r="3.500"/><path d="M5.500 16.500L9 9h7l2.500 7.500M9 9l3.500 7.500L16 9M7.500 9h3M14.500 6H17"/>',
+  planta: '<path d="M12 21v-9M12 12C12 8 9 5 4 5c0 5 3 7 8 7zM12 14c0-4 3-6.500 8-6.500 0 4.500-3 6.500-8 6.500zM6 21h12"/>',
+  escoba: '<path d="M19 3l-7.500 7.500M9 9l6 6-4 6-8-8zM6.500 15.500l2-2M9 18l2-2"/>',
+  casa: '<path d="M3 11l9-8 9 8M5 9.500V21h14V9.500M10 21v-6h4v6"/>',
+  persona: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.500 3.500-7 8-7s8 2.500 8 7"/>',
+  caja: '<path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  efectivo: '<rect x="2.500" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.800"/><path d="M6 9.500v.01M18 14.500v.01"/>',
+  estudio: '<path d="M2 9l10-5 10 5-10 5z"/><path d="M6 11.500V16c0 1.500 2.700 3 6 3s6-1.500 6-3v-4.500M22 9v6"/>',
+  salud: '<path d="M12 20s-8-4.800-8-11a4.500 4.500 0 018-2.800A4.500 4.500 0 0120 9c0 6.200-8 11-8 11z"/><path d="M12 9v6M9 12h6"/>',
+  'servicios-publicos': '<path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.500 10.900V15h7v-1.100A6 6 0 0012 3z"/>',
+  otros: '<circle cx="12" cy="12" r="9"/><path d="M8 12h.01M12 12h.01M16 12h.01"/>',
+  // gastos, cuentas y avisos
+  mercado: '<path d="M4 9h16l-1.500 11h-13zM8 9l4-6 4 6M9 13v3M15 13v3"/>',
+  hormiga: '<circle cx="12" cy="6" r="2.500"/><circle cx="12" cy="11.500" r="2"/><ellipse cx="12" cy="17.500" rx="3" ry="3.500"/><path d="M10 11.500L5 9M14 11.500L19 9M10 13l-4 4M14 13l4 4M10.500 4L8 2M13.500 4L16 2"/>',
+  bus: '<rect x="5" y="3" width="14" height="15" rx="2.500"/><path d="M5 11h14M8 18v3M16 18v3M8.500 14.500h.01M15.500 14.500h.01"/>',
+  gasolina: '<path d="M4 21V5a2 2 0 012-2h6a2 2 0 012 2v16M3 21h12M6 7h6v4H6zM14 9h2a2 2 0 012 2v5a1.500 1.500 0 003 0V8l-3-3"/>',
+  compras: '<path d="M5 8h14l1 13H4zM8.500 10V6.500a3.500 3.500 0 017 0V10"/>',
+  celular: '<rect x="6.500" y="2.500" width="11" height="19" rx="2.500"/><path d="M11 18h2"/>',
+  pantalla: '<rect x="3" y="4" width="18" height="13" rx="2.500"/><path d="M8 21h8M12 17v4M10 8l5 2.500-5 2.500z"/>',
+  escudo: '<path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  diversion: '<circle cx="12" cy="12" r="9"/><path d="M8 14c1 2 2.500 3 4 3s3-1 4-3M9 9h.01M15 9h.01"/>',
+  banco: '<path d="M3 9l9-6 9 6zM5 12v6M10 12v6M14 12v6M19 12v6M3 21h18"/>',
+  crecimiento: '<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',
+  estrella: '<path d="M12 3l2.700 5.700 6.300.8-4.600 4.300 1.200 6.200-5.600-3.100-5.600 3.100 1.200-6.200L3 9.500l6.300-.8z"/>',
+  lavado: '<path d="M12 3s6 6.500 6 11a6 6 0 01-12 0c0-4.500 6-11 6-11z"/><path d="M9 14a3 3 0 003 3"/>',
+  peaje: '<path d="M5 21V4M3 21h6M5 8h16v3H5M9 8v3M13 8v3M17 8v3"/>',
+  documento: '<path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"/>',
+  herramienta: '<path d="M14.500 6.500a4.500 4.500 0 006 5.500l-2.500-.5-2-2-.5-2.500zM15 11l-9 9a2 2 0 01-3-3l9-9a4.500 4.500 0 015.500-5.500"/>',
+  pastilla: '<path d="M4.500 13.500l9-9a4.200 4.200 0 016 6l-9 9a4.200 4.200 0 01-6-6zM9 9l6 6"/>',
+  sobre: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 7 9-7"/>',
+  libro: '<path d="M12 6C10 4 7 4 3 4.500v14c4-.5 7-.5 9 1.500 2-2 5-2 9-1.500v-14C17 4 14 4 12 6zM12 6v14"/>',
+  buscar: '<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/>',
+  reloj: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>',
+  alerta: '<path d="M12 3l9.500 17h-19z"/><path d="M12 10v4M12 17h.01"/>',
+  candado: '<rect x="4.500" y="10.500" width="15" height="10" rx="2.500"/><path d="M8 10.500V7.500a4 4 0 018 0v3M12 14.500v2"/>',
 };
 
 export function icono(nombre, { tam = 24 } = {}) {
   const p = ICONOS[nombre] || '';
   return new HtmlSeguro(`<svg xmlns="http://www.w3.org/2000/svg" width="${Number(tam) || 24}" height="${Number(tam) || 24}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${p}</svg>`);
+}
+
+// Categorías que trae la app (por id). Las que crea la persona muestran su primera letra; el emoji guardado no se toca.
+export const ICONO_CATEGORIA = {
+  'cat-comida': 'comida', 'cat-mercado': 'mercado', 'cat-hormiga': 'hormiga', 'cat-transporte': 'bus', 'cat-gasolina': 'gasolina',
+  'cat-compras': 'compras', 'cat-arriendo': 'casa', 'cat-servicios': 'servicios-publicos', 'cat-celular': 'celular',
+  'cat-suscripciones': 'pantalla', 'cat-salud': 'salud', 'cat-seguridad-social': 'escudo', 'cat-diversion': 'diversion',
+  'cat-casa': 'casa', 'cat-equipo': 'equipo', 'cat-otros-gasto': 'otros', 'cat-intereses-pagados': 'banco',
+  'cat-honorarios': 'maletin', 'cat-ventas': 'venta', 'cat-intereses': 'crecimiento', 'cat-otros-ingreso': 'estrella', 'cat-comisiones': 'comision',
+  'cat-carreras': 'carro', 'cat-lavado': 'lavado', 'cat-peajes': 'peaje', 'cat-soat': 'documento', 'cat-mantenimiento': 'herramienta',
+  'cat-sueldo': 'efectivo', 'cat-pension': 'persona', 'cat-colegio': 'estudio', 'cat-medicamentos': 'pastilla',
+  'cat-domicilios': 'moto', 'cat-mesada': 'sobre',
+};
+
+export function iconoCategoria(categoria, { tam = 24 } = {}) {
+  const nombre = categoria && ICONO_CATEGORIA[categoria.id];
+  if (nombre) return icono(nombre, { tam });
+  const letra = String(categoria?.nombre ?? '').match(/[\p{L}\p{N}]/u)?.[0];
+  if (!letra) return icono('otros', { tam });
+  const t = Number(tam) || 24;
+  return html`<span class="ico-letra" style="width:${t}px;height:${t}px" aria-hidden="true">${letra.toUpperCase()}</span>`;
 }
 
 // ---------- Componentes ----------
@@ -532,11 +587,14 @@ export function fila({ titulo, subtitulo, derecha, ruta, attrs, avatar: av } = {
   return html`<div class="fila"${A(attrs)}>${cuerpo}</div>`;
 }
 
-export function listaVacia({ icono: emoji = '✨', titulo = '', texto = '', accion } = {}) {
+// Pantalla vacía: icono de línea (nombre de ICONOS), título, una frase y un botón.
+// shortcut: traduce los emojis que aún pasan algunas pantallas; quitar cuando todas pasen el nombre del icono.
+const DE_EMOJI = { '📅': 'calendario', '🔍': 'buscar', '🙋': 'clientes', '🤑': 'comision', '👛': 'cuentas', '🧾': 'deudas', '💳': 'tarjeta', '🤝': 'equipo', '📦': 'caja', '🎯': 'metas', '🤷': 'buscar', '🎉': 'check', '😕': 'alerta', '💸': 'prestamo', '📆': 'calendario' };
+export function listaVacia({ icono: ic = 'caja', titulo = '', texto = '', accion } = {}) {
   let a = '';
   if (accion?.ruta) a = html`<a class="btn btn--primario" href="#/${accion.ruta}">${accion.texto}</a>`;
   else if (accion) a = boton(accion.texto, { attrs: accion.attrs });
-  return html`<div class="vacia"><div class="vacia__emoji" aria-hidden="true">${emoji}</div><div class="vacia__titulo">${titulo}</div>${texto ? html`<p class="vacia__texto">${texto}</p>` : ''}${a}</div>`;
+  return html`<div class="vacia"><div class="vacia__icono">${icono(ICONOS[ic] ? ic : DE_EMOJI[ic] || 'caja', { tam: 40 })}</div><div class="vacia__titulo">${titulo}</div>${texto ? html`<p class="vacia__texto">${texto}</p>` : ''}${a}</div>`;
 }
 
 let contadorCampo = 0;

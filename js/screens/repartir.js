@@ -57,7 +57,7 @@ export async function abrirRepartir({ origen = null } = {}) {
             ${it.acciones?.length ? boton(it.acciones[0].texto, { variante: 'secundario', chico: true, attrs: { 'data-pagar': i } }) : ''}
           </div>`)}</section>` : ''}
         ${metas.length ? html`<section class="pila pila--chica"><h3 class="seccion-titulo">Metas</h3>
-          ${metas.map((m) => campoDinero({ nombre: `meta_${m.id}`, etiqueta: `${m.emoji} ${m.nombre} (faltan ${formatoPesos(m.falta)})`, valor: m.propuesto || null,
+          ${metas.map((m) => campoDinero({ nombre: `meta_${m.id}`, etiqueta: `${m.nombre} (faltan ${formatoPesos(m.falta)})`, valor: m.propuesto || null,
             ayuda: m.apartar ? '' : 'No baja lo que puedes gastar: esa meta no tiene marcado «Apartar de verdad».' }))}</section>` : ''}
         <div class="rp-pie">
           <div class="rp-queda" role="status" data-queda></div>

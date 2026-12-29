@@ -5,17 +5,17 @@ import * as inventario from './inventario.js';
 import { mostrarNegocio, negocioAlGuardar, usaEquipo, usaNegocios } from '../core/perfil.js';
 import {
   html, $, delegar, montar, toast, abrirHoja, confirmar, mostrarErrores, icono,
-  boton, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado, marcarChips, anchoCifra,
+  iconoCategoria, boton, fila, listaVacia, campoTexto, campoDinero, campoFecha, selector, segmentado, marcarChips, anchoCifra,
 } from '../ui/ui.js';
 import { formatoPesos, formatoMiles, revisarPesos, leerPesos } from '../core/dinero.js';
-import { ultimosUsados, cambiosDeSaldo, ordenarCategorias, textoEco, negocioDeCategoria, categoriaPorDefecto, categoriasDeFijos, categoriaEscrita, cuentasDeDiario, negocioPorTexto, personaEnTexto } from '../core/anotar.js';
+import { ultimosUsados, cambiosDeSaldo, ordenarCategorias, textoEco, negocioDeCategoria, categoriaPorDefecto, categoriasDeFijos, categoriaEscrita, cuentasDeDiario, negocioPorTexto, personaEnTexto, valorRaro } from '../core/anotar.js';
 import { resumenEquipo, adelantoAlBorrar } from '../core/equipo.js';
 import { cajaCuotas, conectarCuotas, guardarCompraTarjeta } from './tarjetas.js';
 import { abrirPagarEquipo } from './equipo.js';
 import { ofrecerRepartir } from './repartir.js';
 import { aportesDeReparto } from '../core/repartir.js';
 import { fechaAlBorrarPago, fechaAlCorregirAbono, loQueFalta } from '../core/recurrentes.js';
-import { modulosEfectivos } from '../data/esquema.js';
+import { modulosEfectivos, MODULOS_ACTIVABLES } from '../data/esquema.js';
 import { saldoCuenta } from '../core/capital.js';
 import { elegirCuenta } from '../ui/saldo.js';
 import { esFechaValida, hoy, formatoCorto } from '../core/fechas.js';
@@ -25,7 +25,8 @@ import { hojaForm, alEnviar, mostrarErroresSeguro, opcionesCuentas, asegurarCuen
 import { abrirFormCliente } from './clientes.js';
 import { abrirPagar } from './prestamo-acciones.js';
 import { entradasRegistrar, usaClientes, activos } from '../modulos/registro.js';
-import { CATALOGO, atajosDe, anotarMasUsados } from '../core/atajos.js';
+import { CATALOGO } from '../core/atajos.js';
+import { abrirFormDeuda } from './deudas.js';
 
 // X37: ¿la fecha es anterior al día en que se creó la cuenta? Ahí el saldo escrito pudo incluir ya esa plata.
 const antesDeLaCuenta = (cuentaId, fecha) => {
@@ -101,6 +102,14 @@ async function esMercancia(d, { tipo, valor, negocioId, categoriaId }) {
 }
 
 // Hoja «Anotar»: cuánto, en qué y con qué. La categoría se pone sola; se cambia en «Más opciones».
+/** Si el gasto es raro, se pregunta antes de guardarlo. true = seguir. */
+async function confirmarValor(categoriaId, valor) {
+  const d = store.datos(), raro = valorRaro(d.movimientos, categoriaId, valor);
+  if (!raro) return true;
+  const nombre = d.categorias.find((c) => c.id === categoriaId)?.nombre;
+  return confirmar({ titulo: `¿Son ${formatoPesos(valor)}?`, mensaje: raro.mayor ? `Tu gasto más alto en ${nombre} ha sido ${formatoPesos(raro.mayor)}.` : 'Es una cifra grande. Revisa que no sobre un cero.', aceptar: 'Sí, guardar', cancelar: 'Revisar' });
+}
+
 export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuentaId = null, nota = '' } = {}) {
   if (!(await asegurarCuenta())) return null;
   const d = store.datos();
@@ -118,17 +127,13 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
   const verNegocio = mostrarNegocio(d);
   const tipoIni = tipo === 'ingreso' ? 'ingreso' : 'gasto';
   const ventasActivo = activos(d).has('compraventa');
-  // Todo lo demás que se puede anotar, con su palabra corta; arriba van las dos que más usa.
+  // Todo lo demás que se puede anotar, con su palabra corta. «Debo» va arriba, así que no se repite en «Más».
   const deMas = new Map(otros.flatMap((g) => g.entradas.map((a) => {
     const cat = CATALOGO.find((x) => x.clave === a.clave);
     const [texto, ic] = cat ? [cat.texto, cat.icono] : EXTRAS[a.clave] || ['', 'mas'];
     return [a.clave, { accion: `${g.id}:${a.clave}`, texto: texto || a.texto, icono: ic }];
   })));
-  const claves = [...deMas.keys()];
-  const suyas = atajosDe(d, claves).filter((k) => CATALOGO.some((x) => x.clave === k && x.tipo === 'anotar'));
-  const orden = (ks) => CATALOGO.map((x) => x.clave).filter((k) => ks.includes(k));
-  const dos = orden([...new Set([...anotarMasUsados(d, suyas, 2), ...anotarMasUsados(d, claves, claves.length)])].filter((k) => k !== 'cuadrar').slice(0, 2)); // «Revisar saldos» no es anotar: queda en «Más»
-  const boton2 = (a) => html`<button type="button" class="at-modo__b" data-accion="${a.accion}">${icono(a.icono)}<span>${a.texto}</span></button>`;
+  deMas.delete('nueva-deuda');
 
   const tactil = matchMedia('(pointer: coarse)').matches; // con teclado propio de números: el campo lo dice desde que nace, o el celular alcanza a sacar el suyo
   const h = abrirHoja({
@@ -136,25 +141,25 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
     contenido: html`<div class="pila">
       <form class="pila p-anotar-form" novalidate>
         <div class="p-modo at-modo">${segmentado({ nombre: 'tipo', etiqueta: '', valor: tipoIni, opciones: [{ valor: 'gasto', texto: html`${icono('gasto')}Gasté` }, { valor: 'ingreso', texto: html`${icono('ingreso')}Me\u00a0entró` }] })}
-          ${dos.map((k) => boton2(deMas.get(k)))}
+          <button type="button" class="at-modo__b" data-reg="debo">${icono('deudas')}<span>Debo</span></button>
           <button type="button" class="at-modo__b" data-reg="mas" aria-expanded="false">${icono('menu')}<span>Más</span></button></div>
         <div class="pila pila--chica" data-reg="mas-lista" hidden>
-          <div class="at">${[...deMas].filter(([k]) => !dos.includes(k)).map(([, a]) => html`<button type="button" class="at-b" data-accion="${a.accion}">${cajita(a.icono, a.texto)}</button>`)}</div>
+          <div class="at">${[...deMas].map(([, a]) => html`<button type="button" class="at-b" data-accion="${a.accion}">${cajita(a.icono, a.texto)}</button>`)}</div>
           <a class="btn btn--texto btn--chico" href="#/modulos">¿No está aquí? Prende más secciones ›</a>
         </div>
         <div class="p-monto">${campoDinero({ nombre: 'valor', etiqueta: '¿Cuánto?', attrs: { autofocus: true, size: '1', 'aria-required': 'true', inputmode: tactil ? 'none' : 'numeric' } })}
           <p class="p-anotar-eco" aria-live="polite"></p></div>
         <div class="p-teclas"${tactil ? '' : ' hidden'}>${['1', '2', '3', '4', '5', '6', '7', '8', '9', '000', '0'].map((k) => html`<button type="button">${k}</button>`)}<button type="button" aria-label="Borrar el último número">⌫</button></div>
-        ${verNegocio ? html`<div class="p-anotar-fila" role="group" aria-label="¿De la casa o de un negocio?">
-          ${segmentado({ nombre: 'neg', etiqueta: '', valor: 'neg-personal', opciones: [{ valor: 'neg-personal', texto: '🏠 Casa' },
-            ...(negocios.length > 3 ? [{ valor: '__otro', texto: '🏪 Negocio' }] : negocios.map((n) => ({ valor: n.id, texto: `🏪 ${n.nombre}` })))] })}
-          ${negocios.length > 3 ? html`<div data-reg="negotro" hidden>${selector({ nombre: 'negOtro', etiqueta: '¿Cuál negocio?', opciones: negocios.map((n) => ({ valor: n.id, texto: n.nombre })), valor: negocios[0].id })}</div>` : ''}
-          ${cat('cat-casa') ? html`<button type="button" class="btn btn--texto btn--chico p-anotar-casa" data-reg="casa">🏠 Saqué para la casa</button>
-          <p class="p-anotar-aviso p-anotar-nobaja" data-reg="nobaja" hidden>No baja la ganancia del negocio.</p>` : ''}
-        </div>` : ''}
-        ${campoTexto({ nombre: 'nota', etiqueta: '¿En qué? (opcional)', valor: nota || '', placeholder: 'Ej. galletas, gasolina, almuerzo', attrs: { maxlength: '80', autocomplete: 'off' } })}
+        ${campoTexto({ nombre: 'nota', etiqueta: '¿En qué? (opcional)', valor: nota || '', placeholder: '¿En qué? Ej. galletas (opcional)', attrs: { maxlength: '80', autocomplete: 'off' } })}
         <button type="button" class="btn btn--secundario btn--bloque" data-reg="equipo" hidden></button>
         <div class="p-anotar-fila" data-reg="pago"></div>
+        ${verNegocio ? html`<div class="p-anotar-fila" role="group" aria-label="¿De la casa o de un negocio?">
+          ${segmentado({ nombre: 'neg', etiqueta: '', valor: 'neg-personal', opciones: [{ valor: 'neg-personal', texto: html`${icono('casa', { tam: 18 })}Casa` },
+            ...(negocios.length > 3 ? [{ valor: '__otro', texto: html`${icono('tienda', { tam: 18 })}Negocio` }] : negocios.map((n) => ({ valor: n.id, texto: html`${icono('tienda', { tam: 18 })}${n.nombre}` })))] })}
+          ${negocios.length > 3 ? html`<div data-reg="negotro" hidden>${selector({ nombre: 'negOtro', etiqueta: '¿Cuál negocio?', opciones: negocios.map((n) => ({ valor: n.id, texto: n.nombre })), valor: negocios[0].id })}</div>` : ''}
+          ${cat('cat-casa') ? html`<button type="button" class="btn btn--texto btn--chico p-anotar-casa" data-reg="casa">${icono('casa', { tam: 20 })}Saqué para la casa</button>
+          <p class="p-anotar-aviso p-anotar-nobaja" data-reg="nobaja" hidden>No baja la ganancia del negocio.</p>` : ''}
+        </div>` : ''}
         <div class="pila" data-reg="tarjeta" hidden>
           ${campoTexto({ nombre: 'cuotas', etiqueta: '¿A cuántas cuotas?', valor: 1, tipo: 'number', attrs: { min: '1', max: '36', inputmode: 'numeric' } })}
           ${cajaCuotas()}
@@ -188,7 +193,7 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
       const actualizarLinea = () => {
         const t = tipoActual();
         const c = cat(form.querySelector('[name="categoriaId"]:checked')?.value);
-        linea.textContent = `${c ? `${c.emoji} ${c.nombre}` : 'Sin categoría'} · cambiar`;
+        montar(linea, html`${c ? iconoCategoria(c, { tam: 20 }) : ''}<span>${c ? c.nombre : 'Sin categoría'} · cambiar</span>`);
         const aviso = $('[data-reg="aviso"]', form);
         if (aviso) aviso.hidden = !(ventasActivo && t === 'ingreso' && c?.id === 'cat-ventas');
         const nobaja = $('[data-reg="nobaja"]', form);
@@ -221,9 +226,10 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         const arriba = diario.slice(0, 4);
         if (pedida && !arriba.includes(pedida)) arriba.splice(3, 1, pedida);
         const deTarjeta = t === 'gasto' ? tarjetas : [];
-        const comoChip = (x) => ({ valor: `t:${x.id}`, texto: `💳 ${x.nombre}` });
+        const comoChip = (x) => ({ valor: `t:${x.id}`, texto: html`${icono('tarjeta', { tam: 18 })}${x.nombre}` });
+        const comoOpcion = (x) => ({ valor: `t:${x.id}`, texto: `Tarjeta ${x.nombre}` }); // en <option> no cabe dibujo
         const chips = [...arriba.map((c) => ({ valor: c.id, texto: c.nombre })), ...deTarjeta.slice(0, 3).map(comoChip)];
-        const resto = [...cuentas.filter((c) => !arriba.some((x) => x.id === c.valor)), ...deTarjeta.slice(3).map(comoChip)];
+        const resto = [...cuentas.filter((c) => !arriba.some((x) => x.id === c.valor)), ...deTarjeta.slice(3).map(comoOpcion)];
         const valor = chips.some((c) => c.valor === pedido) ? pedido : chips[0]?.valor;
         montar($('[data-reg="pago"]', form), html`
           ${segmentado({ nombre: 'pago', etiqueta: t === 'gasto' ? '¿Con qué?' : '¿A dónde entró?', valor, opciones: resto.length ? [...chips, { valor: 'otra', texto: 'Otra' }] : chips })}
@@ -235,7 +241,8 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         const esTarjeta = !!tarjetaElegida();
         $('[data-reg="tarjeta"]', form).hidden = !esTarjeta;
         const b = $('[type="submit"]', form);
-        if (b) b.textContent = esTarjeta ? 'Guardar compra' : tipoActual() === 'gasto' ? 'Guardar gasto' : 'Guardar ingreso';
+        const n = Number(String(form.elements.valor?.value || '').replace(/\D/g, ''));
+        if (b) b.textContent = `${esTarjeta ? 'Guardar compra' : tipoActual() === 'gasto' ? 'Guardar gasto' : 'Guardar ingreso'}${n ? ` de ${formatoPesos(n)}` : ''}`;
         vistaCuotas();
       };
       let negTocado = false; // si la persona eligió el negocio a mano, cambiar la categoría o el texto ya no lo mueve
@@ -252,13 +259,13 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         const cats = ordenarCategorias(d.categorias.filter((c) => c.tipo === t), primeras);
         const catId = cats.some((c) => c.id === pre.categoriaId) ? pre.categoriaId : def.categoriaId;
         catBase = def.categoriaId;
-        montar($('[data-reg="cat"]', form), cats.length ? segmentado({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: catId, opciones: cats.map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` })) }) : '');
+        montar($('[data-reg="cat"]', form), cats.length ? segmentado({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: catId, opciones: cats.map((c) => ({ valor: c.id, texto: html`${iconoCategoria(c, { tam: 18 })}${c.nombre}` })) }) : '');
         pintarPago(t, pre.pago || def.cuentaId);
         negTocado = negTocado && !!pre.negocioId;
         if (verNegocio) ponerNegocio(pre.negocioId || negDeCat(t, catId) || def.negocioId);
         const casa = $('[data-reg="casa"]', form);
         if (casa) casa.hidden = t !== 'gasto';
-        form.elements.nota.placeholder = t === 'gasto' ? 'Ej. galletas, gasolina, almuerzo' : 'Ej. sueldo, venta, consulta';
+        form.elements.nota.placeholder = t === 'gasto' ? '¿En qué? Ej. galletas (opcional)' : '¿De qué? Ej. sueldo (opcional)';
         alCambiarPago();
         actualizarLinea();
       };
@@ -366,6 +373,7 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         cerrar();
         h.cerrada.then(() => pausa(60)).then(() => inventario.abrirVenta({})).catch((e) => console.error('Anotar:', e?.message));
       });
+      form.elements.valor?.addEventListener('input', alCambiarPago);
       setTimeout(() => form.elements.valor?.focus?.(), 80);
 
       const irACompra = () => { cerrar(); h.cerrada.then(() => pausa(60)).then(() => inventario.abrirCompra({})).catch((e) => console.error('Anotar:', e?.message)); };
@@ -381,6 +389,7 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
         if (Object.keys(errores).length) return;
         const neg = negocioAlGuardar(negocioElegido(), null);
         if (await esMercancia(d, { tipo: t, valor: v.valor, negocioId: neg, categoriaId: v.categoriaId })) { irACompra(); return; }
+        if (t === 'gasto' && !(await confirmarValor(v.categoriaId, v.valor))) return;
         if (tarjetaId) {
           // Los mismos campos que el formulario de compra con tarjeta.
           const compra = {
@@ -411,6 +420,14 @@ export async function abrirRegistrar({ tipo = 'gasto', categoriaId = null, cuent
       $('[data-reg="mas"]', form).addEventListener('click', (ev) => {
         const caja = $('[data-reg="mas-lista"]', form);
         caja.hidden = !caja.hidden; ev.currentTarget.setAttribute('aria-expanded', String(!caja.hidden));
+      });
+      // «Debo» abre el formulario de deuda de siempre. Si la sección estaba apagada, se prende al guardar la primera.
+      $('[data-reg="debo"]', form).addEventListener('click', () => {
+        cerrar();
+        h.cerrada.then(() => pausa(60)).then(() => abrirFormDeuda()).then(async (id) => {
+          const datos = store.datos(), prendidas = modulosEfectivos(datos.ajustes, datos);
+          if (id && !prendidas.has('deudas')) await store.guardarAjustes({ modulos: { ...Object.fromEntries(MODULOS_ACTIVABLES.map((k) => [k, prendidas.has(k)])), deudas: true } });
+        }).catch((e) => console.error('Anotar:', e?.message));
       });
       delegar(el, 'click', '[data-accion]', (ev, b) => {
         const [gid, clave] = b.dataset.accion.split(':');
@@ -492,7 +509,7 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null, destin
     contenido: html`
       <form class="pila" novalidate>
         ${campoDinero({ nombre: 'valor', etiqueta: 'Valor', valor: editado?.valor || null, requerido: true, attrs: { autofocus: true } })}
-        ${esTransf ? '' : (cats.length ? segmentado({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: editado?.categoriaId || def.categoriaId, opciones: cats.map((c) => ({ valor: c.id, texto: `${c.emoji} ${c.nombre}` })) }) : '')}
+        ${esTransf ? '' : (cats.length ? segmentado({ nombre: 'categoriaId', etiqueta: 'Categoría', valor: editado?.categoriaId || def.categoriaId, opciones: cats.map((c) => ({ valor: c.id, texto: html`${iconoCategoria(c, { tam: 18 })}${c.nombre}` })) }) : '')}
         ${selector({ nombre: 'cuentaId', etiqueta: esTransf ? 'De la cuenta' : tipo === 'gasto' ? 'Lo pagué con' : 'Entró a', valor: cuentaIni, opciones: cuentas, requerido: true })}
         ${esTransf ? selector({ nombre: 'cuentaDestinoId', etiqueta: 'A la cuenta', valor: destinoIni, opciones: cuentas, requerido: true }) : ''}
         ${campoFecha({ nombre: 'fecha', etiqueta: 'Fecha', valor: editado?.fecha || hoyF, requerido: true, max: hoyF })}
@@ -546,6 +563,7 @@ export async function abrirMovimiento({ tipo, id = null, cuentaId = null, destin
         negocioId: esTransf ? negocioAlGuardar(null, editado) : negocioAlGuardar(v.negocioId, editado),
         nota: v.nota || '',
       };
+      if (tipo === 'gasto' && valor !== editado?.valor && !(await confirmarValor(campos.categoriaId, valor))) return;
       // X37: se pregunta al anotar, o al cambiar la fecha o la cuenta; si no, queda lo que ya se respondió.
       if (!esTransf) {
         let ya = !!editado?.yaEnSaldo;
@@ -616,7 +634,7 @@ export async function abrirCobro() {
         avatar: iniciales(cli?.nombre),
         attrs: { 'data-accion': 'elegir', 'data-id': p.id },
       }))}</div>`
-      : listaVacia({ icono: '🔍', titulo: 'Sin resultados' });
+      : listaVacia({ icono: 'buscar', titulo: 'Sin resultados' });
   };
   const elegido = await hojaForm({
     titulo: 'Cobré cuota',
